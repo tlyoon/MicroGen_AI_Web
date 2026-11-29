@@ -16,12 +16,18 @@ import re
 import time
 import uuid
 
-from .acceptance_completion_scheduler_v1 import CAMPAIGN_NAME, verify_receipt_identity
+from .acceptance_completion_scheduler_v1 import (
+    CAMPAIGN_NAME, _gate_matrix, verify_receipt_identity,
+)
 from .recovery_registry import lookup_mechanism
 
 KIND = "academic_evidence_frontier_recovery"
 SIGNATURE = "G2G3_TECHNICAL_QUEUE_EXHAUSTED_WITH_OPEN_INDEPENDENT_ACCEPTANCE_GATES"
 MECHANISM = "TRACK_VERIFIED_ACCEPTANCE_DELTA_AND_STAGE_ONE_SHA_PINNED_RECOVERY"
+G2_READ_HOLD = "G2_SOURCE_EVIDENCE_HELD_WITH_INDEPENDENT_G3_RESULTS"
+G2_READ_RECOVERY = "PRESERVE_G2_HIGH_WATER_AND_CONTINUE_VERIFIED_ZERO_SEND_WORK"
+PROGRESS_KEYS = ("g2_two_pass_agreements", "independent_academic_gates_accepted")
+G2_HIGH_WATER_KEYS = (*PROGRESS_KEYS, "g2_required")
 GATES = (
     "G2_INDEPENDENT_SOURCE_AI",
     "G2_INDEPENDENT_ACOUSTIC_QA",
@@ -74,6 +80,43 @@ def _atomic_json(path: Path, body: dict):
             tmp.unlink()
 
 
+def _validate_partial_receipt(receipt: dict, actions: dict, gates: list) -> None:
+    require(lookup_mechanism(KIND, G2_READ_HOLD) == G2_READ_RECOVERY,
+            "Partial G2 evidence recovery not in executable registry")
+    held = receipt.get("independent_workstreams_held")
+    require(type(held) is dict and "G2_SOURCE" in held
+            and set(actions).isdisjoint(held)
+            and set(actions) | set(held) == {"G2_SOURCE", "G3_SCIENCE", "G3_MEDIA"}
+            and receipt.get("source_only_workstreams_completed") == sorted(actions)
+            and all(type(row) is dict
+                    and set(row) == {"status", "error_class", "error_message"}
+                    and row["status"] == "BLOCKED_SPECIFIC_WORKSTREAM"
+                    and type(row["error_class"]) is str and 0 < len(row["error_class"]) <= 200
+                    and type(row["error_message"]) is str and len(row["error_message"]) <= 200
+                    for row in held.values()),
+            "G2 count may be unknown only for an explicit, isolated workstream hold")
+    require(all(type(row) is dict
+                and type(row.get("new_browser_sends")) is int
+                and row["new_browser_sends"] == 0
+                and type(row.get("new_paid_gemini_API_calls")) is int
+                and row["new_paid_gemini_API_calls"] == 0
+                and row.get("student_publication_authorized") is False
+                and row.get("independent_academic_QA_complete", False) is False
+                and row.get("independent_scientific_QA_complete") is False
+                and row.get("independent_acoustic_QA_complete", False) is False
+                for row in actions.values()),
+            "Partial receipt has unverified workstream side effects or acceptance")
+    media = actions.get("G3_MEDIA")
+    require(media is None or (
+                media.get("status") == "G3_SOURCE_PINNED_TECHNICAL_MEDIA_REVERIFIED_NO_RELEASE"
+                and media.get("independent_video_highlight_QA_complete") is False
+                and type(media.get("source_video_pages_pixel_witnessed")) is int
+                and media["source_video_pages_pixel_witnessed"] > 0),
+            "Unverified G3 technical page evidence")
+    require(gates == _gate_matrix(actions),
+            "Partial receipt gates disagree with zero-Send workstream outcomes")
+
+
 def _acceptance(receipt: dict) -> tuple[dict, list]:
     require(receipt.get("schema_version") == 1
             and receipt.get("student_publication_authorized") is False
@@ -106,38 +149,51 @@ def _acceptance(receipt: dict) -> tuple[dict, list]:
     require(type(actions) is dict, "Invalid completion workstream outcomes")
     g2 = actions.get("G2_SOURCE")
     g3 = actions.get("G3_SCIENCE")
-    require(type(g2) is dict and type(g3) is dict,
+    g2_held = "G2_SOURCE" not in actions
+    require((g2_held or type(g2) is dict) and type(g3) is dict,
             "Unattributed G2 count or G3 immutable request budget")
-    accepted, total = (g2.get("total_two_pass_AI_agreements"),
-                       g2.get("original_total"))
     spent, cap = (g3.get("original_possible_model_sends_reserved"),
                   g3.get("original_immutable_campaign_send_cap"))
-    require(all(type(x) is int for x in (accepted,total,spent,cap))
-            and 0 < total <= 10000 and 0 <= accepted <= total
+    science_remaining = g3.get("remaining_source_science_tasks")
+    require(type(spent) is int and type(cap) is int
             and 0 <= spent <= cap <= 10000
-            and (g3.get("remaining_source_science_tasks") is None
-                 or type(g3["remaining_source_science_tasks"]) is int),
+            and (science_remaining is None
+                 or (type(science_remaining) is int and science_remaining >= 0)),
             "Unattributed G2 count or G3 immutable request budget")
     g2_gate = gates[0]
     page_gate = next(row for row in gates
                      if row["gate_id"] == "G3_ORIGINAL_VIDEO_PAGE_TECHNICAL")
-    require(type(g2_gate.get("accepted_units")) is int
-            and g2_gate["accepted_units"] == accepted
-            and type(g2_gate.get("required_units")) is int
-            and g2_gate["required_units"] == total
-            and g2_gate["accepted"] is (accepted == total)
-            and academic_count == int(g2_gate["accepted"])
+    if g2_held:
+        _validate_partial_receipt(receipt, actions, gates)
+        accepted = total = remaining = None
+    else:
+        accepted = g2.get("total_two_pass_AI_agreements")
+        total = g2.get("original_total")
+        require(type(accepted) is int and type(total) is int
+                and 0 < total <= 10000 and 0 <= accepted <= total
+                and type(g2_gate.get("accepted_units")) is int
+                and g2_gate["accepted_units"] == accepted
+                and type(g2_gate.get("required_units")) is int
+                and g2_gate["required_units"] == total
+                and g2_gate["accepted"] is (accepted == total),
+                "Completion receipt asserts unsupported academic or technical gate evidence")
+        remaining = total - accepted
+    require(academic_count == int(g2_gate["accepted"])
             and type(receipt.get("technical_only_gates_passed")) is int
             and receipt["technical_only_gates_passed"] == int(page_gate["accepted"]),
             "Completion receipt asserts unsupported academic or technical gate evidence")
+    page_count = page_gate.get("source_video_pages_pixel_witnessed")
+    require(page_count is None or (type(page_count) is int and page_count >= 0),
+            "Invalid G3 technical page count")
     metrics = {
         "g2_two_pass_agreements": accepted,
         "g2_required": total,
-        "g2_remaining": total - accepted,
+        "g2_remaining": remaining,
         "g3_original_send_cap": cap,
         "g3_original_sends_reserved": spent,
-        "g3_science_remaining": g3.get("remaining_source_science_tasks"),
-        "independent_academic_gates_accepted": academic_count,
+        "g3_science_remaining": science_remaining,
+        "g3_original_video_pages_technical": page_count,
+        "independent_academic_gates_accepted": None if g2_held else academic_count,
         "technical_only_gates_passed":
             receipt.get("technical_only_gates_passed"),
     }
@@ -158,6 +214,26 @@ def _original_campaign_identity(receipt: dict) -> str:
             and all(type(anchor) is str and HEX.fullmatch(anchor) for anchor in anchors),
             "Original G2/G3 campaign identity unavailable")
     return digest(json.dumps(names + anchors).encode("ascii"))
+
+
+def _previous_g2_high_water(previous: dict, prior_metrics: dict) -> dict:
+    observed = {key: prior_metrics[key] for key in G2_HIGH_WATER_KEYS}
+    if observed["g2_required"] is None:
+        require(all(value is None for value in observed.values()),
+                "Invalid partial G2 observation in previous cursor")
+        high_water = previous["g2_acceptance_high_water"]
+    else:
+        high_water = previous.get("g2_acceptance_high_water", observed)
+        require(high_water == observed, "G2 high-water conflicts with its verified observation")
+    require(type(high_water) is dict and high_water.keys() == observed.keys(),
+            "Invalid G2 high-water record")
+    accepted, gates, total = (high_water[key] for key in G2_HIGH_WATER_KEYS)
+    require((accepted is None and gates is None and total is None)
+            or (type(accepted) is int and type(gates) is int and type(total) is int
+                and 0 < total <= 10000 and 0 <= accepted <= total
+                and gates == int(accepted == total)),
+            "Invalid G2 high-water count")
+    return high_water
 
 
 def _quarantines(backlog_root: Path, current_repo: Path) -> list:
@@ -266,11 +342,8 @@ def assess(*, acceptance_root: Path, backlog_root: Path,
     verify_receipt_identity(receipt, filename=receipt_path.name, file_sha256=receipt_sha)
     metrics, gates = _acceptance(receipt)
     campaign_identity = _original_campaign_identity(receipt)
-    progress_keys = ("g2_two_pass_agreements", "independent_academic_gates_accepted")
-    fingerprint = digest(json.dumps({
-        "original_campaign_identity": campaign_identity,
-        "accepted_counts": {key: metrics[key] for key in progress_keys},
-    }, sort_keys=True).encode("utf8"))
+    g2_held = metrics["g2_required"] is None
+    high_water = {key: metrics[key] for key in G2_HIGH_WATER_KEYS}
     state_file = control_root / "academic_progress_watch_v1.json"
     if state_file.exists() or state_file.is_symlink():
         previous, _ = read_json(state_file)
@@ -281,22 +354,45 @@ def assess(*, acceptance_root: Path, backlog_root: Path,
         require(type(prior_cycles) is int and 0 <= prior_cycles <= 1_000_000,
                 "Academic progress cursor corrupt")
         prior_metrics = previous.get("academic_metrics")
-        require(type(prior_metrics) is dict
-                and all(type(prior_metrics.get(key)) is int
-                        and 0 <= prior_metrics[key] <= metrics[key] for key in progress_keys),
-                "Previously accepted academic evidence regressed: audit required")
-        # Legacy cursors contain verified counts but predate the campaign digest.
-        require(previous.get("original_campaign_identity") in (None, campaign_identity)
-                and metrics["g2_required"] == prior_metrics.get("g2_required")
+        require(type(prior_metrics) is dict, "Invalid previous academic metrics")
+        prior_high_water = _previous_g2_high_water(previous, prior_metrics)
+        prior_campaign = previous.get("original_campaign_identity")
+        if g2_held and prior_campaign is None:
+            # A partial receipt cannot bind legacy counts to a source on its own.
+            prior_path = acceptance_root / Path(previous["academic_receipt"]).name
+            prior_receipt, prior_sha = read_json(prior_path, 2_000_000)
+            verify_receipt_identity(prior_receipt, filename=prior_path.name,
+                                    file_sha256=prior_sha)
+            prior_observation, _ = _acceptance(prior_receipt)
+            require(prior_sha == previous["academic_receipt_sha256"]
+                    and all(prior_observation[key] == prior_high_water[key]
+                            for key in G2_HIGH_WATER_KEYS),
+                    "Legacy G2 high-water receipt changed")
+            prior_campaign = _original_campaign_identity(prior_receipt)
+        require(prior_campaign in (None, campaign_identity)
                 and metrics["g3_original_send_cap"] == prior_metrics.get("g3_original_send_cap")
                 and type(prior_metrics.get("g3_original_sends_reserved")) is int
                 and 0 <= prior_metrics["g3_original_sends_reserved"]
                          <= metrics["g3_original_sends_reserved"],
                 "Original source or immutable G3 campaign budget changed: audit required")
-        advanced = any(metrics[key] > prior_metrics[key] for key in progress_keys)
-        unchanged = 0 if advanced else min(prior_cycles + 1, 1_000_000)
+        unchanged = min(prior_cycles + 1, 1_000_000)
+        if g2_held:
+            high_water = prior_high_water
+        elif prior_high_water["g2_required"] is None:
+            # First readable G2 observation establishes the baseline.
+            unchanged = 0
+        else:
+            require(metrics["g2_required"] == prior_high_water["g2_required"]
+                    and all(prior_high_water[key] <= metrics[key] for key in PROGRESS_KEYS),
+                    "Previously accepted academic evidence regressed or G2 total changed: audit required")
+            if any(metrics[key] > prior_high_water[key] for key in PROGRESS_KEYS):
+                unchanged = 0
     else:
         unchanged = 0
+    fingerprint = digest(json.dumps({
+        "original_campaign_identity": campaign_identity,
+        "accepted_counts": {key: high_water[key] for key in PROGRESS_KEYS},
+    }, sort_keys=True).encode("utf8"))
     rejected = _quarantines(backlog_root, repo_root)
     unfinished = [row for row in gates if not row["accepted"]]
     # A technical code repair can be done without replaying original model
@@ -355,6 +451,7 @@ def assess(*, acceptance_root: Path, backlog_root: Path,
         "unchanged_cycles": unchanged,
         "stall_escalation": unchanged >= 2,
         "academic_metrics": metrics,
+        "g2_acceptance_high_water": high_water,
         "remaining_gates": [r["gate_id"] for r in unfinished],
         "next_action": action,
         "next_work": next_job,
@@ -363,5 +460,8 @@ def assess(*, acceptance_root: Path, backlog_root: Path,
         "paid_api_requests": 0,
         "student_publication_authorized": False,
     }
+    if g2_held:
+        cursor["source_only_workstreams_completed"] = receipt["source_only_workstreams_completed"]
+        cursor["independent_workstreams_held"] = receipt["independent_workstreams_held"]
     _atomic_json(state_file, cursor)
     return cursor

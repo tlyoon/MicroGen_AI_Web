@@ -1850,6 +1850,20 @@
       "environment": "Dell-115 real Serway 1.3 dimensional-speed source PDF and separate CI synthetic source paragraph with [v] 5 L/T",
       "retry_policy": "Only rerank future source-locked quote candidates; preserve original previously claimed review prompt and Send identity, never reinterpret code output as source AI approval, no paid calls",
       "enabled": true
+    },
+    {
+      "id": "ACADEMIC_FRONTIER_PARTIAL_G2_EVIDENCE_RECOVERY_20261129",
+      "match_type": "academic_evidence_frontier_recovery",
+      "signature": "G2_SOURCE_EVIDENCE_HELD_WITH_INDEPENDENT_G3_RESULTS",
+      "mechanism": "PRESERVE_G2_HIGH_WATER_AND_CONTINUE_VERIFIED_ZERO_SEND_WORK",
+      "classification": "G2_SOURCE_READ_HOLD_STRANDED_INDEPENDENT_G3_AND_OFFLINE_WORK",
+      "handler": "NORMAL_SHA_PINNED_ACCEPTANCE_PROGRESS_AND_QUARANTINE_ESCALATION",
+      "preconditions": "Canonical scheduler receipt, explicit G2 hold, pinned original sources and campaigns, verified G3 budget and zero-Send outcomes, exact-main controller admission, original reply and independent test SHA for offline staging",
+      "verification_test": "tests/test_development_acceptance_partial_receipt_v1.py producer-to-controller G2 read fault, checkpoint restart, legacy high-water, readdressed false gates and unchanged campaign evidence",
+      "last_verified_date": "2026-11-29",
+      "environment": "YOGA6 Windows Python 3.12 with isolated fixture receipts and journals",
+      "retry_policy": "Reconcile once per controller cycle. Keep unreadable G2 counts unknown and verified high-water values. Hold changed identity, decreasing reservations or unsupported gate claims. Never authorize a Send, API use or release.",
+      "enabled": true
     }
   ]
 }
