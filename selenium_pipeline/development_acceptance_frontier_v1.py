@@ -16,6 +16,7 @@ import re
 import time
 import uuid
 
+from .acceptance_completion_scheduler_v1 import CAMPAIGN_NAME, verify_receipt_identity
 from .recovery_registry import lookup_mechanism
 
 KIND = "academic_evidence_frontier_recovery"
@@ -78,9 +79,9 @@ def _acceptance(receipt: dict) -> tuple[dict, list]:
             and receipt.get("student_publication_authorized") is False
             and receipt.get("original_historical_requests_replayed") is False
             and type(receipt.get("new_browser_sends")) is int
-            and 0 <= receipt["new_browser_sends"] <= 10000
+            and receipt["new_browser_sends"] == 0
             and type(receipt.get("paid_gemini_API_calls")) is int
-            and 0 <= receipt["paid_gemini_API_calls"] <= 10000
+            and receipt["paid_gemini_API_calls"] == 0
             and type(receipt.get("academically_accepted_gates")) is int
             and type(receipt.get("all_G2_G3_requirements_accepted")) is bool,
             "Receipt has unverified historical or provider side effects")
@@ -101,18 +102,34 @@ def _acceptance(receipt: dict) -> tuple[dict, list]:
             and receipt["all_G2_G3_requirements_accepted"] ==
                 (academic_count == len(GATES) - 1),
             "Technical-only pass or missing reviewer proof cannot count as academic acceptance")
-    g2 = receipt.get("actions", {}).get("G2_SOURCE", {})
-    g3 = receipt.get("actions", {}).get("G3_SCIENCE", {})
+    actions = receipt.get("actions")
+    require(type(actions) is dict, "Invalid completion workstream outcomes")
+    g2 = actions.get("G2_SOURCE")
+    g3 = actions.get("G3_SCIENCE")
+    require(type(g2) is dict and type(g3) is dict,
+            "Unattributed G2 count or G3 immutable request budget")
     accepted, total = (g2.get("total_two_pass_AI_agreements"),
                        g2.get("original_total"))
     spent, cap = (g3.get("original_possible_model_sends_reserved"),
                   g3.get("original_immutable_campaign_send_cap"))
     require(all(type(x) is int for x in (accepted,total,spent,cap))
-            and 0 <= accepted <= total <= 10000
+            and 0 < total <= 10000 and 0 <= accepted <= total
             and 0 <= spent <= cap <= 10000
             and (g3.get("remaining_source_science_tasks") is None
                  or type(g3["remaining_source_science_tasks"]) is int),
             "Unattributed G2 count or G3 immutable request budget")
+    g2_gate = gates[0]
+    page_gate = next(row for row in gates
+                     if row["gate_id"] == "G3_ORIGINAL_VIDEO_PAGE_TECHNICAL")
+    require(type(g2_gate.get("accepted_units")) is int
+            and g2_gate["accepted_units"] == accepted
+            and type(g2_gate.get("required_units")) is int
+            and g2_gate["required_units"] == total
+            and g2_gate["accepted"] is (accepted == total)
+            and academic_count == int(g2_gate["accepted"])
+            and type(receipt.get("technical_only_gates_passed")) is int
+            and receipt["technical_only_gates_passed"] == int(page_gate["accepted"]),
+            "Completion receipt asserts unsupported academic or technical gate evidence")
     metrics = {
         "g2_two_pass_agreements": accepted,
         "g2_required": total,
@@ -125,6 +142,22 @@ def _acceptance(receipt: dict) -> tuple[dict, list]:
             receipt.get("technical_only_gates_passed"),
     }
     return metrics, gates
+
+
+def _original_campaign_identity(receipt: dict) -> str:
+    identifiers = receipt["source_identifiers_sha256"]
+    names = (receipt["G2_original_campaign_id"], receipt["G3_original_campaign_id"])
+    anchors = (
+        receipt["original_G2_source_pdf_sha256"],
+        identifiers["G2_original_queue_sha256"],
+        identifiers["G2_original_campaign_journal"]["campaign.json"],
+        identifiers["G3_original_manifest_sha256"],
+        identifiers["G3_original_campaign_journal"]["campaign.json"],
+    )
+    require(all(type(name) is str and CAMPAIGN_NAME.fullmatch(name) for name in names)
+            and all(type(anchor) is str and HEX.fullmatch(anchor) for anchor in anchors),
+            "Original G2/G3 campaign identity unavailable")
+    return digest(json.dumps(names + anchors).encode("ascii"))
 
 
 def _quarantines(backlog_root: Path, current_repo: Path) -> list:
@@ -230,12 +263,13 @@ def assess(*, acceptance_root: Path, backlog_root: Path,
     require(candidates, "No genuine independent academic acceptance receipt")
     receipt_path = candidates[0]
     receipt, receipt_sha = read_json(receipt_path, 2_000_000)
+    verify_receipt_identity(receipt, filename=receipt_path.name, file_sha256=receipt_sha)
     metrics, gates = _acceptance(receipt)
+    campaign_identity = _original_campaign_identity(receipt)
+    progress_keys = ("g2_two_pass_agreements", "independent_academic_gates_accepted")
     fingerprint = digest(json.dumps({
-        "scope_sha256": receipt.get("scope_sha256"),
-        "metrics": metrics,
-        "gate_states": [(x["gate_id"], x["status"], x["accepted"])
-                        for x in gates],
+        "original_campaign_identity": campaign_identity,
+        "accepted_counts": {key: metrics[key] for key in progress_keys},
     }, sort_keys=True).encode("utf8"))
     state_file = control_root / "academic_progress_watch_v1.json"
     if state_file.exists() or state_file.is_symlink():
@@ -243,17 +277,24 @@ def assess(*, acceptance_root: Path, backlog_root: Path,
         require(previous.get("schema_version") == 1
                 and previous.get("student_publication_authorized") is False,
                 "Invalid previous academic progress cursor")
-        unchanged = previous.get("unchanged_cycles", 0) + 1 if (
-            previous.get("academic_fingerprint") == fingerprint) else 0
-        require(type(unchanged) is int and 0 <= unchanged <= 1_000_000,
+        prior_cycles = previous.get("unchanged_cycles")
+        require(type(prior_cycles) is int and 0 <= prior_cycles <= 1_000_000,
                 "Academic progress cursor corrupt")
         prior_metrics = previous.get("academic_metrics")
         require(type(prior_metrics) is dict
-                and (metrics["g2_two_pass_agreements"] >=
-                     prior_metrics.get("g2_two_pass_agreements", 0))
-                and (metrics["independent_academic_gates_accepted"] >=
-                     prior_metrics.get("independent_academic_gates_accepted", 0)),
+                and all(type(prior_metrics.get(key)) is int
+                        and 0 <= prior_metrics[key] <= metrics[key] for key in progress_keys),
                 "Previously accepted academic evidence regressed: audit required")
+        # Legacy cursors contain verified counts but predate the campaign digest.
+        require(previous.get("original_campaign_identity") in (None, campaign_identity)
+                and metrics["g2_required"] == prior_metrics.get("g2_required")
+                and metrics["g3_original_send_cap"] == prior_metrics.get("g3_original_send_cap")
+                and type(prior_metrics.get("g3_original_sends_reserved")) is int
+                and 0 <= prior_metrics["g3_original_sends_reserved"]
+                         <= metrics["g3_original_sends_reserved"],
+                "Original source or immutable G3 campaign budget changed: audit required")
+        advanced = any(metrics[key] > prior_metrics[key] for key in progress_keys)
+        unchanged = 0 if advanced else min(prior_cycles + 1, 1_000_000)
     else:
         unchanged = 0
     rejected = _quarantines(backlog_root, repo_root)
@@ -306,6 +347,7 @@ def assess(*, acceptance_root: Path, backlog_root: Path,
         "schema_version": 1,
         "status": status,
         "academic_fingerprint": fingerprint,
+        "original_campaign_identity": campaign_identity,
         "academic_receipt": str(receipt_path),
         "academic_receipt_sha256": receipt_sha,
         "observed_at_epoch": int(time.time()),
