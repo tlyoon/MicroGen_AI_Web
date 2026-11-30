@@ -71,9 +71,7 @@ try {
     New-Item -ItemType Directory -Force -Path $journal | Out-Null
     Push-Location -LiteralPath $repo
     try {
-        $verify = 'from selenium_pipeline.recovery_registry import load_registry, lookup_mechanism; ' +
-            'assert lookup_mechanism("yoga6_dev_code_supervisor","YOGA6_DEV_CATALOG_EXHAUSTED_AT_CURRENT_HEAD")==' +
-            '"SCOUT_CURRENT_SOURCE_PROVE_RED_AND_ADVANCE_ONE_LEASED_QUEUE"; print(len(load_registry()["entries"]))'
+        $verify = "from selenium_pipeline.recovery_registry import load_registry, lookup_mechanism; assert lookup_mechanism('yoga6_dev_code_supervisor','YOGA6_DEV_CATALOG_EXHAUSTED_AT_CURRENT_HEAD')=='SCOUT_CURRENT_SOURCE_PROVE_RED_AND_ADVANCE_ONE_LEASED_QUEUE'; print(len(load_registry()['entries']))"
         $checked = Invoke-Python -PythonArgs @('-B','-E','-s','-c',$verify)
         $status.registry_entries=[int]($checked | Select-Object -Last 1)
         $stateDir = Join-Path (Split-Path $repo -Parent) ('y6v2-offline-auto-' + $head.Substring(0,12))
