@@ -542,10 +542,17 @@ def execute(*, plan_path: Path, state_dir: Path, repo_root: Path,
             # Crucially, do not return at the task boundary; rescan globally.
         states = [v["status"] for v in state["tasks"].values()]
         state["project_complete"] = all(x=="passed" for x in states)
+        pending_eligible = any(
+            task["authorized"]
+            and state["tasks"][task["id"]]["status"] in ("pending", "dispatched")
+            and all(state["tasks"][dep]["status"] == "passed"
+                    for dep in task["depends_on"])
+            for task in plan["tasks"]
+        )
         state["status"] = (
             "VERIFIED_TASK_PLAN_COMPLETE" if state["project_complete"]
             else "PAUSED_WITH_PENDING_ELIGIBLE_TASKS"
-            if dispatched >= max_dispatch and any(x=="pending" for x in states)
+            if dispatched >= max_dispatch and pending_eligible
             else "BLOCKED_OR_AWAITING_EVIDENCE"
             if any(x in {"quarantined","awaiting_authorization",
                          "awaiting_receipt"} for x in states)

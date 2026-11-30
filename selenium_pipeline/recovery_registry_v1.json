@@ -1864,6 +1864,20 @@
       "environment": "YOGA6 Windows Python 3.12 with isolated fixture receipts and journals",
       "retry_policy": "Reconcile once per controller cycle. Keep unreadable G2 counts unknown and verified high-water values. Hold changed identity, decreasing reservations or unsupported gate claims. Never authorize a Send, API use or release.",
       "enabled": true
+    },
+    {
+      "id": "YOGA6_DEV_DURABLE_SOURCE_CODE_HANDOFF_20261129",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_DEV_EXIT_WITH_ELIGIBLE_CODE_WORK",
+      "mechanism": "RECONCILE_ONE_PINNED_DEV_CLAIM_AND_DISPATCH_NEXT_INDEPENDENT_CODE_TASK",
+      "classification": "OFFLINE_PLAN_AND_ACADEMIC_FRONTIER_DO_NOT_DISPATCH_SOURCE_REPAIRS",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "YOGA6 token SID, exact DEV branch and HEAD, reviewed catalog, independent failing test, exclusive lease and original claims. Native Codex requires a pinned executable, token profile and ChatGPT status probe. Promotion requires exact-head protected CI.",
+      "verification_test": "tests/test_development_yoga6_dev_supervisor_v1.py and reviewed red/green source contracts under development_specs/yoga6_dev",
+      "last_verified_date": "2026-11-29",
+      "environment": "Yoga6 Windows Python 3.12 isolated DEV checkout",
+      "retry_policy": "Reconcile receipts; quarantine uncertain sends. Confirmed quota may retry after both the provider hold and the durable 24-hour model window. Continue independent offline work. Zero Gemini Sends, paid APIs, remote writes or student publication.",
+      "enabled": true
     }
   ]
 }

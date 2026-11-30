@@ -42,6 +42,7 @@ _HANDLERS = {
         "NORMAL_STAGED_NEXT_SOURCE_PINNED_INDEPENDENT_CODE_TASK",
     "autonomous_g2g3_requirement_test_derivation":
         "NORMAL_SOURCE_GROUNDED_TEST_COMPILER_AND_ONE_CLAIM_DISPATCH",
+    "yoga6_dev_code_supervisor": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
     "academic_evidence_frontier_recovery":
         "NORMAL_SHA_PINNED_ACCEPTANCE_PROGRESS_AND_QUARANTINE_ESCALATION",
     "long_horizon_windows_task_self_heal":
