@@ -281,7 +281,7 @@ def _worker(plan_path: Path, state_dir: Path, task_id: str, token: str,
     receipt.parent.mkdir(parents=True, exist_ok=True)
     _require(not receipt.exists() and not receipt.is_symlink(),
              "Worker result already committed")
-    outcome = {"status": "failed", "task": task_id, "token": token,
+    outcome = {"status": "failed", "task": task_id, "token": token, "worker_pid": os.getpid(),
                "action": action, "evidence": {}}
     try:
         if action == "verify_file_sha256":
@@ -443,10 +443,15 @@ def execute(*, plan_path: Path, state_dir: Path, repo_root: Path,
             proof = _result(state_dir/"results"/(token+".json"),task,token)
             if proof is not None:
                 require_recovery("ORPHANED_CHILD_RESULT")
+                if active.get("launch_reserved") and not active.get("worker_pid"):
+                    pid = proof.get("worker_pid")
+                    _require(type(pid) is int and pid > 0, "Unobserved orphan worker identity")
+                    _event(state, "worker_started", task=task["id"],
+                           detail={"pid": pid, "token": token})
                 _event(state, "orphaned_worker_result_reconciled",
                        task=task["id"], detail={"token": token})
                 finalize(task,proof)
-            elif active.get("worker_pid"):
+            elif active.get("worker_pid") or active.get("launch_reserved"):
                 require_recovery("UNKNOWN_STARTED_CHILD")
                 # A child may still be writing its original receipt.
                 # Do not start another; later restarts reconcile same token.
@@ -505,9 +510,23 @@ def execute(*, plan_path: Path, state_dir: Path, repo_root: Path,
             child_env = os.environ.copy()
             child_env["MICROGEN_V71_PINNED_EXECUTOR_SHA256"] = executor_sha
             child_env["MICROGEN_V71_PINNED_PLAN_SHA256"] = pinned
-            proc = subprocess.Popen(command,cwd=repo_root,env=child_env,
-                                    stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL)
+            # A process can start before its PID is committed. Preserve that
+            # uncertainty across restart just as for a known started child.
+            record["active"]["launch_reserved"] = True
+            save()
+            try:
+                proc = subprocess.Popen(command,cwd=repo_root,env=child_env,
+                                        stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL)
+            except OSError as exc:
+                require_recovery("BOUNDED_OFFLINE_FAILURE")
+                record["status"] = "quarantined"
+                record["evidence"] = {"reason":"WORKER_LAUNCH_FAILED",
+                                      "error_class":type(exc).__name__, "token":token}
+                _event(state,"worker_launch_failed",task=task["id"])
+                save()
+                dispatched += 1
+                continue
             record["active"]["worker_pid"] = proc.pid
             _event(state,"worker_started",task=task["id"],
                    detail={"pid":proc.pid,"token":token})
@@ -532,7 +551,7 @@ def execute(*, plan_path: Path, state_dir: Path, repo_root: Path,
             if proof is None:
                 record["status"]="quarantined"
                 record["evidence"]={"reason":"WORKER_EXIT_WITHOUT_RESULT",
-                                    "pid":proc.pid}
+                                    "pid":proc.pid, "exit_code":proc.returncode}
                 _event(state,"unknown_worker_result_quarantined",
                        task=task["id"])
                 save()
