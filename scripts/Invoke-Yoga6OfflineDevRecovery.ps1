@@ -19,8 +19,8 @@ $owned = $false
 function Fail([string]$Reason) {
     throw ('DEV_RECOVERY_HELD_' + $Reason)
 }
-function Invoke-Python([string[]]$Args) {
-    $result = & 'C:\Users\User\miniforge3\python.exe' @Args 2>&1
+function Invoke-Python([string[]]$PythonArgs) {
+    $result = & 'C:\Users\User\miniforge3\python.exe' @PythonArgs 2>&1
     if ($LASTEXITCODE -ne 0) { throw ('PYTHON_EXIT_' + $LASTEXITCODE + ': ' + ($result | Out-String)) }
     return $result
 }
@@ -74,12 +74,12 @@ try {
         $verify = 'from selenium_pipeline.recovery_registry import load_registry, lookup_mechanism; ' +
             'assert lookup_mechanism("yoga6_dev_code_supervisor","YOGA6_DEV_CATALOG_EXHAUSTED_AT_CURRENT_HEAD")==' +
             '"SCOUT_CURRENT_SOURCE_PROVE_RED_AND_ADVANCE_ONE_LEASED_QUEUE"; print(len(load_registry()["entries"]))'
-        $checked = Invoke-Python @('-B','-E','-s','-c',$verify)
+        $checked = Invoke-Python -PythonArgs @('-B','-E','-s','-c',$verify)
         $status.registry_entries=[int]($checked | Select-Object -Last 1)
         $stateDir = Join-Path (Split-Path $repo -Parent) ('y6v2-offline-auto-' + $head.Substring(0,12))
         $pinPath = Join-Path $stateDir 'offline-pin.json'
         if (-not (Test-Path -LiteralPath $pinPath)) {
-            $prepared = Invoke-Python @('-B','-E','-s','-m',
+            $prepared = Invoke-Python -PythonArgs @('-B','-E','-s','-m',
                 'selenium_pipeline.development_yoga6_dev_supervisor_v2',
                 'prepare', $stateDir, $head, '--proof')
             $pin = $prepared | Out-String | ConvertFrom-Json
@@ -99,7 +99,7 @@ try {
             Fail 'NOT_OFFLINE_EXACT_SOURCE_PROOF'
         }
 
-        $resultText = Invoke-Python @('-B','-E','-s','-m',
+        $resultText = Invoke-Python -PythonArgs @('-B','-E','-s','-m',
             'selenium_pipeline.development_yoga6_dev_supervisor_v2',
             'run', $pin.manifest, $pin.sha256)
         $result = $resultText | Out-String | ConvertFrom-Json
