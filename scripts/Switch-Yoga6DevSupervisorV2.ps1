@@ -15,7 +15,6 @@ $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $oldRepo = Join-Path (Split-Path -Parent $repo) 'supervisor-dev'
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $name = 'MicroGen_AI_Web_Yoga6_DEV_Supervisor_v1'
-$remote = 'tlyoon/MicroGen_AI_Web'
 if ($env:COMPUTERNAME -ine 'YOGA6' -or (Split-Path -Leaf $repo) -cne 'queue-replenishment-dev-v4') {
     throw 'Exact isolated Yoga6 V4 checkout required'
 }
@@ -34,17 +33,11 @@ function Resolve-Sid([string]$Account) {
         [Security.Principal.SecurityIdentifier]).Value
 }
 
-function Read-GitHub([string]$Endpoint) {
-    $output = & gh api $Endpoint
-    if ($LASTEXITCODE -ne 0) { throw 'Authenticated GitHub read failed' }
-    $output | ConvertFrom-Json
-}
-
 $old = Read-Pin $LegacyManifest $LegacySha
 $new = Read-Pin $Manifest $Sha
 $proof = Read-Pin $ProofManifest $ProofSha
 if ($old.owner_sid -cne $sid -or $new.owner_sid -cne $sid -or $proof.owner_sid -cne $sid -or
-    $new.proof -ne $false -or $proof.proof -ne $true -or $new.head -cne $proof.head -or
+    $new.proof -ne $false -or $proof.proof -ne $true -or
     $new.root -cne $repo -or $old.root -cne $oldRepo -or
     (Split-Path -Leaf $new.python) -ine 'python.exe') {
     throw 'Original native owner or exact V2 proof scope changed'
@@ -84,41 +77,20 @@ function Assert-Task($Task, [string]$Exe, [string]$Arguments, [string]$Directory
 Push-Location -LiteralPath $repo
 try {
     $migrate = @('-B','-E','-s','-m','selenium_pipeline.development_yoga6_dev_upgrade_v2',
-        $Manifest,$Sha,$ProofManifest,$ProofSha,$LegacyManifest,$LegacySha)
+        $Manifest,$Sha,$ProofManifest,$ProofSha,$LegacyManifest,$LegacySha,'--require-scout')
     & $new.python @migrate
     if ($LASTEXITCODE -ne 0) { throw 'V2 migration preflight failed' }
     if ($Mode -eq 'Plan') { return }
     if ($PullRequest -le 0) { throw 'Approved exact-head GitHub PR is required' }
-    $null = Read-GitHub 'user'
-    $pr = Read-GitHub "repos/$remote/pulls/$PullRequest"
-    $review = & gh pr view $PullRequest --repo $remote --json headRefOid,reviewDecision
-    if ($LASTEXITCODE -ne 0) { throw 'GitHub PR review is unavailable' }
-    $review = $review | ConvertFrom-Json
-    if ($pr.base.ref -cne 'main' -or $pr.base.repo.full_name -cne $remote -or
-        $pr.head.repo.full_name -cne $remote -or $pr.state -cne 'open' -or $pr.draft -or
-        $pr.head.sha -cne $new.head -or $review.headRefOid -cne $new.head -or
-        $review.reviewDecision -cne 'APPROVED') {
-        throw 'GitHub review is absent or differs from the exact manifest head'
-    }
-    $runs = (Read-GitHub "repos/$remote/actions/workflows/microgen-reliability-tests.yml/runs?event=pull_request&head_sha=$($new.head)&per_page=10").workflow_runs
-    $run = $runs | Select-Object -First 1
-    if ($null -eq $run -or $run.event -cne 'pull_request' -or $run.head_sha -cne $new.head -or
-        $run.status -cne 'completed' -or $run.conclusion -cne 'success' -or
-        @($run.pull_requests | Where-Object { $_.number -eq $PullRequest -and $_.base.ref -ceq 'main' }).Count -ne 1) {
-        throw 'Latest exact-head Windows reliability workflow is pending or failed'
-    }
-    $jobs = (Read-GitHub "repos/$remote/actions/runs/$($run.id)/attempts/$($run.run_attempt)/jobs").jobs
-    foreach ($jobName in @('offline-regressions','Full offline suite (Windows, Python 3.12)')) {
-        $matchesInRun = @($jobs | Where-Object { $_.name -ceq $jobName })
-        if ($matchesInRun.Count -ne 1 -or $matchesInRun[0].head_sha -cne $new.head -or
-            $matchesInRun[0].conclusion -cne 'success') {
-            throw "Missing exact-head Windows CI job $jobName"
-        }
-    }
     $testRoom = Join-Path $new.state ('upgrade-tests-' + [Guid]::NewGuid().ToString('N').Substring(0,8))
     & $new.python -B -E -s -m pytest -q -o addopts= --disable-plugin-autoload -p no:cacheprovider `
-        --basetemp $testRoom tests/test_development_yoga6_dev_supervisor_v1.py tests/test_development_yoga6_dev_supervisor_v2.py
+        --basetemp $testRoom tests/test_development_yoga6_dev_supervisor_v1.py `
+        tests/test_development_yoga6_dev_supervisor_v2.py tests/test_development_yoga6_dev_scout.py
     if ($LASTEXITCODE -ne 0) { throw 'Native Windows regression failed' }
+    $gateOutput = & $new.python -B -E -s -m selenium_pipeline.development_yoga6_dev_supervisor_v2 `
+        verify-promotion $Manifest $Sha $PullRequest
+    if ($LASTEXITCODE -ne 0) { throw 'Authenticated exact-head review or Windows CI is held' }
+    $gate = $gateOutput | ConvertFrom-Json
 
     # Update the exact existing task. Retain its definition, SID, ACL and
     # triggers, including its original starting boundary.
@@ -155,7 +127,7 @@ try {
         throw
     }
     $updated.Enabled = $true
-    @{ task = $name; head = $new.head; workflow = $run.id; ownerSid = $sid; enabled = $updated.Enabled } |
+    @{ task = $name; head = $new.head; workflow = $gate.workflow_run_id; ownerSid = $sid; enabled = $updated.Enabled } |
         ConvertTo-Json -Compress
 } finally {
     Pop-Location

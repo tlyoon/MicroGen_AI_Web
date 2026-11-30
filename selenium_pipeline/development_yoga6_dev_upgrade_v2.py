@@ -9,14 +9,22 @@ import tempfile
 
 from . import development_yoga6_dev_supervisor_v1 as v1
 from . import development_yoga6_dev_supervisor_v2 as v2
-from .development_yoga6_dev_worker_v1 import digest, local_file, require
+from .development_yoga6_dev_worker_v1 import digest, git, local_file, require
 
 
-def proof_record(root, path, sha, target):
-    proof = v2.Supervisor(root, v2.load_manifest(root, path, sha))
-    require(proof.proof and proof.spec["head"] == target.spec["head"]
+def proof_record(root, path, sha, target, *, require_scout=False):
+    proof = v2.Supervisor(root, v2.load_manifest(root, path, sha), historical=require_scout)
+    require(proof.proof and (require_scout or proof.spec["head"] == target.spec["head"])
             and proof.spec["runtime"] == target.spec["runtime"],
             "No provider-free proof for the reviewed runtime bytes")
+    if require_scout:
+        head = proof.spec["head"]
+        require(head == proof.spec["source_head"], "Native upgrade needs discovery on the actual source head")
+        git(root, "merge-base", "--is-ancestor", head, target.spec["head"])
+        for name in proof.spec["runtime"]:
+            committed = git(root, "show", f"{head}:{name}")
+            require(committed.replace(b"\r\n", b"\n") == local_file(root / name).replace(b"\r\n", b"\n"),
+                    "Scout proof runtime came from an uncommitted checkout")
     with v1._exclusive(proof.state):
         ledger = proof.load()
         path = proof.state / "invocations.json"
@@ -28,6 +36,7 @@ def proof_record(root, path, sha, target):
                     and run["result"]["academic_acceptance"] == "UNKNOWN"
                     for run in (first, second))
                 and len(jobs) == 2 and len({row["claim"] for row in jobs}) == 2
+                and (not require_scout or all(row["task"] in proof.generated for row in jobs))
                 and all(row["status"] == "verified" and row["worker_exit"] == 0
                         and row["started"]["pid"] > 0 for row in jobs)
                 and not second["result"]["dispatches"]
@@ -93,10 +102,10 @@ def carry_forward(old, target, stage):
         return evidence
 
 
-def migrate(root, new_path, new_sha, proof_path, proof_sha, old_path, old_sha, *, apply):
+def migrate(root, new_path, new_sha, proof_path, proof_sha, old_path, old_sha, *, apply, require_scout=False):
     target = v2.Supervisor(root, v2.load_manifest(root, new_path, new_sha))
     require(not target.proof and not target.state.exists(), "V2 journal already exists or is proof-only")
-    proof = proof_record(root, proof_path, proof_sha, target)
+    proof = proof_record(root, proof_path, proof_sha, target, require_scout=require_scout or apply)
     previous = root.parent / "supervisor-dev"
     legacy_state = v1.state_root(previous)
     require(old_path.parent == legacy_state / "manifests"
@@ -126,11 +135,12 @@ def main():
         parser.add_argument(field, type=Path)
         parser.add_argument(field + "_sha")
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--require-scout", action="store_true")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     try:
         record = migrate(root, args.new, args.new_sha, args.proof, args.proof_sha,
-                         args.old, args.old_sha, apply=args.apply)
+                         args.old, args.old_sha, apply=args.apply, require_scout=args.require_scout)
         print(json.dumps(record, indent=2))
         return 0
     except v2.ERRORS as exc:

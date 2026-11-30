@@ -1892,6 +1892,20 @@
       "environment": "Yoga6 Windows Python 3.12, provider-free isolated proof",
       "retry_policy": "One offline worker claim. Resume an undispatched token or reconcile its receipt. Quarantine uncertain dispatch and failed proof, then continue independent repairs. Hold unsafe provider, changed source and missing CI.",
       "enabled": true
+    },
+    {
+      "id": "YOGA6_DEV_EXACT_HEAD_SCOUT_20261130",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_DEV_CATALOG_EXHAUSTED_AT_CURRENT_HEAD",
+      "mechanism": "SCOUT_CURRENT_SOURCE_PROVE_RED_AND_ADVANCE_ONE_LEASED_QUEUE",
+      "classification": "REVIEWED_REPAIRS_ALREADY_PRESENT_AT_CURRENT_HEAD",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Windows Yoga6 SID and exact feature head, trusted scout grammar and transform, reproducible assertion with independent valid control, append-only admission and one worker lease.",
+      "verification_test": "tests/test_development_yoga6_dev_scout.py and public-entry coordinate fault tests in tests/test_yoga6_geometry_coordinates.py",
+      "last_verified_date": "2026-11-30",
+      "environment": "Yoga6 Windows Python 3.12, exact-source provider-free proof",
+      "retry_policy": "Keep original admission, quarantine uncertain dispatch, hold stale exact-head claims, and advance independent work. Require original Codex authorization and durable backoff for a resumption. Escalate identical blockers.",
+      "enabled": true
     }
   ]
 }

@@ -23,7 +23,8 @@ def inspect_material_image(*, page, image:dict)->dict:
     if (type(width) is not int or type(height) is not int
         or width<48 or height<48
         or not isinstance(coords,(tuple,list)) or len(coords)!=4
-        or any(not isinstance(v,(int,float)) or not math.isfinite(v)
+        or any(isinstance(v, bool)
+               or not isinstance(v,(int,float)) or not math.isfinite(v)
                for v in coords)):
         raise ValueError("Material image dimensions or geometry invalid")
     bbox=pymupdf.Rect(coords)

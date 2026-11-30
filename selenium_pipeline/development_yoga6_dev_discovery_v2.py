@@ -94,6 +94,12 @@ def tests(source, folder, stem, test_file, regressions=()):
         require(path.resolve() == path and path.stat().st_size <= 2_000_000,
                 "Independent test evidence exceeds the reviewed bound")
         result[path.suffix[1:] + "_sha256"] = digest(path.read_bytes())
+    passed, contract = read_cases(xml, test_file)
+    result["passed"] = passed
+    return result, contract
+
+
+def read_cases(xml, test_file):
     cases = {}
     for case in ElementTree.parse(xml).iter("testcase"):
         name = (case.get("classname"), case.get("name"))
@@ -102,10 +108,10 @@ def tests(source, folder, stem, test_file, regressions=()):
         cases[name] = ("assertion" if failure is not None
                        and "AssertionError" in (failure.text or "") else
                        "other" if len(case) else "passed")
-    result["passed"] = sum(outcome == "passed" for outcome in cases.values())
+    passed = sum(outcome == "passed" for outcome in cases.values())
     module = test_file.removesuffix(".py").replace("/", ".")
     contract = {name: outcome for (owner, name), outcome in cases.items() if owner == module}
-    return result, contract
+    return passed, contract
 
 
 def red_matches(rule, summary, cases):
