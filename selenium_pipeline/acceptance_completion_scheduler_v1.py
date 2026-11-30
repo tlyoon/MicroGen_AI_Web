@@ -466,6 +466,7 @@ def run(*,g2_source:Path,g2_queue:Path,g2_campaign:str,
             if name=="G2_SOURCE":
                 require(type(value.get("original_total")) is int
                         and value["original_total"]>0
+                        and type(value.get("total_two_pass_AI_agreements")) is int
                         and 0<=value["total_two_pass_AI_agreements"]<=
                             value["original_total"],
                         "Invalid original G2 independent review count")

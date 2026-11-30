@@ -338,7 +338,7 @@ def author(identity, root, task, target, test_data, attempt, report, mark_launch
     return None
 
 
-def evaluate(root, task, base, attempt, codex, report, mark_launch):
+def extract_source(root, base, attempt):
     source = attempt / "source"
     source.mkdir()
     archive = attempt / "source.zip"
@@ -348,6 +348,19 @@ def evaluate(root, task, base, attempt, codex, report, mark_launch):
                 sum(i.file_size for i in snapshot.infolist()) < 100_000_000,
                 "DEV source snapshot exceeds reviewed bound")
         snapshot.extractall(source)
+    return source
+
+
+def apply_reviewed_patch(source, target_name, patch_path):
+    stats = git(source, "apply", "--numstat", "-z", str(patch_path))
+    require(stats.endswith(b"\t" + target_name.encode() + b"\0")
+            and stats.count(b"\0") == 1, "Patch exceeds the reviewed target")
+    git(source, "apply", "--check", str(patch_path))
+    git(source, "apply", str(patch_path))
+
+
+def evaluate(root, task, base, attempt, codex, report, mark_launch):
+    source = extract_source(root, base, attempt)
     target_name = task["target"]
     target = source / target_name
     original = local_file(target)
@@ -375,11 +388,7 @@ def evaluate(root, task, base, attempt, codex, report, mark_launch):
         patch = asset(root, task["input"])
         patch_path = attempt / "reviewed.diff"
         patch_path.write_bytes(patch)
-        stats = git(source, "apply", "--numstat", "-z", str(patch_path))
-        require(stats.endswith(b"\t" + target_name.encode() + b"\0")
-                and stats.count(b"\0") == 1, "Patch exceeds the reviewed target")
-        git(source, "apply", "--check", str(patch_path))
-        git(source, "apply", str(patch_path))
+        apply_reviewed_patch(source, target_name, patch_path)
     else:
         failure = author(codex, root, task, target, independent_test, attempt, report,
                          mark_launch)

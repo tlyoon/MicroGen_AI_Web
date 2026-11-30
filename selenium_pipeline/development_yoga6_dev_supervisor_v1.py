@@ -164,6 +164,8 @@ def state_root(root):
 
 
 class Supervisor:
+    module = MODULE
+
     def __init__(self, root, spec, state, *, proof=False):
         checkout(root, spec["head"])
         guard_registry()
@@ -213,12 +215,12 @@ class Supervisor:
             ledger = read(self.checkpoint)
             require(ledger["identity"] == read(anchor) == self.identity,
                     "DEV state belongs to another checkout or execution mode")
+        self.restore_tasks(ledger)
         require(set(ledger["tasks"]) <= set(self.tasks),
                 "Existing task disappeared from the reviewed DEV catalog")
         for name, task in self.tasks.items():
+            row = self.task_row(ledger, name, task)
             expected = digest(packed(task))
-            row = ledger["tasks"].setdefault(
-                name, {"spec": expected, "status": "eligible", "attempts": []})
             require(row["spec"] == expected and row["status"] in {
                 "eligible", "running", "verified", "quarantined", "retry_after"},
                 "Review required for changed task identity or journal disposition")
@@ -228,6 +230,37 @@ class Supervisor:
                 if claim.get("receipt_sha256"):
                     self.receipt(name, claim)
         return ledger
+
+    def restore_tasks(self, ledger):
+        pass
+
+    def task_row(self, ledger, name, task):
+        return ledger["tasks"].setdefault(
+            name, {"spec": digest(packed(task)), "status": "eligible", "attempts": []})
+
+    def check_source(self):
+        checkout(self.root, self.spec["head"])
+
+    def replenish(self, ledger):
+        return None
+
+    def evaluate_task(self, task, attempt, report, mark_launch):
+        return evaluate(self.root, task, task["source_commit"], attempt, self.spec["codex"],
+                        report, mark_launch)
+
+    def dispatch_limit(self):
+        return MAX_DISPATCH if self.proof else LIVE_DISPATCH_LIMIT
+
+    def cycle_status(self, ledger, stop, pending, discovery):
+        return stop
+
+    def save_invocation(self, manifest_sha, result):
+        completed = self.state / "last-completed.json"
+        if completed.exists():
+            save(self.state / "previous-completed.json", read(completed))
+        save(completed, {
+            "pid": os.getpid(), "epoch": int(time.time()), "manifest_sha256": manifest_sha,
+            "owner_sid": self.spec.get("owner_sid"), "result": result})
 
     def attempt_dir(self, claim):
         path = self.attempts / claim["token"]
@@ -341,14 +374,20 @@ class Supervisor:
                 if report is not None:
                     self.finalize(name, ledger, report, now)
                     reconciled.append({"task": name, "claim": claim["token"], "reason": report["reason"]})
-            for name in self.tasks:
-                if len(dispatches) >= (MAX_DISPATCH if self.proof else LIVE_DISPATCH_LIMIT):
+            dispatched = set()
+            discovery = None
+            while True:
+                now = int(time.time())
+                name = next((name for name in self.tasks if name not in dispatched
+                             and self.eligibility(name, ledger, now)[0] == "eligible"), None)
+                if name is None and discovery is None:
+                    discovery = self.replenish(ledger)
+                    name = next((name for name in self.tasks if name not in dispatched
+                                 and self.eligibility(name, ledger, now)[0] == "eligible"), None)
+                if name is None or len(dispatches) >= self.dispatch_limit():
                     break
+                self.check_source()
                 row = ledger["tasks"][name]
-                reason, _ = self.eligibility(name, ledger, now)
-                if reason != "eligible":
-                    continue
-                checkout(self.root, self.spec["head"])
                 resumed = row["status"] == "running"
                 if not resumed:
                     now = int(time.time())
@@ -363,7 +402,7 @@ class Supervisor:
                         "Pending DEV claim belongs to the original approved manifest")
                 attempt = self.attempt_dir(claim)
                 attempt.mkdir(parents=True, exist_ok=True)
-                command = [sys.executable, "-B", "-s", "-m", MODULE, "_worker",
+                command = [sys.executable, "-B", "-s", "-m", self.module, "_worker",
                            str(manifest_path), manifest_sha, name, claim["token"]]
                 if self.proof:
                     command.append("--proof")
@@ -387,6 +426,7 @@ class Supervisor:
                                    "started": report.get("started"), "resumed": resumed,
                                    "status": report["status"]})
                 self.finalize(name, ledger, report, int(time.time()))
+                dispatched.add(name)
 
             pending = [{"task": name, "reason": reason, "retry_after": after}
                        for name in self.tasks
@@ -396,10 +436,12 @@ class Supervisor:
                              pending[0] if pending else None)
             stop = ("DISPATCH_BOUND_REACHED" if next_item and next_item["reason"] == "eligible"
                     else "NO_ELIGIBLE_TASKS" if pending else "REVIEWED_CODE_QUEUE_EXHAUSTED")
+            stop = self.cycle_status(ledger, stop, pending, discovery)
             if ledger["stop"] != stop or ledger["next_task"] != next_item or dispatches:
                 ledger.update(stop=stop, next_task=next_item)
                 save(self.checkpoint, ledger)
-            result = {"source_head": self.spec["head"], "base": INITIAL_BASE, "stop": stop,
+            result = {"source_head": self.spec["head"],
+                    "base": self.identity.get("base", INITIAL_BASE), "stop": stop,
                     "next_task": next_item, "tasks": {
                         name: {"status": row["status"], "reason": row.get("reason"),
                                "attempts": len(row["attempts"])}
@@ -407,12 +449,9 @@ class Supervisor:
                     "dispatches": dispatches, "reconciled": reconciled, "observed_scheduler_gap": missed,
                     "running": False, "student_publication_authorized": False,
                     "academic_acceptance": "UNKNOWN"}
-            completed = self.state / "last-completed.json"
-            if completed.exists():
-                save(self.state / "previous-completed.json", read(completed))
-            save(completed, {
-                "pid": os.getpid(), "epoch": int(time.time()), "manifest_sha256": manifest_sha,
-                "owner_sid": self.spec.get("owner_sid"), "result": result})
+            if discovery is not None:
+                result["discovery"] = discovery
+            self.save_invocation(manifest_sha, result)
             return result
 
     def work(self, name, token, manifest_sha):
@@ -447,8 +486,7 @@ class Supervisor:
             try:
                 require(task["lane"] != "codex" or self.binary is not None,
                         "Pinned Codex binary unavailable; model start disallowed")
-                failure = evaluate(self.root, task, task["source_commit"], attempt, self.spec["codex"],
-                                   report, mark_launch)
+                failure = self.evaluate_task(task, attempt, report, mark_launch)
                 report["reason"] = failure or "TESTED_LOCAL_CANDIDATE_EXACT_HEAD_CI_PENDING"
                 if not failure:
                     report["status"] = "verified"

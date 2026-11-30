@@ -271,8 +271,11 @@ def _quarantines(backlog_root: Path, current_repo: Path) -> list:
         require(job.get("job_id") == job_id
                 and state.get("job_id") == job_id
                 and state.get("job_sha256") == job_sha
+                and type(state.get("model_claims")) is int
                 and state.get("model_claims") == 1
+                and type(state.get("model_sends")) is int
                 and state.get("model_sends") == 1
+                and type(state.get("paid_api_requests")) is int
                 and state.get("paid_api_requests") == 0
                 and state.get("student_publication_authorized") is False
                 and type(state.get("model_reply_sha256")) is str
