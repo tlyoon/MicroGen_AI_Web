@@ -34,6 +34,10 @@ def sandbox(tmp_path, monkeypatch):
     source = repo / "selenium_pipeline" / "sample.py"
     source.write_text("print('original')\n", encoding="utf8")
     (repo / m.REGISTRY).write_bytes(REGISTRY_PATH.read_bytes())
+    # Preserve a real module path within the isolated Git checkout.
+    # Production's trusted-source invariant stays enabled.
+    trusted = Path(__file__).resolve().parents[1] / "selenium_pipeline" / "recovery_registry.py"
+    (repo / "selenium_pipeline" / "recovery_registry.py").write_bytes(trusted.read_bytes())
     cmd(repo, "git", "add", ".")
     cmd(repo, "git", "commit", "-m", "base")
     cmd(repo, "git", "remote", "add", "github", cloud)
@@ -205,3 +209,16 @@ def test_protected_merge_advances_to_fresh_branch(sandbox, monkeypatch):
     assert cmd(repo, "git", "rev-parse", "HEAD") == merged
     assert cmd(repo, "git", "rev-parse", m.EXPECTED_BRANCH) == original
     assert m.load(journal)["records"] == state["records"]
+
+
+
+def test_external_caller_can_resolve_attested_checkout_imports(tmp_path, monkeypatch):
+    """Task Scheduler does not execute from the Git checkout; import still works."""
+    import sys
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "path", [entry for entry in sys.path if str(root) != entry])
+    m._trusted_package_import(root)
+    assert sys.path[0] == str(root)
+    from selenium_pipeline.recovery_registry import lookup_mechanism
+    assert callable(lookup_mechanism)

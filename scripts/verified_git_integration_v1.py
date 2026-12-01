@@ -377,12 +377,16 @@ def registry_successor(repo, original, target):
             "registry_sha256": sha(working), "controller_pid": os.getpid()}
 
 
-def continue_branch(repo, state_path, state):
-    from selenium_pipeline.recovery_registry import lookup_mechanism
+def _trusted_package_import(repo):
+    """Import only from the owner-attested local checkout, not the caller CWD."""
+    require((repo / "selenium_pipeline" / "recovery_registry.py").is_file(),
+            "Verified checkout has no recovery registry module")
+    path = str(repo.resolve())
+    if path not in sys.path:
+        sys.path.insert(0, path)
 
-    require(lookup_mechanism("yoga6_dev_code_supervisor", "YOGA6_V8_MERGED_DRAFT_BLOCKS_CONTINUATION")
-            == "ATTEST_PROTECTED_MERGE_AND_RESUME_SUCCESSOR_BRANCH",
-            "Protected branch rollover is absent from the trusted registry")
+
+def continue_branch(repo, state_path, state):
     branch = active_branch(state)
     rolls = state.get("rollovers", [])
     pending = rolls[-1] if rolls and rolls[-1]["phase"] == "RESERVED" else None
@@ -390,6 +394,12 @@ def continue_branch(repo, state_path, state):
     require(current == branch or (pending and current == pending["to"]),
             "Checkout is outside the journaled successor branches")
     validate(repo, current, allow_merged=True)
+    _trusted_package_import(repo)
+    from selenium_pipeline.recovery_registry import lookup_mechanism
+
+    require(lookup_mechanism("yoga6_dev_code_supervisor", "YOGA6_V8_MERGED_DRAFT_BLOCKS_CONTINUATION")
+            == "ATTEST_PROTECTED_MERGE_AND_RESUME_SUCCESSOR_BRANCH",
+            "Protected branch rollover is absent from the trusted registry")
     if not state["records"] or state["records"][-1].get("branch", EXPECTED_BRANCH) != branch:
         return {"status": "AWAITING_DISTINCT_TESTED_SOURCE", "branch": branch}
     record = state["records"][-1]

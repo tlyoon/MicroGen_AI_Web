@@ -28,6 +28,20 @@ def invoke(tmp_path, message, *, start="2026-12-01T23:20:13.0023962+08:00", spli
     )
     code = (
         "$ErrorActionPreference='Stop'\n"
+        # GitHub's isolated PowerShell test host may not load Get-FileHash.
+        # Keep the production function unchanged; provide the same SHA256
+        # output with native .NET only inside the test harness.
+        + "if(-not (Get-Command Get-FileHash -ErrorAction SilentlyContinue)) {\n"
+        + "  function Get-FileHash {\n"
+        + "    param([string]$LiteralPath,[string]$Algorithm='SHA256')\n"
+        + "    if($Algorithm -ne 'SHA256'){throw 'Unexpected test hash algorithm'}\n"
+        + "    $h=[Security.Cryptography.SHA256]::Create()\n"
+        + "    try { $bytes=[IO.File]::ReadAllBytes($LiteralPath);"
+        + "$digest=[BitConverter]::ToString($h.ComputeHash($bytes)).Replace('-','') }"
+        + " finally {$h.Dispose()}\n"
+        + "    [pscustomobject]@{Hash=$digest}\n"
+        + "  }\n"
+        + "}\n"
         + "$root=" + json.dumps(str(tmp_path)) + "\n"
         + functions() + "\n"
         + "$safety=ProviderBlock " + json.dumps(str(log)) + "\n"
@@ -89,3 +103,25 @@ def test_safety_refusal_remains_a_separate_terminal_class(tmp_path):
     observed = parsed(invoke(tmp_path, "ERROR: This content was flagged for possible cybersecurity risk"))
     assert observed["safety"] is True
     assert observed["found"] is False
+
+
+def test_native_runner_checks_protected_mainline_branch_before_model_or_quota():
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert text.count("--mode continue --repo") == 1
+    assert text.index("--mode continue --repo") < text.index("$currentBranch=")
+    assert "Unexpected protected successor controller outcome" in text
+    assert "ACTIVE VERIFIED BRANCH:" in text
+    assert "$maxPerDay=10" in text
+    assert "$maxTotal=64" in text
+
+
+def test_stored_runner_guard_pins_exact_source_and_integrator():
+    import hashlib
+    root = SCRIPT.resolve().parents[1]
+    guard = (root / "scripts" / "Run-Yoga6LongHorizonV8-Guard.ps1").read_text(encoding="utf-8")
+    integrator = root / "scripts" / "verified_git_integration_v1.py"
+    for source in (SCRIPT, integrator):
+        # Git for Windows may check out CRLF; source-pinned host bytes use LF.
+        canonical = source.read_bytes().replace(b"\r\n", b"\n")
+        digest = hashlib.sha256(canonical).hexdigest().upper()
+        assert digest in guard, f"untrusted source: {source.name}"

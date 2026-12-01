@@ -21,7 +21,7 @@ $integrationRoot='C:\Users\User\AppData\Local\Microvid\MicroGen_AI_Web_Work_v3\V
 $integrator=Join-Path $integrationRoot 'verified_git_integration_v1.py'
 $integrationTest=Join-Path $integrationRoot 'test_verified_git_integration_v1.py'
 $integrationState=Join-Path $integrationRoot 'verified_integration_receipts_v1.json'
-$integratorHash='BB3BAD7DB76235384E05DFF24286FBC0BD6ACD45F99EA5E035D748348E21698F'
+$integratorHash='A88B522D339B964541B2574218CFF873509B4CE397FB10923CE2C93BB2A8EDE0'
 $integrationTestHash='C60A73DB2718EFA711EE8D29E45A9DB49D101006AC03AE1DC428EBA95A96CAB4'
 $mutex=New-Object System.Threading.Mutex($false,'Local\MicroGen_AI_Web_Yoga6_Codex_LongHorizon_v7')
 $owns=$false
@@ -166,6 +166,23 @@ try {
     if($env:COMPUTERNAME -cne 'YOGA6' -or
        [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -cne $expectedOwner){Refuse 'Physical owner mismatch'}
     if(!(Test-Path $repo -PathType Container) -or !(Test-Path $prompt -PathType Leaf)){Refuse 'Source or approved continuation prompt missing'}
+    # On each native cycle, attest the exact protected GitHub merge before
+    # continuing on a new source branch. This never launches the model and
+    # does not bypass signed mainline CI or reuse a previous source outcome.
+    if(!(Test-Path -LiteralPath $integrator -PathType Leaf) -or
+       (Get-FileHash -LiteralPath $integrator -Algorithm SHA256).Hash -cne $integratorHash) {
+        Refuse 'Pinned branch-continuation integration package changed'
+    }
+    $rollOutput=@(& $python -B -E -s $integrator --mode continue --repo $repo --state $integrationState)
+    if($LASTEXITCODE -ne 0){Refuse ('Protected successor verification failed: '+($rollOutput -join ' '))}
+    try {$roll=(($rollOutput -join [Environment]::NewLine)|ConvertFrom-Json -ErrorAction Stop)}
+    catch {Refuse 'Unparseable protected successor controller evidence'}
+    if($roll.status -notin @('PENDING_SOURCE_TEST','AWAITING_PROTECTED_MERGE',
+                            'AWAITING_DISTINCT_TESTED_SOURCE','ROLLED_OVER') -or
+       [string]$roll.branch -notmatch '^work/yoga6-outcome-longhorizon-v(?:[8-9]|[1-9][0-9]{1,2})$') {
+        Refuse 'Unexpected protected successor controller outcome'
+    }
+    $branch=[string]$roll.branch
     $currentBranch=(& git -C $repo branch --show-current|Out-String).Trim()
     if($LASTEXITCODE -ne 0 -or $currentBranch -cne $branch){Refuse 'Source branch not isolated'}
     & git -C $repo merge-base --is-ancestor $baseline HEAD
@@ -362,6 +379,10 @@ try {
       'INDEPENDENT_TEST_EXIT='+$code,'TEST_LOG='+$qaLog,'START='+(Stamp))|
       Set-Content -LiteralPath $receipt -Encoding UTF8
     $text=Get-Content -Raw -LiteralPath $prompt -Encoding UTF8
+    # The permanent historical prompt refers to V8; this attested branch is
+    # authoritative after any proven protected-merge rollover.
+    $text+=([Environment]::NewLine+'ACTIVE VERIFIED BRANCH: '+$branch+
+            '. Supersedes historical branch names in the earlier prompt. Do not modify any prior merged branch.')
     $text+=([Environment]::NewLine+'Host test result: '+$workMode+
             '. Inspect local test log '+$qaLog+' as evidence; do not treat tests as academic acceptance.')
     $ErrorActionPreference='Continue'
