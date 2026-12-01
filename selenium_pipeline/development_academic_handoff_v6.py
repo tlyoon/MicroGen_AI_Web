@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import socket
+import stat
 import subprocess
 
 from .acceptance_completion_scheduler_v1 import _gate_matrix, verify_receipt_identity
@@ -65,6 +66,7 @@ class Checkout:
     repo: Path
     head: str
     owner_sid: str
+    branch: str = BRANCH
 
     def observe(self) -> str:
         require(os.name == "nt" and socket.gethostname().upper() == "YOGA6",
@@ -73,7 +75,7 @@ class Checkout:
                 and windows_sid() == self.owner_sid, "Windows execution owner SID differs")
         require(not redirected(self.repo)
                 and Path(self.git("rev-parse", "--show-toplevel")).resolve() == self.repo.resolve()
-                and self.git("branch", "--show-current") == BRANCH,
+                and self.git("branch", "--show-current") == self.branch,
                 "Unexpected checkout or branch")
         head = self.git("rev-parse", "HEAD")
         require(re.fullmatch(r"[a-f0-9]{40}", self.head) and head == self.head,
@@ -96,13 +98,20 @@ class Frontier:
 
     def candidates(self) -> list[Path]:
         root = self.control / WORK_DIRECTORY
-        require(not redirected(root), "Frontier work directory is redirected")
-        if not root.exists():
+        try:
+            mode = root.lstat().st_mode
+        except FileNotFoundError:
             return []
-        require(root.is_dir(), "Frontier work directory is invalid")
-        candidates = sorted(root.glob("*.json"))
-        require(len(candidates) <= 12, "Frontier queue exceeds the bounded handoff batch")
-        return candidates
+        require(not redirected(root), "Frontier work directory is redirected")
+        require(stat.S_ISDIR(mode), "Frontier work directory is invalid")
+        candidates = []
+        with os.scandir(root) as entries:
+            for index, entry in enumerate(entries, 1):
+                require(index <= 64, "Frontier directory exceeds the bounded inspection batch")
+                if entry.name.lower().endswith(".json"):
+                    candidates.append(root / entry.name)
+                    require(len(candidates) <= 12, "Frontier queue exceeds the bounded handoff batch")
+        return sorted(candidates)
 
 
 def _under(root: Path, path: Path) -> Path:
@@ -170,7 +179,8 @@ def _registered_handler() -> None:
             "Offline handoff recovery is unregistered")
 
 
-def admit(*, frontier: Frontier, work_file: Path, checkout: Checkout) -> dict:
+def admit(*, frontier: Frontier, work_file: Path, checkout: Checkout,
+          original_frontier_head: str | None = None, historical_export: Path | None = None) -> dict:
     """Re-attest the original inputs and form a two-step immutable offline plan."""
     checkout.observe()
     path = _under(frontier.control / WORK_DIRECTORY, work_file)
@@ -188,7 +198,11 @@ def admit(*, frontier: Frontier, work_file: Path, checkout: Checkout) -> dict:
                     for k in ("academic_receipt_sha256", "original_reply_sha256",
                               "independent_test_sha256", "source_job_manifest_sha256")),
             "Invalid original academic_recovery_work_items_v1 classification or pins")
-    if work["protected_main_sha"] != checkout.head:
+    if original_frontier_head is not None:
+        require(re.fullmatch(r"[a-f0-9]{40}", original_frontier_head) is not None,
+                "Invalid separately attested original frontier revision")
+        checkout.git("merge-base", "--is-ancestor", original_frontier_head, checkout.head)
+    if work["protected_main_sha"] != (original_frontier_head or checkout.head):
         raise Hold("FRONTIER_HEAD_MISMATCH", "Original frontier HEAD differs from the admitted checkout",
                    "Re-attest the staged recovery at the exact observed source revision")
 
@@ -212,7 +226,11 @@ def admit(*, frontier: Frontier, work_file: Path, checkout: Checkout) -> dict:
             and re.fullmatch(r"tests/test_[a-z0-9_]+\.py", original["test"])
             and original["context_path"] == original["test"],
             "Original target or independent context is unsupported")
-    job_repo = _under(frontier.originals, Path(original["repo"]))
+    declared_repo = Path(original["repo"])
+    require(declared_repo.is_absolute()
+            and Path(work["independent_test"]) == declared_repo / original["test"],
+            "Staged work no longer names the original independent test path")
+    job_repo = _under(frontier.originals, historical_export or declared_repo)
     test = _under(job_repo, job_repo / original["test"])
     _under(job_repo, job_repo / original["target"])
     git_path = _under(job_repo, job_repo / ".git")
@@ -227,14 +245,13 @@ def admit(*, frontier: Frontier, work_file: Path, checkout: Checkout) -> dict:
             _under(frontier.originals,
                    (metadata / relative_common.read_text(encoding="utf8").strip()).resolve())
     test_sha = work["independent_test_sha256"]
-    require(test == Path(work["independent_test"]).absolute()
-            and test_sha == original["test_sha256"], "Original independent test pin differs")
+    require(test_sha == original["test_sha256"], "Original independent test pin differs")
     _pinned_file(test, 11_999, test_sha, "Original independent test bytes changed")
     reply = _under(frontier.backlog, ledger.with_name("original_model_reply.txt"))
     reply_sha = work["original_reply_sha256"]
     require(reservation.get("model_reply_sha256") == reply_sha, "Original reply SHA differs")
     _pinned_file(reply, MAX_REPLY, reply_sha, "Original quarantined reply bytes changed")
-    validate_job(root=frontier.backlog, file=inbox)
+    validate_job(root=frontier.backlog, file=inbox, historical_export=historical_export)
     require(_git_bound_sha(job_repo, original["base_sha"], original["test"], 11_999) == test_sha
             and _git_bound_sha(job_repo, original["base_sha"], original["target"], MAX_CONTEXT)
             == original["target_original_sha256"],

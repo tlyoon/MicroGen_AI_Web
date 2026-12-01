@@ -26,7 +26,7 @@ import uuid
 SCHEMA = 1
 SAFE_ACTIONS = frozenset({
     "verify_file_sha256", "pytest_suite", "g2_source_reconciliation",
-    "g2_review_preflight", "lecture_completion_readonly",
+    "g2_review_preflight", "lecture_completion_readonly", "yoga6_reviewed_source_repair",
 })
 ID_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_-]{0,55}$")
 MAX_TASKS = 96
@@ -41,6 +41,8 @@ RECOVERY_ACTIONS = {
         "RECONCILE_ORIGINAL_RESULT_BY_TOKEN_WITHOUT_RELAUNCH",
     "UNKNOWN_STARTED_CHILD":
         "AWAIT_ORIGINAL_RECEIPT_AND_FAN_OUT",
+    "STABLE_OFFLINE_WAIT_CHECKPOINT":
+        "RETAIN_ORIGINAL_CLAIM_WITHOUT_DUPLICATE_IDLE_EVENTS",
     "BOUNDED_OFFLINE_FAILURE":
         "QUARANTINE_ON_LIMIT_AND_SCAN_INDEPENDENT_WORKSTREAM",
     "AUTHORIZATION_GATE":
@@ -92,10 +94,14 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(_file(path).read_bytes()).hexdigest()
 
 
-def _read_json(path: Path) -> dict:
+def _read_json(path: Path, expected_sha256: str | None = None) -> dict:
     _file(path)
     _require(path.stat().st_size <= 240000, "Unbounded JSON input")
-    source_text=path.read_text(encoding="utf-8")
+    raw = path.read_bytes()
+    _require(len(raw) <= 240000 and (expected_sha256 is None
+             or hashlib.sha256(raw).hexdigest() == expected_sha256),
+             "Pinned JSON input changed")
+    source_text = raw.decode("utf-8")
     if source_text.startswith("\ufeff"):
         require_recovery("WINDOWS_SOURCE_PINNED_JSON_UTF8_BOM")
         from .recovery_registry import lookup_mechanism
@@ -167,8 +173,8 @@ def _exclusive(state_dir: Path):
                 fcntl.flock(file.fileno(), fcntl.LOCK_UN)
 
 
-def _plan(path: Path) -> dict:
-    data = _read_json(path)
+def _plan(path: Path, sha256: str | None = None) -> dict:
+    data = _read_json(path, sha256)
     _require(set(data) == {"schema_version", "project", "tasks"}
              and data["schema_version"] == 1
              and data["project"] == "MicroGen_AI_Web"
@@ -223,13 +229,17 @@ def _validate_params(task: dict) -> None:
     action, params = task["action"], task["params"]
     allowed = {
         "verify_file_sha256": {"path", "sha256"},
+        "yoga6_reviewed_source_repair": {"head", "requirement", "fingerprint", "worker_sha256"},
         "pytest_suite": {"tests", "timeout_seconds"},
         "g2_source_reconciliation": {"queue_root", "folder"},
         "g2_review_preflight": {"queue_root", "folder", "slide"},
         "lecture_completion_readonly": {"source_pdf"},
     }[action]
     _require(set(params) == allowed, "Unregistered worker input")
-    if action == "verify_file_sha256":
+    if action == "yoga6_reviewed_source_repair":
+        from .development_yoga6_longhorizon_work_v7 import validate_request
+        validate_request(params)
+    elif action == "verify_file_sha256":
         _require(type(params["path"]) is str
                  and type(params["sha256"]) is str
                  and bool(re.fullmatch(r"[a-f0-9]{64}", params["sha256"])),
@@ -264,19 +274,22 @@ def _event(state: dict, name: str, *, task: str | None = None,
 def _worker(plan_path: Path, state_dir: Path, task_id: str, token: str,
             repo_root: Path) -> int:
     """A separate real child process. It owns no provider/remote Sends."""
-    plan = _plan(plan_path)
-    tasks = {t["id"]: t for t in plan["tasks"]}
-    _require(task_id in tasks and bool(ID_RE.fullmatch(task_id)), "Unknown worker")
-    task = tasks[task_id]
     pinned_executor = os.environ.get("MICROGEN_V71_PINNED_EXECUTOR_SHA256")
     _require(pinned_executor is not None
              and pinned_executor == _sha(Path(__file__)),
              "Worker executor version no longer matches parent admission")
     pinned_plan = os.environ.get("MICROGEN_V71_PINNED_PLAN_SHA256")
-    _require(pinned_plan is not None and pinned_plan == _sha(plan_path),
-             "Worker plan changed between claim and execution")
+    _require(pinned_plan is not None, "Worker plan pin is missing")
+    tasks = {t["id"]: t for t in _plan(plan_path, pinned_plan)["tasks"]}
+    _require(task_id in tasks and bool(ID_RE.fullmatch(task_id)), "Unknown worker")
+    task = tasks[task_id]
     _require(task["authorized"] is True, "Worker may not override authorization")
     action, p = task["action"], task["params"]
+    if action == "yoga6_reviewed_source_repair":
+        _require(os.environ.get("MICROGEN_V7_OFFLINE_REPAIR_PLAN") == pinned_plan,
+                 "Source repair requires the V7 owner and reviewed claim")
+        if os.environ.get("MICROGEN_V7_TEST_EXIT_WITHOUT_RECEIPT") == task_id:
+            os._exit(73)
     receipt = state_dir / "results" / (token + ".json")
     receipt.parent.mkdir(parents=True, exist_ok=True)
     _require(not receipt.exists() and not receipt.is_symlink(),
@@ -288,6 +301,9 @@ def _worker(plan_path: Path, state_dir: Path, task_id: str, token: str,
             actual = _sha(Path(p["path"]))
             _require(actual == p["sha256"], "SHA-256 mismatch")
             outcome["evidence"] = {"sha256": actual}
+        elif action == "yoga6_reviewed_source_repair":
+            from .development_yoga6_longhorizon_work_v7 import evaluate
+            outcome["evidence"] = evaluate(repo_root, p, state_dir, token)
         elif action == "pytest_suite":
             for file in p["tests"]:
                 _file(repo_root / file)
@@ -382,18 +398,22 @@ def _result(path: Path, task: dict, token: str) -> dict | None:
 
 
 def execute(*, plan_path: Path, state_dir: Path, repo_root: Path,
-            max_dispatch: int = MAX_TASKS) -> dict:
+            max_dispatch: int = MAX_TASKS, allow_reviewed_repair: bool = False,
+            plan_sha256: str | None = None) -> dict:
     """Dispatch every eligible workstream, including after a local batch closes."""
     plan_path = _file(plan_path)
     repo_root = Path(repo_root).resolve()
     state_dir = Path(state_dir).absolute()
     _require(repo_root.is_dir() and not repo_root.is_symlink(),
              "Unsafe code checkout")
-    _require(1 <= max_dispatch <= MAX_TASKS, "Invalid bounded execution limit")
-    plan = _plan(plan_path)
-    pinned = _sha(plan_path)
+    _require(0 <= max_dispatch <= MAX_TASKS, "Invalid bounded execution limit")
+    pinned = plan_sha256 or _sha(plan_path)
+    plan = _plan(plan_path, pinned)
     executor_sha = _sha(Path(__file__))
     tasks = {t["id"]: t for t in plan["tasks"]}
+    _require(allow_reviewed_repair or all(t["action"] != "yoga6_reviewed_source_repair"
+                                         for t in tasks.values()),
+             "Source repair requires the V7 owner and reviewed claim")
     with _exclusive(state_dir):
         store = state_dir / "state.json"
         if store.exists():
@@ -455,13 +475,16 @@ def execute(*, plan_path: Path, state_dir: Path, repo_root: Path,
                 require_recovery("UNKNOWN_STARTED_CHILD")
                 # A child may still be writing its original receipt.
                 # Do not start another; later restarts reconcile same token.
+                if record["status"] == "awaiting_receipt":
+                    continue
+                require_recovery("STABLE_OFFLINE_WAIT_CHECKPOINT")
                 record["status"] = "awaiting_receipt"
                 record["evidence"] = {
                     "reason":"UNKNOWN_CHILD_OUTCOME_WAITING_FOR_ORIGINAL_RECEIPT",
                     "old_token":token}
                 _event(state,"uncertain_worker_pending_receipt",task=task["id"])
                 save()
-            else:
+            elif max_dispatch:
                 require_recovery("PENDING_CLAIM_NO_WORKER")
                 _event(state,"pending_dispatch_recovered",task=task["id"])
                 save()
@@ -508,8 +531,18 @@ def execute(*, plan_path: Path, state_dir: Path, repo_root: Path,
                        "_worker",str(plan_path),str(state_dir),
                        task["id"],token,str(repo_root)]
             child_env = os.environ.copy()
+            if task["action"] == "yoga6_reviewed_source_repair":
+                from .development_yoga6_dev_worker_v1 import clean_env
+                child_env = clean_env()
+                if "PYTHONPYCACHEPREFIX" in os.environ:
+                    child_env["PYTHONPYCACHEPREFIX"] = os.environ["PYTHONPYCACHEPREFIX"]
+                if os.environ.get("MICROGEN_V7_TEST_EXIT_WITHOUT_RECEIPT") == task["id"]:
+                    child_env["MICROGEN_V7_TEST_EXIT_WITHOUT_RECEIPT"] = task["id"]
+                command.insert(1, "-B")
             child_env["MICROGEN_V71_PINNED_EXECUTOR_SHA256"] = executor_sha
             child_env["MICROGEN_V71_PINNED_PLAN_SHA256"] = pinned
+            if task["action"] == "yoga6_reviewed_source_repair":
+                child_env["MICROGEN_V7_OFFLINE_REPAIR_PLAN"] = pinned
             # A process can start before its PID is committed. Preserve that
             # uncertainty across restart just as for a known started child.
             record["active"]["launch_reserved"] = True
@@ -576,11 +609,14 @@ def execute(*, plan_path: Path, state_dir: Path, repo_root: Path,
             if any(x in {"quarantined","awaiting_authorization",
                          "awaiting_receipt"} for x in states)
             else "DEPENDENCY_BLOCKED")
-        _event(state,"execution_checkpoint",detail={
+        checkpoint = {
             "status":state["status"],"dispatch_count":dispatched,
             "completed":states.count("passed"),
-            "remaining":len(states)-states.count("passed")})
-        save()
+            "remaining":len(states)-states.count("passed")}
+        last = state["events"][-1]
+        if last["event"] != "execution_checkpoint" or last["detail"] != checkpoint:
+            _event(state,"execution_checkpoint",detail=checkpoint)
+            save()
         return state
 
 

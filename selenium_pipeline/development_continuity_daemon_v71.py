@@ -18,15 +18,36 @@ import os
 import subprocess
 from pathlib import Path
 import threading
+import time
 import uuid
 
 from .development_continuity_executor_v71 import (
     _atomic_json,_exclusive,_plan,_read_json,_sha,execute,require_recovery,
 )
+from .recovery_registry import lookup_mechanism
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _write_heartbeat(path: Path, snapshot: dict) -> None:
+    delays = (0, 0.05, 0.10, 0.20, 0.40, 0.50)
+    for attempt, delay in enumerate(delays):
+        if delay:
+            time.sleep(delay)
+        try:
+            _atomic_json(path, snapshot)
+            return
+        except PermissionError as exc:
+            if (os.name != "nt" or getattr(exc, "winerror", None) not in {5, 32}
+                    or not path.is_file() or attempt == len(delays) - 1):
+                raise
+            if attempt == 0 and lookup_mechanism("v71_daemon_heartbeat_recovery",
+                                                 "WINDOWS_HEARTBEAT_ATOMIC_REPLACE_DENIED") != (
+                "RETRY_ORIGINAL_HEARTBEAT_ATOMIC_REPLACE_WITHIN_BOUND"
+            ):
+                raise ValueError("Windows heartbeat recovery is unregistered") from exc
 
 
 def attest_live_daemon(*,state_dir:Path,max_age_seconds:float=90)->dict:
@@ -221,7 +242,7 @@ def daemon(*,plan_path: Path,state_dir: Path,repo_root: Path,
             if status is not None:
                 state["status"]=status
             state["heartbeat_utc"]=_now()
-            _atomic_json(report_file,dict(state))
+            _write_heartbeat(report_file, dict(state))
 
     def heartbeat():
         while not stop.wait(heartbeat_seconds):

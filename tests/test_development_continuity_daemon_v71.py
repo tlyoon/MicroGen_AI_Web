@@ -9,6 +9,8 @@ import subprocess
 import sys
 import time
 
+import pytest
+
 ROOT=Path(__file__).resolve().parents[1]
 MODULE="selenium_pipeline.development_continuity_daemon_v71"
 
@@ -73,6 +75,55 @@ def test_daemon_runs_multiple_real_cycles_without_duplicate_child(tmp_path):
     assert s["project_complete"]
     starts=[x for x in s["events"] if x["event"]=="worker_started"]
     assert len(starts)==1
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows heartbeat sharing semantics")
+def test_windows_reader_does_not_stop_live_heartbeat(tmp_path):
+    plan, state = _plan(tmp_path)
+    process = subprocess.Popen(_command(plan, state, cycles=0), cwd=ROOT,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        original = _wait_for_heartbeat(state)
+        with (state / "daemon_heartbeat.json").open("rb") as reader:
+            assert json.load(reader)["owner_pid"] == process.pid
+            time.sleep(0.8)
+        if process.poll() is not None:
+            _, stderr = process.communicate(timeout=5)
+            pytest.fail(stderr.decode(errors="replace"))
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            resumed = _heartbeat(state)
+            if resumed["cycles"] >= 2:
+                break
+            time.sleep(0.1)
+        assert resumed["cycles"] >= 2 and resumed["run_id"] == original["run_id"]
+        assert process.poll() is None and resumed["running"] is True
+        assert sum(e["event"] == "worker_started" for e in _state(state)["events"]) == 1
+    finally:
+        process.kill()
+        process.communicate(timeout=10)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows heartbeat sharing semantics")
+def test_sustained_windows_heartbeat_failure_keeps_original_bytes(tmp_path, monkeypatch):
+    from selenium_pipeline import development_continuity_daemon_v71 as daemon
+
+    path = tmp_path / "daemon_heartbeat.json"
+    path.write_bytes(b"original heartbeat")
+    writes = []
+
+    def block(target, payload):
+        writes.append((target, payload))
+        raise PermissionError(13, "Access denied", str(target), 5)
+
+    delays = []
+    monkeypatch.setattr(daemon, "_atomic_json", block)
+    monkeypatch.setattr(daemon.time, "sleep", delays.append)
+    snapshot = {"status": "RUNNING"}
+    with pytest.raises(PermissionError):
+        daemon._write_heartbeat(path, snapshot)
+    assert writes == [(path, snapshot)] * 6 and sum(delays) == pytest.approx(1.25)
+    assert path.read_bytes() == b"original heartbeat"
 
 
 def test_killed_daemon_restart_uses_previous_receipt_and_new_owner(tmp_path):

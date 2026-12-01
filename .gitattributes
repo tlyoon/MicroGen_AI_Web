@@ -19,3 +19,8 @@ tests/test_g3_narration_segment_page_index_v1.py -text
 tests/test_g3_captioned_png_asset_coverage_v1.py -text
 tests/test_yoga6_g2_integer_count_v2.py -text
 tests/test_yoga6_quarantine_integer_count_v2.py -text
+tests/test_yoga6_v7_*.py -text
+selenium_pipeline/development_academic_handoff_v6.py -text
+selenium_pipeline/development_continuity_executor_v71.py -text
+selenium_pipeline/development_continuity_recovery_registry_v71.json -text
+scripts/Invoke-Yoga6LongHorizonDEVV7.ps1 -text
