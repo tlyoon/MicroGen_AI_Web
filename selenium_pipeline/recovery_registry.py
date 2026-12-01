@@ -42,6 +42,7 @@ _HANDLERS = {
         "NORMAL_STAGED_NEXT_SOURCE_PINNED_INDEPENDENT_CODE_TASK",
     "autonomous_g2g3_requirement_test_derivation":
         "NORMAL_SOURCE_GROUNDED_TEST_COMPILER_AND_ONE_CLAIM_DISPATCH",
+    "yoga6_dev_code_supervisor": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
     "academic_evidence_frontier_recovery":
         "NORMAL_SHA_PINNED_ACCEPTANCE_PROGRESS_AND_QUARANTINE_ESCALATION",
     "long_horizon_windows_task_self_heal":
@@ -55,6 +56,8 @@ _HANDLERS = {
     "autonomous_certified_code_candidate_deployment":
         "NORMAL_BOTH_WINDOWS_WORKERS_GUARDED_CERTIFIED_CUTOVER",
     "daemon_owner_attestation": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
+    "v71_daemon_heartbeat_recovery": "NORMAL_V71_DAEMON_HEARTBEAT_PUBLISH",
+    "v71_daemon_heartbeat_read_recovery": "NORMAL_V71_DAEMON_HEARTBEAT_READ",
     "paid_api_scope": "NORMAL_SELENIUM_ONLY_GEMINI_EGRESS_GUARD",
     "request_cost_accounting": "NORMAL_DURABLE_GEMINI_REQUEST_COST_LEDGER",
     "code_authoring_handoff": "NORMAL_AUTHORIZED_SOURCE_PATCH_HANDOFF",

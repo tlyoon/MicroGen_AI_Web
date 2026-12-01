@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "base": "f8cf2066cfab7edfea9fd33abfccfc82eb9b51b9",
+  "reviewed_main": "56b3c82f143b794a09a2a45459d98be7f5ecfbb3",
+  "tasks": [
+    {
+      "id": "executor_eligibility",
+      "title": "Report the true remaining eligibility after bounded offline dispatch",
+      "lane": "offline_patch",
+      "target": "selenium_pipeline/development_continuity_executor_v71.py",
+      "input": {
+        "file": "01-executor.diff",
+        "sha256": "1a0add4462f1c608bbf7d612e648c0749ae28d9c72d9ec9194cf0505c8157b9b"
+      },
+      "test": {
+        "file": "executor_contract.py",
+        "sha256": "67760cebf0fdc00b0feb9087a6219871ce847b72974c42f51f99a2ce2964e4ed"
+      },
+      "regressions": [
+        "tests/test_development_continuity_executor_v71.py"
+      ],
+      "depends_on": [],
+      "source_commit": "f8cf2066cfab7edfea9fd33abfccfc82eb9b51b9"
+    },
+    {
+      "id": "handoff_owner_contention",
+      "title": "Resume a valid handoff when the original executor lock is released",
+      "lane": "offline_patch",
+      "target": "selenium_pipeline/development_continuity_handoff_v71.py",
+      "input": {
+        "file": "02-handoff.diff",
+        "sha256": "6c7ab05fd61706297dd1ee82b713bd74c4a3cdc4dcb7f3b2d7fb03fb6caa2116"
+      },
+      "test": {
+        "file": "handoff_contract.py",
+        "sha256": "ee754ca777f5fd945efc89e2844d34501fde37d1790c0ab6f35b86a771d06d66"
+      },
+      "regressions": [
+        "tests/test_development_global_handoff_v71.py"
+      ],
+      "depends_on": [],
+      "source_commit": "f8cf2066cfab7edfea9fd33abfccfc82eb9b51b9"
+    },
+    {
+      "id": "g3_nested_timing_overlap",
+      "title": "Keep the furthest preceding end time in the technical G3 highlight timing comparator",
+      "lane": "codex",
+      "target": "selenium_pipeline/g3_highlight_speech_timing_v1.py",
+      "input": {
+        "file": "timing_task.txt",
+        "sha256": "22f27bc1ab529bf662a5f3029629f196c4c0c2886ca347e38465f35b070f0ef6"
+      },
+      "test": {
+        "file": "timing_contract.py",
+        "sha256": "82ee2e3cbe0dfbf5585b410adce7340322b0a1ed9469db2562a49aa505884dae"
+      },
+      "regressions": [
+        "tests/test_g3_highlight_speech_timing_v1.py"
+      ],
+      "depends_on": [],
+      "source_commit": "f8cf2066cfab7edfea9fd33abfccfc82eb9b51b9"
+    },
+    {
+      "id": "journal_identity_under_threshold",
+      "title": "Verify a small recovery journal against its exact source plan before reporting a no-op",
+      "lane": "offline_patch",
+      "target": "selenium_pipeline/development_continuity_journal_recovery_v71.py",
+      "input": {
+        "file": "03-journal.diff",
+        "sha256": "862377d2c7e39b0287f7f0020585ea25cfe21af0a3d5e5511e28feab335616fb"
+      },
+      "test": {
+        "file": "journal_contract.py",
+        "sha256": "c8837af262c27080e1c643c69437ea3707a6b1d3939b49a2f6d998e3bd39b9fd"
+      },
+      "regressions": [
+        "tests/test_development_continuity_journal_recovery_v71.py"
+      ],
+      "depends_on": [],
+      "source_commit": "f8cf2066cfab7edfea9fd33abfccfc82eb9b51b9"
+    }
+  ]
+}

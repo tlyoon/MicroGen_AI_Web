@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from selenium_pipeline import acceptance_completion_scheduler_v1 as scheduler
+from selenium_pipeline import development_autonomous_code_loop_v1 as code_loop
 from selenium_pipeline.recovery_registry import lookup_mechanism
 
 
@@ -223,6 +224,46 @@ def test_tampered_previous_completion_record_fails_closed(roots):
     file.write_text(json.dumps(packet))
     with pytest.raises(ValueError,match="altered since last certified"):
         run(roots)
+
+
+def test_controller_preserves_cursor_when_completion_receipt_changes(roots, monkeypatch):
+    roots["report_root"] = roots["report_root"].with_name(scheduler.ROOT)
+    packet = Path(run(roots)["receipt"])
+    original = packet.read_bytes()
+    backlog, control, template, cutover = [
+        packet.parent.parent / name for name in ("backlog", "control", "template", "cutover")
+    ]
+    for folder in (backlog, control, template, cutover):
+        folder.mkdir()
+    (backlog / "inbox").mkdir()
+    (control / "promotions/worktrees").mkdir(parents=True)
+    repo = Path(__file__).resolve().parents[1]
+    monkeypatch.setattr(code_loop, "_owner_repo", lambda: repo)
+
+    def cycle():
+        return code_loop.cycle(
+            backlog_root=backlog, control_root=control, catalog_path=control / "catalog.json",
+            template_root=template, cutover_root=cutover,
+            source_sync_fn=lambda **kw: {"status": "EXACT_PROTECTED_MAIN_CURRENT"},
+            select_fn=lambda **kw: {"status": "SOURCE_G2G3_REQUIREMENT_TEST_JOBS_EXHAUSTED"},
+        )["academic_frontier"]
+
+    first = cycle()
+    assert first["academic_metrics"]["g2_two_pass_agreements"] == 29
+    state = control / "academic_progress_watch_v1.json"
+    previous = state.read_bytes()
+    damaged = json.loads(original)
+    damaged["actions"]["G2_SOURCE"]["total_two_pass_AI_agreements"] = 30
+    packet.write_bytes(scheduler._canonical(damaged))
+    assert cycle()["status"] == "ACADEMIC_FRONTIER_EVIDENCE_HELD"
+    assert state.read_bytes() == previous
+
+    packet.write_bytes(original)
+    resumed = cycle()
+    assert resumed["academic_metrics"] == first["academic_metrics"]
+    assert resumed["unchanged_cycles"] == 1
+    assert resumed["provider_sends"] == resumed["paid_api_requests"] == 0
+    assert resumed["student_publication_authorized"] is False
 
 
 def test_no_other_actions_if_g3_science_pending_health_is_blocked(roots):
