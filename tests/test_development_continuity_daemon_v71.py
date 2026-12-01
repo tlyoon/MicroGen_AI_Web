@@ -9,6 +9,10 @@ import subprocess
 import sys
 import time
 
+import pytest
+
+from selenium_pipeline.development_continuity_daemon_v71 import _read_heartbeat
+
 ROOT=Path(__file__).resolve().parents[1]
 MODULE="selenium_pipeline.development_continuity_daemon_v71"
 
@@ -47,7 +51,7 @@ def _state(path):
 
 
 def _heartbeat(path):
-    return json.loads((path/"daemon_heartbeat.json").read_text(encoding="utf8"))
+    return _read_heartbeat(path / "daemon_heartbeat.json")
 
 
 def _wait_for_heartbeat(path):
@@ -73,6 +77,128 @@ def test_daemon_runs_multiple_real_cycles_without_duplicate_child(tmp_path):
     assert s["project_complete"]
     starts=[x for x in s["events"] if x["event"]=="worker_started"]
     assert len(starts)==1
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows heartbeat sharing semantics")
+def test_windows_reader_does_not_stop_live_heartbeat(tmp_path):
+    plan, state = _plan(tmp_path)
+    process = subprocess.Popen(_command(plan, state, cycles=0), cwd=ROOT,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        original = _wait_for_heartbeat(state)
+        with (state / "daemon_heartbeat.json").open("rb") as reader:
+            assert json.load(reader)["owner_pid"] == process.pid
+            time.sleep(0.8)
+        if process.poll() is not None:
+            _, stderr = process.communicate(timeout=5)
+            pytest.fail(stderr.decode(errors="replace"))
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            resumed = _heartbeat(state)
+            if resumed["cycles"] >= 2:
+                break
+            time.sleep(0.1)
+        assert resumed["cycles"] >= 2 and resumed["run_id"] == original["run_id"]
+        assert process.poll() is None and resumed["running"] is True
+        assert sum(e["event"] == "worker_started" for e in _state(state)["events"]) == 1
+    finally:
+        process.kill()
+        process.communicate(timeout=10)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows heartbeat sharing semantics")
+def test_sustained_windows_heartbeat_failure_keeps_original_bytes(tmp_path, monkeypatch):
+    from selenium_pipeline import development_continuity_daemon_v71 as daemon
+
+    path = tmp_path / "daemon_heartbeat.json"
+    path.write_bytes(b"original heartbeat")
+    writes = []
+
+    def block(target, payload):
+        writes.append((target, payload))
+        raise PermissionError(13, "Access denied", str(target), 5)
+
+    delays = []
+    monkeypatch.setattr(daemon, "_atomic_json", block)
+    monkeypatch.setattr(daemon.time, "sleep", delays.append)
+    snapshot = {"status": "RUNNING"}
+    with pytest.raises(PermissionError):
+        daemon._write_heartbeat(path, snapshot)
+    assert writes == [(path, snapshot)] * 6 and sum(delays) == pytest.approx(1.25)
+    assert path.read_bytes() == b"original heartbeat"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows heartbeat sharing semantics")
+def test_windows_attestation_recovers_heartbeat_read_contention(tmp_path, monkeypatch):
+    import ctypes
+    from ctypes import wintypes
+    from selenium_pipeline import development_continuity_daemon_v71 as daemon
+
+    _, state = _plan(tmp_path)
+    state.mkdir()
+    heartbeat = state / "daemon_heartbeat.json"
+    heartbeat.write_text(json.dumps({
+        "schema_version": 1, "owner_pid": os.getpid(), "run_id": "original-owner",
+        "heartbeat_utc": daemon._now(), "running": True, "provider_sends": 0,
+        "student_publication_authorized": False,
+    }), encoding="utf8")
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                                   wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD,
+                                   wintypes.HANDLE]
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    handle = kernel.CreateFileW(str(heartbeat), 0x80000000, 0, None, 3, 0, None)
+    assert handle != ctypes.c_void_p(-1).value
+
+    def release_after_denial(delay):
+        nonlocal handle
+        assert delay > 0 and handle is not None
+        assert kernel.CloseHandle(handle)
+        handle = None
+
+    queries = []
+
+    def observe_process(command, **kwargs):
+        queries.append(command)
+        return subprocess.CompletedProcess(command, 0, MODULE, "")
+
+    monkeypatch.setattr(daemon.time, "sleep", release_after_denial)
+    monkeypatch.setattr(daemon.subprocess, "run", observe_process)
+    try:
+        with pytest.raises(PermissionError):
+            heartbeat.read_bytes()
+        observed = daemon.attest_live_daemon(state_dir=state)
+        assert observed["running_verified"] and observed["run_id"] == "original-owner"
+        assert len(queries) == 1
+    finally:
+        if handle is not None:
+            kernel.CloseHandle(handle)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows heartbeat sharing semantics")
+def test_sustained_heartbeat_read_denial_never_attests_owner(tmp_path, monkeypatch):
+    from selenium_pipeline import development_continuity_daemon_v71 as daemon
+
+    _, state = _plan(tmp_path)
+    state.mkdir()
+    heartbeat = state / "daemon_heartbeat.json"
+    heartbeat.write_bytes(b"original heartbeat")
+
+    def deny_read(path):
+        raise PermissionError(13, "Sharing violation", str(path), 32)
+
+    def reject_process_query(*args, **kwargs):
+        pytest.fail("Unverifiable heartbeat must not reach process attestation")
+
+    delays = []
+    monkeypatch.setattr(daemon, "_read_json", deny_read)
+    monkeypatch.setattr(daemon.time, "sleep", delays.append)
+    monkeypatch.setattr(daemon.subprocess, "run", reject_process_query)
+    assert daemon.attest_live_daemon(state_dir=state)["running_verified"] is False
+    assert len(delays) == 4 and sum(delays) == pytest.approx(0.375)
+    assert heartbeat.read_bytes() == b"original heartbeat"
 
 
 def test_killed_daemon_restart_uses_previous_receipt_and_new_owner(tmp_path):

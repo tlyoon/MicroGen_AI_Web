@@ -37,6 +37,17 @@ def _canonical(data:dict)->bytes:
                        separators=(",",":"),allow_nan=False)+"\n").encode("utf8")
 
 
+def verify_receipt_identity(receipt: dict, *, filename: str, file_sha256: str) -> None:
+    """Check the existing immutable scheduler format without modifying the file."""
+    summary = {key: value for key, value in receipt.items() if key != "scope_sha256"}
+    scope = hashlib.sha256(_canonical(summary)).hexdigest()
+    require(receipt.get("status") == STATUS
+            and receipt.get("scope_sha256") == scope
+            and filename == f"{scope}.json"
+            and file_sha256 == hashlib.sha256(_canonical(receipt)).hexdigest(),
+            "Completion receipt content address or canonical bytes changed")
+
+
 def _read(path:Path,limit:int=500_000)->dict:
     require(path.is_file() and not path.is_symlink()
             and 0<path.stat().st_size<=limit,
@@ -455,6 +466,7 @@ def run(*,g2_source:Path,g2_queue:Path,g2_campaign:str,
             if name=="G2_SOURCE":
                 require(type(value.get("original_total")) is int
                         and value["original_total"]>0
+                        and type(value.get("total_two_pass_AI_agreements")) is int
                         and 0<=value["total_two_pass_AI_agreements"]<=
                             value["original_total"],
                         "Invalid original G2 independent review count")

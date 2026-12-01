@@ -131,6 +131,12 @@ def scan_and_dispatch(*, handoff_dir: Path, state_dir: Path,
                     result["project_complete"],
                 "student_publication_authorized":False})
         except (ValueError, RuntimeError, OSError, KeyError, TypeError) as exc:
+            if type(exc) is RuntimeError and str(exc) == "Development executor already running":
+                # The same immutable plan can resume after its current owner.
+                outcomes.append({"file":name,
+                    "status":"HANDOFF_EXECUTOR_BUSY_RECHECK_ORIGINAL_CLAIM",
+                    "new_worker_starts":0})
+                continue
             # Bad candidate cannot strand independent ready workstreams.
             # An uncertain child remains owned by the lower-level executor.
             ledger["plans"][name]["status"]="QUARANTINED_INVALID_PLAN"
