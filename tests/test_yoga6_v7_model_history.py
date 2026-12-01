@@ -169,3 +169,34 @@ def test_first_host_reservation_can_arrive_after_offline_activation(scope):
     _, code, held = launch(scope)
     assert code == 2 and held["status"] == "EXECUTION_HELD", held
     assert checkpoint == (state / v7.CHECKPOINT).read_bytes()
+
+def test_owner_authorized_new_host_budget_accepts_eight_distinct_reservations():
+    from selenium_pipeline import development_yoga6_longhorizon_model_v7 as model
+
+    expanded = history(*(reservation(seq) for seq in range(1, 9)))
+    expanded["limit"] = 64
+    expanded["daily_limit"] = 8
+    assert model.reconcile(expanded, None) == expanded
+    assert model.hold(expanded)["code"] == "HOST_MODEL_CLAIM_UNCERTAIN_NO_REPLAY"
+    over_daily = {**expanded, "launches": [*expanded["launches"], reservation(9)]}
+    with pytest.raises((ValueError, RuntimeError, TypeError)):
+        model.reconcile(over_daily, None)
+    over_total = {**expanded, "limit": 65}
+    with pytest.raises((ValueError, RuntimeError, TypeError)):
+        model.reconcile(over_total, None)
+    over_daily_limit = {**expanded, "daily_limit": 9}
+    with pytest.raises((ValueError, RuntimeError, TypeError)):
+        model.reconcile(over_daily_limit, None)
+
+
+def test_existing_signed_model_budget_cannot_silently_increase_or_erase_claim():
+    from selenium_pipeline import development_yoga6_longhorizon_model_v7 as model
+
+    original = history(reservation(1), reservation(2))
+    assert model.reconcile(original, None) == original
+    changed_budget = {**original, "limit": 64, "daily_limit": 8}
+    with pytest.raises((ValueError, RuntimeError, TypeError)):
+        model.reconcile(changed_budget, original)
+    changed_claim = {**original, "launches": [reservation(2), reservation(1)]}
+    with pytest.raises((ValueError, RuntimeError, TypeError)):
+        model.reconcile(changed_claim, original)

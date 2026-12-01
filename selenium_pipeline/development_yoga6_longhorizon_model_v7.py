@@ -26,8 +26,8 @@ def reconcile(history, previous):
     require(type(history) is dict
             and set(history) == {"model", "reasoning_effort", "limit", "daily_limit", "launches"}
             and history["model"] == worker.MODEL and history["reasoning_effort"] == worker.EFFORT
-            and type(history["limit"]) is int and 0 <= history["limit"] <= 4
-            and type(history["daily_limit"]) is int and 0 <= history["daily_limit"] <= 2
+            and type(history["limit"]) is int and 0 <= history["limit"] <= 64
+            and type(history["daily_limit"]) is int and 0 <= history["daily_limit"] <= 8
             and type(history["launches"]) is list and len(history["launches"]) <= history["limit"],
             "Invalid finite V7 host model budget or model identity")
     launches = history["launches"]
