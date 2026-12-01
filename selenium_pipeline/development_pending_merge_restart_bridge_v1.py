@@ -51,7 +51,7 @@ def _json(path):
 
 
 def _verified_merged_ci(*, pr_number: int, head_sha: str, base_sha: str,
-                        merged_sha: str, branch: str, fetch=api):
+                        merged_sha: str, branch: str, fetch=api, observed_main_sha=None):
     """Reestablish historical Windows CI from real GitHub, not local labels."""
     prefix = "repos/tlyoon/MicroGen_AI_Web/"
     pr = fetch(prefix + "pulls/" + str(pr_number))
@@ -67,7 +67,7 @@ def _verified_merged_ci(*, pr_number: int, head_sha: str, base_sha: str,
     main = fetch(prefix + "commits/main")
     git_main = fetch(prefix + "git/commits/" + merged_sha)
     git_head = fetch(prefix + "git/commits/" + head_sha)
-    require(main.get("sha") == merged_sha
+    require(main.get("sha") == (observed_main_sha or merged_sha)
             and git_main.get("tree", {}).get("sha")
                 == git_head.get("tree", {}).get("sha")
             and [p.get("sha") for p in git_main.get("parents", [])]

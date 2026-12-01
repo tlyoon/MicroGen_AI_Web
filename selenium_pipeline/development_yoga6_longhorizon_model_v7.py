@@ -30,7 +30,7 @@ def reconcile(history, previous):
             and history.get("budget_day", "UTC") in BUDGET_DAYS
             and history["model"] == worker.MODEL and history["reasoning_effort"] == worker.EFFORT
             and type(history["limit"]) is int and 0 <= history["limit"] <= 64
-            and type(history["daily_limit"]) is int and 0 <= history["daily_limit"] <= 8
+            and type(history["daily_limit"]) is int and 0 <= history["daily_limit"] <= 10
             and type(history["launches"]) is list and len(history["launches"]) <= history["limit"],
             "Invalid finite V7 host model budget or model identity")
     budget_day = history.get("budget_day", "UTC")
@@ -62,9 +62,14 @@ def reconcile(history, previous):
 
     if previous is not None:
         original = previous["launches"]
-        require(len(launches) >= len(original) and budget_day == previous.get("budget_day", "UTC") and all(
-            history[key] == previous[key] for key in ("limit", "daily_limit")
-        ), "Original V7 host model budget or history was removed")
+        # Specific owner-approved daily increase (8 -> 10), no lifetime increase.
+        # Every prior reservation and settled outcome must still be preserved.
+        approved_raise = (previous["daily_limit"] == 8 and history["daily_limit"] == 10
+                          and previous["limit"] == history["limit"] == 64)
+        require(len(launches) >= len(original) and budget_day == previous.get("budget_day", "UTC")
+                and history["limit"] == previous["limit"]
+                and (history["daily_limit"] == previous["daily_limit"] or approved_raise),
+                "Original V7 host model budget or history was removed")
         for old, new in zip(original, launches):
             require(old == new or (old["outcome"] == "UNCERTAIN" and all(
                 old[key] == new[key] for key in RESERVATION

@@ -1,8 +1,7 @@
 """Fail-closed, restart-safe verification -> local commit -> GitHub draft PR.
 
-Host owner must call only after independent source-specific tests have passed,
-under the same mutex used by the native model continuation controller.
-No API/provider calls, merges, or force pushes are possible here.
+The host owner runs this under the native continuation lease. GitHub operations
+are limited to attestation, fast-forward feature pushes and draft PR creation.
 """
 from __future__ import annotations
 
@@ -17,9 +16,13 @@ import subprocess
 import sys
 import tempfile
 
-EXPECTED_BRANCH = "work/yoga6-outcome-longhorizon-v7"
+EXPECTED_BRANCH = "work/yoga6-outcome-longhorizon-v8"
 EXPECTED_URL = "https://github.com/tlyoon/MicroGen_AI_Web.git"
 EXPECTED_REPO = "tlyoon/MicroGen_AI_Web"
+BRANCH_PREFIX = "work/yoga6-outcome-longhorizon-v"
+OID = re.compile(r"[a-f0-9]{40}\Z")
+PR_URL = re.compile(r"https://github\.com/tlyoon/MicroGen_AI_Web/pull/([1-9][0-9]{0,6})\Z")
+REGISTRY = "selenium_pipeline/recovery_registry_v1.json"
 ALLOWED_PREFIXES = ("selenium_pipeline/", "tests/", "scripts/", "development_specs/")
 ALLOWED_SUFFIXES = (".py", ".ps1", ".json", ".md", ".yaml", ".yml", ".toml", ".ini", ".cfg")
 SHA = re.compile(r"[0-9a-f]{64}\Z")
@@ -43,7 +46,7 @@ def require(value, message):
 
 def run(args, cwd, *, allow_failure=False, timeout=180):
     p = subprocess.run(list(map(str, args)), cwd=str(cwd), capture_output=True,
-                       text=True, errors="replace", timeout=timeout,
+                       text=True, encoding="utf-8", errors="replace", timeout=timeout,
                        stdin=subprocess.DEVNULL)
     if p.returncode and not allow_failure:
         raise Held(f"Command failed (exit {p.returncode}): {args[0]} {args[1] if len(args)>1 else ''}: {p.stderr.strip()[:220]}")
@@ -87,10 +90,24 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def validate(repo):
+def upstream(repo, branch):
+    ref = "refs/heads/" + branch
+    rows = git(repo, "ls-remote", "--refs", "github", ref).stdout.split()
+    if not rows:
+        return None
+    require(len(rows) == 2 and OID.fullmatch(rows[0]) and rows[1] == ref,
+            "Unexpected GitHub ref identity")
+    return rows[0]
+
+
+def ancestor(repo, old, new):
+    return git(repo, "merge-base", "--is-ancestor", old, new, allow_failure=True).returncode == 0
+
+
+def validate(repo, branch=EXPECTED_BRANCH, *, allow_merged=False):
     require(os.name == "nt" and os.environ.get("COMPUTERNAME", "").upper() == "YOGA6",
             "Verified integration requires physical Windows Yoga6 owner host")
-    require(git(repo, "branch", "--show-current").stdout.strip() == EXPECTED_BRANCH,
+    require(git(repo, "branch", "--show-current").stdout.strip() == branch,
             "Wrong or detached development branch")
     url = git(repo, "remote", "get-url", "github").stdout.strip()
     require(url == EXPECTED_URL, "Unapproved GitHub remote")
@@ -98,11 +115,9 @@ def validate(repo):
     require(owner.stdout.strip().lower() == "tlyoon", "Unexpected GitHub account identity")
     head = git(repo, "rev-parse", "HEAD").stdout.strip()
     require(bool(re.fullmatch(r"[a-f0-9]{40}", head)), "Invalid Git HEAD")
-    main = git(repo, "ls-remote", "--heads", "github", "main").stdout.split()
-    require(len(main) == 2 and re.fullmatch(r"[a-f0-9]{40}", main[0]),
-            "Cannot attest upstream GitHub main")
-    base = git(repo, "merge-base", "--is-ancestor", main[0], "HEAD", allow_failure=True)
-    require(base.returncode == 0, "Upstream GitHub main is not ancestor of V7; manual reconciliation required")
+    main = upstream(repo, "main")
+    require(main and (allow_merged or ancestor(repo, main, head)),
+            "Current protected main is unavailable or diverged from the development branch")
     index = git(repo, "ls-files", "-v").stdout.splitlines()
     require(not any(line[:1] in {"h", "s", "S"} for line in index),
             "Git index contains assume-unchanged or skip-worktree source flags")
@@ -202,44 +217,46 @@ def record_commit(repo, record):
     return new
 
 
-def gh_branch(repo):
-    result = git(repo, "ls-remote", "--heads", "github", EXPECTED_BRANCH).stdout.split()
-    if not result:
-        return None
-    require(len(result) == 2 and re.fullmatch("[0-9a-f]{40}", result[0]),
-            "Unexpected remote feature ref")
-    return result[0]
+def drafts(repo, branch):
+    return json.loads(run(("gh", "pr", "list", "--repo", EXPECTED_REPO, "--limit", "2",
+                           "--state", "all", "--head", branch,
+                           "--json", "number,url,isDraft,state,baseRefName,headRefName,headRefOid,isCrossRepository"),
+                          repo).stdout)
 
 
-def remote_and_pr(repo, record):
+def remote_and_pr(repo, record, persist):
+    branch = record.get("branch", EXPECTED_BRANCH)
     head = git(repo, "rev-parse", "HEAD").stdout.strip()
     require(head == record["commit"] and not inventory(repo),
             "Committed source is no longer identical to integration receipt")
-    before = gh_branch(repo)
+    before = upstream(repo, branch)
     require(before in {record["remote_before"], record["commit"]},
             "Feature branch advanced outside this verified integration journal")
     if before != record["commit"]:
-        git(repo, "push", "--porcelain", "github", f"HEAD:refs/heads/{EXPECTED_BRANCH}")
-    require(gh_branch(repo) == record["commit"], "GitHub did not confirm pushed commit SHA")
-    record["phase"] = "PUSHED"
-    prs = json.loads(run(("gh", "pr", "list", "--repo", EXPECTED_REPO,
-                          "--state", "all", "--head", EXPECTED_BRANCH,
-                          "--json", "number,url,isDraft,state,baseRefName,headRefName"),
-                         repo).stdout)
+        git(repo, "push", "--porcelain", "github", f"{head}:refs/heads/{branch}")
+    require(upstream(repo, branch) == head, "GitHub did not confirm pushed commit SHA")
+    if record["phase"] == "COMMITTED":
+        record["phase"] = "PUSHED"
+        persist()
+    prs = drafts(repo, branch)
     require(len(prs) <= 1, "Ambiguous GitHub pull requests")
     if not prs:
+        require(record["phase"] != "PR_CREATE_RESERVED",
+                "Original draft creation has an uncertain outcome; reconcile on GitHub")
+        record["phase"] = "PR_CREATE_RESERVED"
+        persist()
         run(("gh", "pr", "create", "--repo", EXPECTED_REPO, "--draft",
-             "--head", EXPECTED_BRANCH, "--base", "main",
-             "--title", "WIP: Yoga 6 V7 autonomous recovery and verified integration",
-             "--body", "Auto-updated with source-pinned verified commits. Review and G2/G3 acceptance required before merge."),
+             "--head", branch, "--base", "main",
+             "--title", f"WIP: Yoga 6 V{branch.removeprefix(BRANCH_PREFIX)} verified integration",
+             "--body", "Source-pinned Windows-tested feature changes for protected review."),
             repo)
-        prs = json.loads(run(("gh", "pr", "list", "--repo", EXPECTED_REPO,
-                             "--state", "all", "--head", EXPECTED_BRANCH,
-                             "--json", "number,url,isDraft,state,baseRefName,headRefName"),
-                            repo).stdout)
+        prs = drafts(repo, branch)
     require(len(prs) == 1 and prs[0]["isDraft"] is True
             and prs[0]["state"] == "OPEN" and prs[0]["baseRefName"] == "main"
-            and prs[0]["headRefName"] == EXPECTED_BRANCH,
+            and prs[0]["headRefName"] == branch and prs[0]["headRefOid"] == head
+            and prs[0]["isCrossRepository"] is False
+            and (number := PR_URL.fullmatch(prs[0]["url"])) is not None
+            and prs[0]["number"] == int(number[1]),
             "Pull request is not the expected open draft")
     record["pr"] = prs[0]["url"]
     record["phase"] = "COMPLETE"
@@ -250,23 +267,186 @@ def resume(repo, state_path, state):
     if not state["records"] or state["records"][-1]["phase"] == "COMPLETE":
         return None
     r = state["records"][-1]
-    validate(repo)
+    validate(repo, r.get("branch", EXPECTED_BRANCH))
     if r["phase"] in {"PREPARED", "INDEXED"}:
         r["commit"] = record_commit(repo, r)
         r["phase"] = "COMMITTED"
         save(state_path, state)
-    if r["phase"] in {"COMMITTED", "PUSHED"}:
-        remote_and_pr(repo, r)
+    if r["phase"] in {"COMMITTED", "PUSHED", "PR_CREATE_RESERVED"}:
+        remote_and_pr(repo, r, lambda: save(state_path, state))
         save(state_path, state)
     require(r["phase"] == "COMPLETE", "Integration not settled")
     return r
+
+
+def active_branch(state):
+    branch = EXPECTED_BRANCH
+    for number, row in enumerate(state.get("rollovers", []), 9):
+        target = BRANCH_PREFIX + str(number)
+        require(row["from"] == branch and row["to"] == target and number <= 999
+                and row["phase"] in {"RESERVED", "COMPLETE"},
+                "Invalid successor branch history")
+        if row["phase"] == "RESERVED":
+            require(row is state["rollovers"][-1], "Unsettled successor before later rollovers")
+        else:
+            branch = target
+    return branch
+
+
+def github_read(repo, endpoint):
+    return json.loads(run(("gh", "api", "--hostname", "github.com", "--method", "GET",
+                           f"repos/{EXPECTED_REPO}/{endpoint}"), repo).stdout)
+
+
+def merged_proof(repo, branch, record):
+    from selenium_pipeline.development_pending_merge_restart_bridge_v1 import _verified_merged_ci
+
+    url = PR_URL.fullmatch(record["pr"])
+    require(url is not None, "Original verified draft PR URL is unavailable")
+    number = int(url[1])
+    head = record["commit"]
+    pull = github_read(repo, f"pulls/{number}")
+    require(pull["number"] == number and pull["head"]["ref"] == branch
+            and pull["head"]["sha"] == head and pull["head"]["repo"]["full_name"] == EXPECTED_REPO
+            and pull["base"]["ref"] == "main" and pull["base"]["repo"]["full_name"] == EXPECTED_REPO,
+            "Original PR branch, head or repository changed")
+    if pull["state"] == "open":
+        return None
+    merged = pull.get("merge_commit_sha")
+    require(pull["state"] == "closed" and pull.get("merged") is True and pull.get("merged_at")
+            and pull.get("draft") is False and isinstance(merged, str) and OID.fullmatch(merged),
+            "Original PR closed without a verifiable protected merge")
+    main = github_read(repo, "branches/main")
+    base = upstream(repo, "main")
+    require(base and main["name"] == "main" and main["protected"] is True
+            and main["commit"]["sha"] == base, "Protected main identity changed during observation")
+    if git(repo, "cat-file", "-e", base + "^{commit}", allow_failure=True).returncode:
+        git(repo, "fetch", "--no-tags", "--no-write-fetch-head", "github", "refs/heads/main")
+    require(ancestor(repo, merged, base), "Original PR merge is outside protected main")
+
+    def certify(pr_number, sha, feature, commit):
+        parent, *others = git(repo, "rev-list", "--parents", "-n", "1", commit).stdout.split()[1:]
+        require(not others and ancestor(repo, parent, sha)
+                and git(repo, "rev-parse", sha + "^{tree}").stdout
+                == git(repo, "rev-parse", commit + "^{tree}").stdout,
+                "Protected squash merge differs from the exact verified feature tree")
+
+        def fetch(endpoint):
+            prefix = f"repos/{EXPECTED_REPO}/"
+            require(endpoint.startswith(prefix), "CI attestation outside the registered repository")
+            return github_read(repo, endpoint.removeprefix(prefix))
+
+        return _verified_merged_ci(pr_number=pr_number, head_sha=sha, base_sha=parent,
+                                   merged_sha=commit, branch=feature, fetch=fetch, observed_main_sha=base)
+
+    run_id = certify(number, head, branch, merged)
+    proof = {"number": number, "head": head, "merge": merged, "base": base, "windows_run": run_id}
+    if base != merged:
+        pulls = github_read(repo, f"commits/{base}/pulls?per_page=100")
+        require(isinstance(pulls, list) and len(pulls) < 100, "Incomplete protected main PR inventory")
+        matches = [p for p in pulls if p.get("merge_commit_sha") == base and p.get("merged_at")]
+        require(len(matches) == 1, "New protected main tip needs an attributable CI-certified merge")
+        latest = matches[0]
+        sha = latest["head"]["sha"]
+        require(OID.fullmatch(sha), "New protected main PR head is invalid")
+        if git(repo, "cat-file", "-e", sha + "^{commit}", allow_failure=True).returncode:
+            require(type(latest["number"]) is int and latest["number"] > 0, "Invalid latest PR number")
+            git(repo, "fetch", "--no-tags", "--no-write-fetch-head", "github", f"refs/pull/{latest['number']}/head")
+        proof["base_windows_run"] = certify(latest["number"], sha, latest["head"]["ref"], base)
+    require(upstream(repo, "main") == base, "Protected main moved during exact Windows CI attestation")
+    return proof
+
+
+def registry_successor(repo, original, target):
+    """Run the first successor check on the committed source, including original rule identities."""
+    from selenium_pipeline.recovery_registry import load_registry
+
+    def snapshot(revision):
+        rows = json.loads(git(repo, "show", f"{revision}:{REGISTRY}").stdout)["entries"]
+        require(type(rows) is list and len(rows) == len({rule["id"] for rule in rows}),
+                "Invalid recovery registry identity in committed source")
+        return {rule["id"]: rule for rule in rows}
+
+    before, current = snapshot(original), snapshot(target)
+    require(before.items() <= current.items(), "Successor lost or changed an integrated recovery rule")
+    working = repo / REGISTRY
+    require({row["id"]: row for row in load_registry(working)["entries"]} == current,
+            "Successor checkout registry differs from protected source")
+    return {"task": "VERIFY_SUCCESSOR_RECOVERY_REGISTRY", "head": target,
+            "original_rules": len(before), "verified_rules": len(current),
+            "registry_sha256": sha(working), "controller_pid": os.getpid()}
+
+
+def _trusted_package_import(repo):
+    """Import only from the owner-attested local checkout, not the caller CWD."""
+    require((repo / "selenium_pipeline" / "recovery_registry.py").is_file(),
+            "Verified checkout has no recovery registry module")
+    path = str(repo.resolve())
+    if path not in sys.path:
+        sys.path.insert(0, path)
+
+
+def continue_branch(repo, state_path, state):
+    branch = active_branch(state)
+    rolls = state.get("rollovers", [])
+    pending = rolls[-1] if rolls and rolls[-1]["phase"] == "RESERVED" else None
+    current = git(repo, "branch", "--show-current").stdout.strip()
+    require(current == branch or (pending and current == pending["to"]),
+            "Checkout is outside the journaled successor branches")
+    validate(repo, current, allow_merged=True)
+    _trusted_package_import(repo)
+    from selenium_pipeline.recovery_registry import lookup_mechanism
+
+    require(lookup_mechanism("yoga6_dev_code_supervisor", "YOGA6_V8_MERGED_DRAFT_BLOCKS_CONTINUATION")
+            == "ATTEST_PROTECTED_MERGE_AND_RESUME_SUCCESSOR_BRANCH",
+            "Protected branch rollover is absent from the trusted registry")
+    if not state["records"] or state["records"][-1].get("branch", EXPECTED_BRANCH) != branch:
+        return {"status": "AWAITING_DISTINCT_TESTED_SOURCE", "branch": branch}
+    record = state["records"][-1]
+    require(record["phase"] == "COMPLETE", "Original integration is unsettled")
+    if not pending and inventory(repo):
+        return {"status": "PENDING_SOURCE_TEST", "branch": branch}
+    proof = merged_proof(repo, branch, record)
+    if proof is None:
+        require(pending is None, "Reserved successor lost its original merge proof")
+        return {"status": "AWAITING_PROTECTED_MERGE", "branch": branch}
+    require(not inventory(repo), "Successor branch requires an unchanged clean checkout")
+    target = BRANCH_PREFIX + str(9 + len(rolls) - int(pending is not None))
+    require(target != current or pending is not None, "Successor already active without its original reservation")
+    require(int(target.removeprefix(BRANCH_PREFIX)) <= 999 and not upstream(repo, target),
+            "Successor branch is exhausted or already exists on GitHub")
+    head = git(repo, "rev-parse", "HEAD").stdout.strip()
+    require(upstream(repo, "main") == proof["base"], "Protected main changed before successor switch")
+    if pending is None:
+        require(head == record["commit"] and git(repo, "show-ref", "--verify", "--quiet",
+                    f"refs/heads/{target}", allow_failure=True).returncode == 1 and not drafts(repo, target),
+                "Source HEAD changed or successor branch identity already exists")
+        pending = {"from": branch, "to": target, "proof": proof, "phase": "RESERVED",
+                   "reserved_utc": now()}
+        state.setdefault("rollovers", []).append(pending)
+        save(state_path, state)
+    require(pending["proof"] == proof and pending["to"] == target,
+            "Reserved successor merge proof changed; preserve the original reservation")
+    if current == branch:
+        require(head == record["commit"], "Original branch advanced after successor reservation")
+        git(repo, "switch", "--no-guess", "--no-overwrite-ignore", "-c", target, proof["base"])
+    require(git(repo, "branch", "--show-current").stdout.strip() == target
+            and git(repo, "rev-parse", "HEAD").stdout.strip() == proof["base"]
+            and git(repo, "rev-parse", f"refs/heads/{branch}").stdout.strip() == record["commit"]
+            and not inventory(repo), "Unverified successor checkout or changed original branch")
+    # This check is read-only and can safely be re-observed if its receipt was interrupted.
+    result = registry_successor(repo, record["commit"], proof["base"])
+    pending.update(phase="COMPLETE", verified_task=result, completed_utc=now())
+    save(state_path, state)
+    return {"status": "ROLLED_OVER", "branch": target, "base": proof["base"],
+            "dispatched_task": result}
 
 
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--repo", type=Path, required=True)
     a.add_argument("--state", type=Path, required=True)
-    a.add_argument("--mode", choices=("resume", "admit"), required=True)
+    a.add_argument("--mode", choices=("resume", "admit", "continue"), required=True)
     a.add_argument("--test-log", type=Path)
     a.add_argument("--test-sha")
     a.add_argument("--fingerprint")
@@ -276,6 +456,9 @@ def main():
     require(repo.is_dir(), "No trusted repository")
     state = load(state_path)
     prior = resume(repo, state_path, state)
+    if x.mode == "continue":
+        print(json.dumps(continue_branch(repo, state_path, state)))
+        return
     if x.mode == "resume":
         print(json.dumps({"status": "RESUMED" if prior else "NO_PENDING",
                           "commit": prior.get("commit") if prior else None}))
@@ -283,7 +466,10 @@ def main():
     require(x.test_log is not None and x.test_sha is not None
             and x.fingerprint is not None and SHA.fullmatch(x.fingerprint),
             "Missing exact independent proof")
-    validate(repo)
+    branch = active_branch(state)
+    require(not state.get("rollovers") or state["rollovers"][-1]["phase"] == "COMPLETE",
+            "Resume the reserved successor before admitting source")
+    validate(repo, branch)
     attest_test(x.test_log, x.test_sha)
     changes = inventory(repo)
     if not changes:
@@ -292,13 +478,11 @@ def main():
     require(not state["records"] or state["records"][-1]["phase"] == "COMPLETE",
             "Previous integration is not complete")
     # Do not publish when a source change was made outside tested controller.
-    expected_prev = gh_branch(repo)
+    expected_prev = upstream(repo, branch)
     parent = git(repo, "rev-parse", "HEAD").stdout.strip()
-    require(expected_prev is None or
-            git(repo, "merge-base", "--is-ancestor", expected_prev, "HEAD",
-                allow_failure=True).returncode == 0,
+    require(expected_prev is None or ancestor(repo, expected_prev, parent),
             "Remote feature branch is not an ancestor of current work")
-    r = {"phase": "PREPARED", "parent": parent, "fingerprint": x.fingerprint,
+    r = {"phase": "PREPARED", "branch": branch, "parent": parent, "fingerprint": x.fingerprint,
          "test_log": str(x.test_log.resolve(strict=True)), "test_sha": x.test_sha,
          "files": changes, "remote_before": expected_prev, "reserved_utc": now()}
     state["records"].append(r)
@@ -313,6 +497,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (Held, OSError, subprocess.TimeoutExpired, ValueError) as exc:
+    except (Held, OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
         print(json.dumps({"status": "INTEGRATION_HELD", "reason": str(exc)}))
         sys.exit(2)
