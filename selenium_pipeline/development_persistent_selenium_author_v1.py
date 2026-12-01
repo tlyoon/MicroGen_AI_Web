@@ -409,7 +409,7 @@ def parse_reply(raw: str) -> str:
     return validate_source(raw)
 
 
-def validate_job(*, root: Path, file: Path) -> dict:
+def validate_job(*, root: Path, file: Path, historical_export: Path | None = None) -> dict:
     root = Path(root).absolute()
     file = Path(file).absolute()
     require(root.is_dir() and not root.is_symlink()
@@ -451,7 +451,11 @@ def validate_job(*, root: Path, file: Path) -> dict:
         type(job["target_original_sha256"]) is str
         and SHA64.fullmatch(job["target_original_sha256"])),
         "Original target identity missing")
-    repo = Path(job["repo"]).absolute()
+    original_repo = Path(job["repo"])
+    if historical_export is not None:
+        require(original_repo.is_absolute() and historical_export.is_absolute(),
+                "Original and exported repository paths must be absolute")
+    repo = historical_export if historical_export is not None else original_repo.absolute()
     require(repo.is_dir() and not repo.is_symlink()
             and not repo.is_relative_to(root)
             and not root.is_relative_to(repo)

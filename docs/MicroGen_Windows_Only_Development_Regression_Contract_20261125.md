@@ -43,6 +43,8 @@ If old automation assumes Linux CI is mandatory, fix its host/matrix selection a
 
 Any change to this operating-system contract needs explicit new user authorization and accompanying tests/CI changes, not merely a model suggestion or generated code rewrite.
 
+The [Yoga6 DEV continuity amendment](../development_specs/README_YOGA6_DEV_CONTINUITY_V2.md) governs the isolated Yoga6 replenishment branch, exact-head native proof and migration of the frozen v1 supervisor.
+
 ## 5. Non-goals
 
 This amendment does not rewrite historic evidence or claim that an entire software stack is portable across operating systems. It does not authorize new paid Gemini calls, model sends, scheduler changes, destructive operations or student publication; the established v7.1, G2/G3, source-fidelity and handoff contracts remain intact. Older shell utility files in the repository are legacy artifacts, not an obligation to run Linux regression suites.

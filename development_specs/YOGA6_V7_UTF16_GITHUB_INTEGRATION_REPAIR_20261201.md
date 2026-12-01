@@ -1,0 +1,11 @@
+# Yoga 6 V7 — UTF-16 GitHub integration evidence repair
+Date: 1 December 2026. Host: YOGA6. PR: https://github.com/tlyoon/MicroGen_AI_Web/pull/691
+
+Observed: the automatic verified GitHub integration was HELD because its Python test-summary parser expected UTF-8 text; the original Windows PowerShell test stream was UTF-16LE (FF FE BOM). GitHub PR #691 remained at 4c11589. No force push or merge.
+Original independently recorded prelaunch test log: auto_test_9_5A25F36EA7BB.log; SHA256 C79CF12A0C207BD4CB40267E5446D2E1AE5608D057F0DF1EFF0643A7BE4E91E7; 171 passed, 22 skipped. Rechecked original exact bytes, without modifying the file. The earlier auto_test_8_D597C9C862D5.log contained 1 failure, and continues to be rejected.
+
+Repair: decode BOM-marked UTF-16 with strict errors, otherwise UTF-8-SIG with strict errors, reject nulls and broken encodings, keep exact original SHA256. Source SHA256 E0E7C4BDBEC6C6BC375BC9670FE9A92F91706CFE3D62BF80D14C9247CBCE487C. Test source SHA256 C60A73DB2718EFA711EE8D29E45A9DB49D101006AC03AE1DC428EBA95A96CAB4. Host and source checkout files match byte for byte.
+Native offline regression: 7 passed; proof log SHA256 FBBBE9C3794B30F58B56A633D81DBD77EC173A262DEF8ED2BF4F4210AC6EF246. Additional direct checks on the real original log: positive accepted, negative held.
+Native controller SHA256 DDE913615D508DACBBA47411407B5D490F8671E972739FC5F60407EFDD3D05A2. Pinned guard SHA256 4D8CA3FE7751CCF013037DA1144B92B3CC7F9128348773A39510D4AE2EBAEB93. Older native scripts preserved as backups.
+
+NEXT ADMISSION: all changed code must pass a new full independent source-specific regression and be pinned to the new source fingerprint. Do NOT use the 171-pass log as proof for code modified afterward. Only on a fully verified new candidate may native controller create a local Git commit, non-force push to GitHub V7 feature branch, and update the existing draft PR. The system must not merge into main, bypass provider refusals, or count academic fixture tests as actual G2/G3 acceptance.

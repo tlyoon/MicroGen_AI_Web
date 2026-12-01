@@ -1,0 +1,31 @@
+{
+  "version": 7,
+  "requirements": [
+    {
+      "base": "f6ed7da87d3617780ccbeebbd2a30600c5abfbc8",
+      "target": "selenium_pipeline/development_continuity_executor_v71.py",
+      "red_sha256": "2ac88e33fd541c0392676cc5771eee3a0312df5820e4fc1b00f07b11e0169864",
+      "green_sha256": "be57bf863fca2a28c500695466cf635167cb2b98fd53364ece6c2a0a47161d47",
+      "test": "tests/test_yoga6_v7_idle_journal.py",
+      "test_sha256": "d0bb279a9d2598c6f7f3989cb9d28c9beae5b1d07233b61a41b6b8233df13814",
+      "failure": "test_unchanged_receipt_wait_preserves_journal",
+      "control": "test_first_receipt_wait_is_recorded",
+      "assertion": "Unchanged wait rewrote the executor journal",
+      "support": {
+        "selenium_pipeline/development_continuity_recovery_registry_v71.json": "848e5f130d1b8fea3c7c007232823caf0146a9b038ae3236c29914ae4543b8c4"
+      }
+    },
+    {
+      "base": "f6ed7da87d3617780ccbeebbd2a30600c5abfbc8",
+      "target": "selenium_pipeline/development_academic_handoff_v6.py",
+      "red_sha256": "1f80f4e91e63d4e5954036124cb7fe074873cded8601df3099fe152064c064a1",
+      "green_sha256": "4625276868fca27cf54bc7112ef1a9bbab1a507c359e07f71048f401b9644289",
+      "test": "tests/test_yoga6_v7_frontier_index.py",
+      "test_sha256": "a17a870c50574c3aa853a8f62b7bf413cee10dbb2285b35f0351d8d57375417f",
+      "failure": "test_denied_staged_directory_is_a_hold",
+      "control": "test_empty_and_present_staged_directories",
+      "assertion": "An unreadable original directory was treated as empty",
+      "support": {}
+    }
+  ]
+}

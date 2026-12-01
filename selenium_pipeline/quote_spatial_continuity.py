@@ -15,7 +15,8 @@ def _norm(raw: str)->str:
 
 def _adjacent(a:tuple,b:tuple)->bool:
     if (len(a)<8 or len(b)<8
-        or any(not isinstance(v,(int,float)) or not math.isfinite(v)
+        or any(isinstance(v, bool)
+               or not isinstance(v,(int,float)) or not math.isfinite(v)
                for v in (*a[:4],*b[:4]))):
         return False
     height=max(a[3]-a[1],b[3]-b[1])
