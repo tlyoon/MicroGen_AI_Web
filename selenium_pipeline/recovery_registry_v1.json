@@ -2244,6 +2244,20 @@
       "enabled": true
     },
     {
+      "id": "YOGA6_V8_PROTECTED_MERGE_BRANCH_ROLLOVER_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_V8_MERGED_DRAFT_BLOCKS_CONTINUATION",
+      "mechanism": "ATTEST_PROTECTED_MERGE_AND_RESUME_SUCCESSOR_BRANCH",
+      "classification": "FIXED_FEATURE_BRANCH_BLOCKS_PROGRESS_AFTER_PROTECTED_MERGE",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Exact original draft receipt, authenticated protected main ancestry and same-head Windows CI, clean owner-scoped checkout, reserved successor branch and unchanged original recovery registry rules.",
+      "verification_test": "tests/test_yoga6_v7_verified_git_integration.py",
+      "last_verified_date": "2026-12-01",
+      "environment": "Windows YOGA6 with local Git objects and simulated GitHub exact-head receipts",
+      "retry_policy": "Reserve before local branch creation. Recover only the recorded switch, verify registry retention, and wait for distinct tested source before drafting. Never replay an uncertain draft creation.",
+      "enabled": true
+    },
+    {
       "id": "YOGA6_DEV_EXACT_HEAD_SCOUT_20261130",
       "match_type": "yoga6_dev_code_supervisor",
       "signature": "YOGA6_DEV_CATALOG_EXHAUSTED_AT_CURRENT_HEAD",

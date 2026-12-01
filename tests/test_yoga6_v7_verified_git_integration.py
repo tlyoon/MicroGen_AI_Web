@@ -6,6 +6,7 @@ import subprocess
 import sys
 
 import pytest
+from selenium_pipeline.recovery_registry import REGISTRY_PATH
 
 SCRIPT = Path(__file__).with_name("verified_git_integration_v1.py")
 if not SCRIPT.exists():
@@ -32,6 +33,7 @@ def sandbox(tmp_path, monkeypatch):
     (repo / "selenium_pipeline").mkdir()
     source = repo / "selenium_pipeline" / "sample.py"
     source.write_text("print('original')\n", encoding="utf8")
+    (repo / m.REGISTRY).write_bytes(REGISTRY_PATH.read_bytes())
     cmd(repo, "git", "add", ".")
     cmd(repo, "git", "commit", "-m", "base")
     cmd(repo, "git", "remote", "add", "github", cloud)
@@ -39,15 +41,20 @@ def sandbox(tmp_path, monkeypatch):
     cmd(repo, "git", "switch", "-c", m.EXPECTED_BRANCH)
     test_log = tmp_path / "proof.log"
     test_log.write_text("........ [100%]\n8 passed, 2 skipped in 0.37s\n", encoding="utf8")
-    monkeypatch.setattr(m, "validate", lambda repo: True)
+    monkeypatch.setattr(m, "validate", lambda *a, **kw: True)
     real_run = m.run
     def mocked_run(args, cwd, **kw):
         if str(args[0]) == "gh":
             if args[1:3] == ("pr", "list"):
+                branch = args[args.index("--head") + 1]
+                ref = m.upstream(repo, branch)
+                if not ref:
+                    return subprocess.CompletedProcess(args, 0, stdout="[]")
                 return subprocess.CompletedProcess(args, 0, stdout=json.dumps([{
-                    "number": 691, "url": "https://github.com/example/repo/pull/691",
+                    "number": 691, "url": "https://github.com/tlyoon/MicroGen_AI_Web/pull/691",
                     "isDraft": True, "state": "OPEN",
-                    "baseRefName": "main", "headRefName": m.EXPECTED_BRANCH
+                    "baseRefName": "main", "headRefName": branch,
+                    "headRefOid": ref, "isCrossRepository": False,
                 }]))
             raise AssertionError(f"Unexpected GH command {args}")
         return real_run(args, cwd, **kw)
@@ -89,7 +96,7 @@ def test_recovers_after_commit_but_before_remote_push_without_duplicate_commit(s
     source.write_text("print('fix2')\n", encoding="utf8")
     args(monkeypatch, root, repo, test_log)
     original = m.remote_and_pr
-    def interrupt(repo, record):
+    def interrupt(repo, record, persist):
         raise m.Held("simulated network loss after a committed repair")
     monkeypatch.setattr(m, "remote_and_pr", interrupt)
     with pytest.raises(m.Held, match="network loss"):
@@ -175,3 +182,26 @@ def test_utf16le_windows_host_failure_and_broken_encoding_still_hold(tmp_path):
     fake.write_bytes(b"171\x00 passed, 22 skipped in 0.01s\n")
     with pytest.raises(m.Held, match="undecodable or null"):
         m.attest_test(fake, m.sha(fake))
+
+
+def test_protected_merge_advances_to_fresh_branch(sandbox, monkeypatch):
+    root, repo, cloud, source, test_log = sandbox
+    source.write_text("print('fixed')\n", encoding="utf8")
+    args(monkeypatch, root, repo, test_log)
+    m.main()
+    journal = root / "state.json"
+    state = m.load(journal)
+    original = state["records"][0]["commit"]
+    cmd(repo, "git", "switch", "main")
+    cmd(repo, "git", "merge", "--squash", m.EXPECTED_BRANCH)
+    cmd(repo, "git", "commit", "-m", "Protected merge")
+    merged = cmd(repo, "git", "rev-parse", "HEAD")
+    cmd(repo, "git", "push", "github", "main")
+    cmd(repo, "git", "switch", m.EXPECTED_BRANCH)
+    proof = {"number": 691, "head": original, "merge": merged, "base": merged, "windows_run": 17}
+    monkeypatch.setattr(m, "merged_proof", lambda *_: proof, raising=False)
+    assert m.continue_branch(repo, journal, state)["status"] == "ROLLED_OVER"
+    assert cmd(repo, "git", "branch", "--show-current") == "work/yoga6-outcome-longhorizon-v9"
+    assert cmd(repo, "git", "rev-parse", "HEAD") == merged
+    assert cmd(repo, "git", "rev-parse", m.EXPECTED_BRANCH) == original
+    assert m.load(journal)["records"] == state["records"]

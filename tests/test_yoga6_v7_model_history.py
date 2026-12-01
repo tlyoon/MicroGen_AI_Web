@@ -338,7 +338,7 @@ def test_owner_authorized_new_host_budget_accepts_eight_distinct_reservations():
     over_total = {**expanded, "limit": 65}
     with pytest.raises((ValueError, RuntimeError, TypeError)):
         model.reconcile(over_total, None)
-    over_daily_limit = {**expanded, "daily_limit": 9}
+    over_daily_limit = {**expanded, "daily_limit": 11}
     with pytest.raises((ValueError, RuntimeError, TypeError)):
         model.reconcile(over_daily_limit, None)
 
@@ -354,6 +354,20 @@ def test_existing_signed_model_budget_cannot_silently_increase_or_erase_claim():
     changed_claim = {**original, "launches": [reservation(2), reservation(1)]}
     with pytest.raises((ValueError, RuntimeError, TypeError)):
         model.reconcile(changed_claim, original)
+
+
+def test_owner_signed_daily_budget_8_to_10_keeps_lifetime_and_reservations():
+    original = {**history(*(reservation(seq) for seq in range(1, 9))),
+                "limit": 64, "daily_limit": 8, "budget_day": "UTC+08:00"}
+    approved = {**original, "daily_limit": 10,
+                "launches": [*original["launches"], reservation(9), reservation(10)]}
+    assert v7.model.reconcile(approved, original) == approved
+    assert v7.model.reconcile(approved, None) == approved
+    for changed in ({**approved, "limit": 63}, {**approved, "budget_day": "UTC"},
+                    {**approved, "launches": approved["launches"][1:]},
+                    {**approved, "launches": [*approved["launches"], reservation(11)]}):
+        with pytest.raises(ValueError):
+            v7.model.reconcile(changed, original)
 
 
 def malaysia_day_rollover():
