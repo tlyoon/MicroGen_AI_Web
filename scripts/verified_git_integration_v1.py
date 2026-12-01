@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 
-EXPECTED_BRANCH = "work/yoga6-outcome-longhorizon-v7"
+EXPECTED_BRANCH = "work/yoga6-outcome-longhorizon-v8"
 EXPECTED_URL = "https://github.com/tlyoon/MicroGen_AI_Web.git"
 EXPECTED_REPO = "tlyoon/MicroGen_AI_Web"
 ALLOWED_PREFIXES = ("selenium_pipeline/", "tests/", "scripts/", "development_specs/")
@@ -102,7 +102,7 @@ def validate(repo):
     require(len(main) == 2 and re.fullmatch(r"[a-f0-9]{40}", main[0]),
             "Cannot attest upstream GitHub main")
     base = git(repo, "merge-base", "--is-ancestor", main[0], "HEAD", allow_failure=True)
-    require(base.returncode == 0, "Upstream GitHub main is not ancestor of V7; manual reconciliation required")
+    require(base.returncode == 0, "Upstream GitHub main is not ancestor of V8; manual reconciliation required")
     index = git(repo, "ls-files", "-v").stdout.splitlines()
     require(not any(line[:1] in {"h", "s", "S"} for line in index),
             "Git index contains assume-unchanged or skip-worktree source flags")
@@ -230,7 +230,7 @@ def remote_and_pr(repo, record):
     if not prs:
         run(("gh", "pr", "create", "--repo", EXPECTED_REPO, "--draft",
              "--head", EXPECTED_BRANCH, "--base", "main",
-             "--title", "WIP: Yoga 6 V7 autonomous recovery and verified integration",
+             "--title", "WIP: Yoga 6 V8 mainline recovery and verified integration",
              "--body", "Auto-updated with source-pinned verified commits. Review and G2/G3 acceptance required before merge."),
             repo)
         prs = json.loads(run(("gh", "pr", "list", "--repo", EXPECTED_REPO,
