@@ -57,6 +57,7 @@ _HANDLERS = {
         "NORMAL_BOTH_WINDOWS_WORKERS_GUARDED_CERTIFIED_CUTOVER",
     "daemon_owner_attestation": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
     "v71_daemon_heartbeat_recovery": "NORMAL_V71_DAEMON_HEARTBEAT_PUBLISH",
+    "v71_daemon_heartbeat_read_recovery": "NORMAL_V71_DAEMON_HEARTBEAT_READ",
     "paid_api_scope": "NORMAL_SELENIUM_ONLY_GEMINI_EGRESS_GUARD",
     "request_cost_accounting": "NORMAL_DURABLE_GEMINI_REQUEST_COST_LEDGER",
     "code_authoring_handoff": "NORMAL_AUTHORIZED_SOURCE_PATCH_HANDOFF",

@@ -184,6 +184,19 @@ def _hold(code: str, reason: str, next_action: str, *, unit: str | None = None) 
     return {"code": code, "reason": reason, "next_allowed_action": next_action, "unit": unit}
 
 
+def _first_quote(citations):
+    require(type(citations) is list and citations and type(citations[0]) is dict,
+            "Missing ranked publisher quote candidate")
+    citation = citations[0]
+    page, quote, digest = (citation.get(key) for key in
+                           ("source_page", "verbatim_source_quote", "quote_sha256"))
+    require(type(page) is int and page > 0 and isinstance(quote, str)
+            and 8 <= len(quote) <= 800 and _is_sha256(digest)
+            and hashlib.sha256(" ".join(quote.split()).encode("utf8")).hexdigest() == digest,
+            "Publisher quote candidate fields or digest are invalid")
+    return page, quote, digest
+
+
 def _process_quote(event: SourceEvent, observe_head: Callable[[], str], cursor: dict,
                    unit: str, blocker: str, citations: list | None, work: dict,
                    save: Callable[[], None]) -> tuple[dict | None, dict]:
@@ -192,13 +205,7 @@ def _process_quote(event: SourceEvent, observe_head: Callable[[], str], cursor: 
                            "Supply an exact publisher page and literal quote for the original unit",
                            unit=unit)
     # The producer's first ranked candidate is the only one admitted by this slice.
-    citation = citations[0]
-    page, quote = citation["source_page"], citation["verbatim_source_quote"]
-    digest = citation["quote_sha256"]
-    require(type(page) is int and page > 0 and isinstance(quote, str)
-            and 8 <= len(quote) <= 800 and _is_sha256(digest)
-            and hashlib.sha256(" ".join(quote.split()).encode("utf8")).hexdigest() == digest,
-            "Publisher quote candidate fields or digest are invalid")
+    page, quote, digest = _first_quote(citations)
     key = _address([cursor["scope"], "SOURCE_ONLY_QA", unit, page, digest])
     if key in work:
         return None, work[key]["hold"]

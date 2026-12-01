@@ -5,7 +5,7 @@
       "base": "f6ed7da87d3617780ccbeebbd2a30600c5abfbc8",
       "target": "selenium_pipeline/development_continuity_executor_v71.py",
       "red_sha256": "2ac88e33fd541c0392676cc5771eee3a0312df5820e4fc1b00f07b11e0169864",
-      "green_sha256": "e80fee71219e70fe5810a6384ceb653befac26d4dabee5f92d12dc4713e0be14",
+      "green_sha256": "be57bf863fca2a28c500695466cf635167cb2b98fd53364ece6c2a0a47161d47",
       "test": "tests/test_yoga6_v7_idle_journal.py",
       "test_sha256": "d0bb279a9d2598c6f7f3989cb9d28c9beae5b1d07233b61a41b6b8233df13814",
       "failure": "test_unchanged_receipt_wait_preserves_journal",

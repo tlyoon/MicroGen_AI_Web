@@ -11,6 +11,7 @@ also establish actual OS PID ownership and freshness.
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -50,14 +51,34 @@ def _write_heartbeat(path: Path, snapshot: dict) -> None:
                 raise ValueError("Windows heartbeat recovery is unregistered") from exc
 
 
+def _read_heartbeat(path: Path) -> dict:
+    delays = (0, 0.025, 0.05, 0.1, 0.2)
+    for attempt, delay in enumerate(delays):
+        if delay:
+            time.sleep(delay)
+        try:
+            if not path.is_file() or path.is_symlink() or not 1 <= path.stat().st_size <= 5000:
+                raise ValueError("Missing or invalid daemon heartbeat")
+            return _read_json(path)
+        except PermissionError as exc:
+            # On Windows the Python file open can expose a sharing denial
+            # as EACCES without retaining the native error number.
+            if (os.name != "nt" or exc.errno != errno.EACCES
+                    or getattr(exc, "winerror", None) not in {None, 5, 32}
+                    or attempt == len(delays) - 1):
+                raise
+            if attempt == 0 and lookup_mechanism(
+                "v71_daemon_heartbeat_read_recovery", "WINDOWS_HEARTBEAT_READ_DENIED"
+            ) != "RETRY_ORIGINAL_HEARTBEAT_READ_WITHIN_BOUND":
+                raise ValueError("Windows heartbeat read recovery is unregistered") from exc
+
+
 def attest_live_daemon(*,state_dir:Path,max_age_seconds:float=90)->dict:
     """Confirm process ownership, not merely a stale heartbeat JSON file."""
     path=Path(state_dir).absolute()/"daemon_heartbeat.json"
     missing={"status":"OFFLINE_OR_UNVERIFIED","running_verified":False}
-    if not path.is_file() or path.is_symlink() or not 1<=path.stat().st_size<=5000:
-        return missing
     try:
-        saved=_read_json(path)
+        saved=_read_heartbeat(path)
         pid=saved["owner_pid"]
         last=datetime.fromisoformat(saved["heartbeat_utc"].replace("Z","+00:00"))
         age=(datetime.now(timezone.utc)-last).total_seconds()

@@ -78,6 +78,19 @@ def coverage(checkout):
             "historical_inputs_without_attested_pairing": list(COMPONENTS)}
 
 
+def checkpoint_coverage(observation):
+    """Record changes in evidence coverage independently of unrelated file counts."""
+    if "roots" not in observation:
+        return observation
+    v6.require(lookup_mechanism("yoga6_dev_code_supervisor", "V7_IDLE_HOST_INVENTORY_CHURN")
+               == "RECORD_HISTORICAL_COVERAGE_WITHOUT_DIAGNOSTIC_FILE_COUNTS",
+               "Missing registered V7 idle inventory recovery")
+    return {**observation, "roots": [
+        {key: value for key, value in root.items() if key != "entries_read"}
+        for root in observation["roots"]
+    ]}
+
+
 def hold(code=ORIGINALS_REQUIRED, reason=None):
     return {"code": code, "reason": reason or
             "No complete owner-attested pairing of original staged work, one-Send and saved evidence",

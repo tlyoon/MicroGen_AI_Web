@@ -41,6 +41,35 @@ function Assert-Hash([string]$Path, [string]$Expected) {
     }
 }
 
+function Assert-DevCheckoutIndex([string]$Git, [string[]]$GitArguments) {
+    # Local configuration is outside the signed Git tree. Read keys without
+    # following includes before running any index or working-tree checks.
+    $localKeys = & $Git @GitArguments config --local --no-includes --name-only --list
+    if ($LASTEXITCODE -ne 0) { throw 'DEV Git checkout configuration requires review' }
+    $worktreeKeys = @()
+    if ($localKeys -icontains 'extensions.worktreeconfig') {
+        $worktreeKeys = & $Git @GitArguments config --worktree --no-includes --name-only --list
+        if ($LASTEXITCODE -ne 0) { throw 'DEV Git checkout configuration requires review' }
+    }
+    if (@((@($localKeys) + @($worktreeKeys)) | Where-Object {
+        $_ -match '^(include\.|includeif\.|filter\.|core\.(worktree|fsmonitor|attributesfile|ignorestat|trustctime|checkstat)$)'
+    }).Count) { throw 'DEV Git checkout configuration requires review' }
+    $tracked = & $Git @GitArguments ls-files -v --full-name
+    if ($LASTEXITCODE -ne 0 -or !$tracked -or @($tracked | Where-Object { $_ -cnotmatch '^H ' }).Count) {
+        throw 'DEV Git index can hide checkout changes'
+    }
+    # Omitting exclude rules includes ignored files. Native execution may
+    # read checkout modules and pytest configuration regardless of Git ignore rules.
+    $untracked = & $Git @GitArguments ls-files --others --full-name -- `
+        ':(icase,glob)**/*.py' ':(icase,glob)**/*.pyw' ':(icase,glob)**/*.pyd' `
+        ':(icase,glob)**/*.dll' ':(icase,glob)**/*.pyc' `
+        ':(exclude,icase,glob)**/__pycache__/*.cpython-*.pyc' `
+        ':(icase,glob)**/pytest.ini' ':(icase,glob)**/.pytest.ini' `
+        ':(icase,glob)**/pytest.toml' ':(icase,glob)**/.pytest.toml' `
+        ':(icase,glob)**/pyproject.toml' ':(icase,glob)**/setup.cfg' ':(icase,glob)**/tox.ini'
+    if ($LASTEXITCODE -ne 0 -or $untracked) { throw 'Untracked DEV executable inputs or Git check failed' }
+}
+
 $auth = Get-AuthenticodeSignature -LiteralPath $PSCommandPath
 if ($auth.Status -ne 'Valid' -or (Get-CertificateSha256 $auth.SignerCertificate) -ine $SignerCertificateSha256) {
     throw 'Owner-approved Authenticode launcher signature required'
@@ -81,11 +110,35 @@ Assert-Hash $spec.python $spec.python_sha256
 if ((Split-Path -Leaf $spec.git) -ine 'git.exe' -or (Split-Path -Leaf $spec.python) -ine 'python.exe') {
     throw 'Pinned Windows Git and Python executables are required'
 }
+$runtimeNames = @($spec.runtime.PSObject.Properties.Name)
+foreach ($bootstrap in @('__init__.py', 'development_yoga6_longhorizon_v7.py', 'recovery_registry_v1.json')) {
+    if ($runtimeNames -cnotcontains $bootstrap) { throw 'Signed DEV bootstrap pin is missing' }
+}
 foreach ($pin in $spec.runtime.PSObject.Properties) {
     if ($pin.Name -cnotmatch '^[a-z0-9_]+\.(py|json)$') { throw 'Unsupported runtime file path' }
     Assert-Hash (Join-Path $repo ('selenium_pipeline\' + $pin.Name)) $pin.Value
 }
 Assert-Hash (Join-Path $repo 'development_specs\yoga6_longhorizon_requirements_v7.json') $spec.requirements_sha256
+$recoveryRegistry = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $repo 'selenium_pipeline\recovery_registry_v1.json') |
+    ConvertFrom-Json
+$indexGuard = @($recoveryRegistry.entries | Where-Object {
+    $_.enabled -eq $true -and $_.match_type -ceq 'yoga6_dev_code_supervisor' -and
+    $_.signature -ceq 'V7_NATIVE_GIT_INDEX_VISIBILITY' -and
+    $_.mechanism -ceq 'CHECK_TRACKED_INDEX_VISIBILITY_BEFORE_NATIVE_EXECUTION'
+})
+if ($indexGuard.Count -ne 1) { throw 'Missing registered DEV Git index guard' }
+$inputGuard = @($recoveryRegistry.entries | Where-Object {
+    $_.enabled -eq $true -and $_.match_type -ceq 'yoga6_dev_code_supervisor' -and
+    $_.signature -ceq 'V7_NATIVE_UNTRACKED_EXECUTABLE_INPUT' -and
+    $_.mechanism -ceq 'CHECK_GIT_TRACKING_OF_NATIVE_EXECUTABLE_INPUTS'
+})
+if ($inputGuard.Count -ne 1) { throw 'Missing registered DEV executable input guard' }
+$configGuard = @($recoveryRegistry.entries | Where-Object {
+    $_.enabled -eq $true -and $_.match_type -ceq 'yoga6_dev_code_supervisor' -and
+    $_.signature -ceq 'V7_NATIVE_GIT_LOCAL_CONFIGURATION' -and
+    $_.mechanism -ceq 'ATTEST_GIT_CONFIGURATION_BEFORE_CHECKOUT_VERIFICATION'
+})
+if ($configGuard.Count -ne 1) { throw 'Missing registered DEV Git configuration guard' }
 
 # A scheduled owner runs this script in its own limited process. Strip inherited
 # Git/Python overrides and the offline fault injection variables before dispatch.
@@ -97,7 +150,9 @@ $env:GIT_CONFIG_NOSYSTEM = '1'
 $env:GIT_CONFIG_GLOBAL = 'NUL'
 $env:GIT_TERMINAL_PROMPT = '0'
 $env:GIT_NO_REPLACE_OBJECTS = '1'
+$env:PYTHONNOUSERSITE = '1'
 $gitArgs = @('-c', ('safe.directory=' + $repo.Replace('\','/')), '-C', $repo)
+Assert-DevCheckoutIndex $spec.git $gitArgs
 $actual = & $spec.git @gitArgs rev-parse HEAD
 if ($LASTEXITCODE -ne 0 -or $actual -cne $spec.head) { throw 'Exact DEV HEAD required' }
 $actual = & $spec.git @gitArgs symbolic-ref --short HEAD
@@ -106,27 +161,16 @@ $actual = & $spec.git @gitArgs status --porcelain=v1 --untracked-files=all --ign
 if ($LASTEXITCODE -ne 0 -or $actual -or (Test-Path -LiteralPath (Join-Path $repo 'git.exe'))) {
     throw 'Native DEV requires a clean approved candidate'
 }
-$lease = [Threading.Mutex]::new($false, 'Global\MicroGen_AI_Web_Yoga6_LongHorizon_DEV_V7')
-$ownsLease = $false
+# Python owns the machine mutex for its whole dispatch lifetime, including
+# when this launcher process exits before the controller does.
+Push-Location -LiteralPath $repo
 try {
-    try { $ownsLease = $lease.WaitOne(0) }
-    catch [Threading.AbandonedMutexException] { $ownsLease = $true }
-    if (!$ownsLease) {
-        Write-Output '{"status":"OTHER_NATIVE_OWNER_RUNNING"}'
-        exit 0
-    }
-    Push-Location -LiteralPath $repo
-    try {
-        $env:PYTHONPYCACHEPREFIX = Join-Path $spec.state ('bytecode-' + [guid]::NewGuid().ToString('N'))
-        $argsForWorker = @('-B', '-s', '-m', 'selenium_pipeline.development_yoga6_longhorizon_v7',
-                           '--manifest', $Manifest, '--sha256', $ManifestSha256.ToLowerInvariant())
-        & $spec.python @argsForWorker
-        $workerExit = $LASTEXITCODE
-        if ($workerExit -eq 3) { exit 0 }
-        # Provider refusal uses exit 4. Keep it visible to the host scheduler.
-        exit $workerExit
-    } finally { Pop-Location }
-} finally {
-    if ($ownsLease) { $lease.ReleaseMutex() }
-    $lease.Dispose()
-}
+    $env:PYTHONPYCACHEPREFIX = Join-Path $spec.state ('bytecode-' + [guid]::NewGuid().ToString('N'))
+    $argsForWorker = @('-B', '-s', '-m', 'selenium_pipeline.development_yoga6_longhorizon_v7',
+                       '--manifest', $Manifest, '--sha256', $ManifestSha256.ToLowerInvariant())
+    & $spec.python @argsForWorker
+    $workerExit = $LASTEXITCODE
+    if ($workerExit -eq 3) { exit 0 }
+    # Provider refusal uses exit 4. Keep it visible to the host scheduler.
+    exit $workerExit
+} finally { Pop-Location }

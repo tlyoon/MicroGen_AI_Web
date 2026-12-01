@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+from collections.abc import Callable
 import hashlib
 import json
 import os
@@ -399,7 +400,8 @@ def _result(path: Path, task: dict, token: str) -> dict | None:
 
 def execute(*, plan_path: Path, state_dir: Path, repo_root: Path,
             max_dispatch: int = MAX_TASKS, allow_reviewed_repair: bool = False,
-            plan_sha256: str | None = None) -> dict:
+            plan_sha256: str | None = None,
+            reserve_launch: Callable[[str, str], None] | None = None) -> dict:
     """Dispatch every eligible workstream, including after a local batch closes."""
     plan_path = _file(plan_path)
     repo_root = Path(repo_root).resolve()
@@ -414,6 +416,8 @@ def execute(*, plan_path: Path, state_dir: Path, repo_root: Path,
     _require(allow_reviewed_repair or all(t["action"] != "yoga6_reviewed_source_repair"
                                          for t in tasks.values()),
              "Source repair requires the V7 owner and reviewed claim")
+    _require(reserve_launch is None or allow_reviewed_repair,
+             "Only the V7 owner can record a parent worker reservation")
     with _exclusive(state_dir):
         store = state_dir / "state.json"
         if store.exists():
@@ -543,6 +547,11 @@ def execute(*, plan_path: Path, state_dir: Path, repo_root: Path,
             child_env["MICROGEN_V71_PINNED_PLAN_SHA256"] = pinned
             if task["action"] == "yoga6_reviewed_source_repair":
                 child_env["MICROGEN_V7_OFFLINE_REPAIR_PLAN"] = pinned
+            if reserve_launch is not None:
+                # Before the parent commits this token the child journal is
+                # still an unstarted claim. After it commits, any lost child
+                # acknowledgement must be reconciled under the original token.
+                reserve_launch(task["id"], token)
             # A process can start before its PID is committed. Preserve that
             # uncertainty across restart just as for a known started child.
             record["active"]["launch_reserved"] = True

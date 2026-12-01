@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 from copy import deepcopy
 import json
 import os
@@ -17,6 +18,7 @@ from . import development_continuity_executor_v71 as offline
 from . import development_outcome_engine_v6 as engine
 from . import development_yoga6_longhorizon_history_v7 as history
 from . import development_yoga6_longhorizon_model_v7 as model
+from . import development_yoga6_longhorizon_source_v7 as source
 from . import development_yoga6_longhorizon_work_v7 as work
 from . import development_yoga6_dev_worker_v1 as worker
 
@@ -24,13 +26,18 @@ BRANCH = "work/yoga6-outcome-longhorizon-v7"
 CHECKPOINT = "longhorizon_v7.json"
 ACTIVATION = "longhorizon_v7_owner.json"
 CHECKPOINT_SEAL = "longhorizon_v7_commit.json"
+CHECKPOINT_WITNESS = "longhorizon_v7_commit_witness.json"
 PENDING_CHECKPOINT = "longhorizon_v7_pending.json"
 PROVIDER_STOP = "longhorizon_v7_provider_stop.json"
 REQUIREMENTS = Path("development_specs/yoga6_longhorizon_requirements_v7.json")
 LAUNCHER = Path("scripts/Invoke-Yoga6LongHorizonDEVV7.ps1")
 RUNTIME = (
+    "__init__.py",
     "development_yoga6_longhorizon_v7.py", "development_yoga6_longhorizon_work_v7.py",
     "development_yoga6_longhorizon_model_v7.py",
+    "development_yoga6_longhorizon_source_v7.py", "development_outcome_router_v5.py",
+    "ai_academic_review_consensus.py", "ai_academic_web_review.py",
+    "figure_source_identity.py", "pdf_text_source_span_witness.py",
     "development_yoga6_longhorizon_history_v7.py", "development_academic_handoff_v6.py",
     "development_outcome_engine_v6.py", "development_continuity_executor_v71.py",
     "development_continuity_recovery_registry_v71.json", "recovery_registry.py",
@@ -43,6 +50,44 @@ MODEL = {"model": worker.MODEL, "reasoning_effort": worker.EFFORT, "sandbox": "w
          "launch_quota": 0, "launches": 0, "substitution": False, "automatic_retry": False}
 JOURNAL_REQUIRED = "ORIGINAL_OFFLINE_JOURNAL_REQUIRED"
 CHECKPOINT_REQUIRED = "ORIGINAL_V7_CHECKPOINT_REQUIRED"
+OWNER_BUSY = "OTHER_NATIVE_OWNER_RUNNING"
+OWNER_MUTEX = r"Global\MicroGen_AI_Web_Yoga6_LongHorizon_DEV_V7"
+
+
+@contextmanager
+def _controller_lease():
+    """Hold the machine-wide mutex in the process that can dispatch work."""
+    import ctypes
+    from ctypes import wintypes
+
+    v6.require(work.lookup_mechanism(work.KIND, "V7_CONTROLLER_OUTLIVES_LAUNCHER")
+               == "HOLD_MACHINE_OWNER_LEASE_IN_DISPATCH_PROCESS",
+               "Missing registered V7 process owner recovery")
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel.CreateMutexW.restype = wintypes.HANDLE
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.ReleaseMutex.argtypes = [wintypes.HANDLE]
+    kernel.ReleaseMutex.restype = wintypes.BOOL
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    handle = kernel.CreateMutexW(None, False, OWNER_MUTEX)
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        wait = kernel.WaitForSingleObject(handle, 0)
+        if wait == 258:  # WAIT_TIMEOUT
+            raise v6.Hold(OWNER_BUSY, "A Windows V7 controller already holds the dispatch lease",
+                          "Reconcile under the next available controller lease")
+        if wait not in (0, 0x80):  # WAIT_OBJECT_0 and WAIT_ABANDONED
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            yield
+        finally:
+            kernel.ReleaseMutex(handle)
+    finally:
+        kernel.CloseHandle(handle)
 
 
 def runtime_pins(repo):
@@ -50,7 +95,8 @@ def runtime_pins(repo):
             for name in RUNTIME}
 
 
-def build_manifest(repo, state, quota=8, historical=None, disposition="OFFLINE_ONLY", model_history=None):
+def build_manifest(repo, state, quota=8, historical=None, disposition="OFFLINE_ONLY", model_history=None,
+                   source_event=None):
     """Build exact local pins for independent owner review and detached signing."""
     python = Path(sys.executable).resolve()
     git = Path(shutil.which("git")).resolve()
@@ -62,12 +108,14 @@ def build_manifest(repo, state, quota=8, historical=None, disposition="OFFLINE_O
             "python_sha256": offline._sha(python), "git": str(git), "git_sha256": offline._sha(git)}
     if model_history is not None:
         body["model_history"] = model.reconcile(model_history, None)
+    if source_event is not None:
+        body["source_event"] = source_event
     return body
 
 
 def _manifest(file, sha):
     body, observed = v6.read_json(file)
-    v6.require(work.SHA.fullmatch(sha) and observed == sha and set(body) - {"model_history"} == {
+    v6.require(work.SHA.fullmatch(sha) and observed == sha and set(body) - {"model_history", "source_event"} == {
         "version", "repo", "head", "owner_sid", "state", "runtime", "requirements_sha256",
         "offline_quota", "historical", "model_disposition", "python", "python_sha256",
         "git", "git_sha256", "launcher_sha256",
@@ -214,9 +262,14 @@ def _task_runner(directory, tasks, checkout, reserved):
     pin = offline._sha(plan_file)
     v6.require(offline._plan(plan_file, pin) == plan, "Previously admitted worker plan changed")
 
-    def run(limit):
+    def run(limit, *, reserve_launch=None):
+        if reserve_launch is not None:
+            v6.require(work.lookup_mechanism(work.KIND, "V7_PARENT_WORKER_RESERVATION_ORDER")
+                       == "SEAL_PARENT_TOKEN_BEFORE_ARMING_OFFLINE_CHILD",
+                       "Missing registered V7 parent launch reservation recovery")
         return offline.execute(plan_path=plan_file, state_dir=run_dir, repo_root=checkout.repo,
-                               max_dispatch=limit, allow_reviewed_repair=True, plan_sha256=pin)
+                               max_dispatch=limit, allow_reviewed_repair=True, plan_sha256=pin,
+                               reserve_launch=reserve_launch)
     return plan, run_dir, run
 
 
@@ -228,14 +281,41 @@ def _checkpoint_hold(reason):
                   "Restore the original sealed controller checkpoint and its commit record")
 
 
-def _read_checkpoint(path, seal, pending, activated):
-    if not seal.exists():
+def _checkpoint_witness_recovery():
+    v6.require(work.lookup_mechanism(work.KIND, "V7_CHECKPOINT_AND_SEAL_ROLLBACK")
+               == "VERIFY_SEPARATE_COMMIT_WITNESS_BEFORE_RESUMING",
+               "Missing registered V7 commit witness recovery")
+
+
+def _read_checkpoint(path, seal, pending, activated, witness, witness_required):
+    pin = None
+    if seal.exists():
+        pin = offline._read_json(seal).get("checkpoint_sha256")
+        if not isinstance(pin, str) or not work.SHA.fullmatch(pin):
+            _checkpoint_hold("The original V7 checkpoint commit record is invalid")
+    if witness.exists():
+        _checkpoint_witness_recovery()
+        record = offline._read_json(witness)
+        latest = record.get("checkpoint_sha256")
+        if not isinstance(latest, str) or not work.SHA.fullmatch(latest):
+            _checkpoint_hold("The original V7 checkpoint witness is invalid")
+        if latest != pin:
+            # A crash between writing the witness and the seal can only be
+            # recovered from the exact pending bytes and preceding seal.
+            if (record.get("previous_checkpoint_sha256") != pin
+                    or not pending.is_file() or offline._sha(pending) != latest
+                    or (pin is None and activated)):
+                _checkpoint_hold("The V7 checkpoint seal disagrees with its original commit witness")
+            offline._read_json(pending, latest)
+            offline._atomic_json(seal, {"checkpoint_sha256": latest})
+            pin = latest
+    elif witness_required:
+        _checkpoint_witness_recovery()
+        _checkpoint_hold("The original V7 checkpoint witness is missing")
+    if pin is None:
         if activated or path.exists():
             _checkpoint_hold("The original V7 checkpoint commit record is missing")
         return None
-    pin = offline._read_json(seal).get("checkpoint_sha256")
-    if not isinstance(pin, str) or not work.SHA.fullmatch(pin):
-        _checkpoint_hold("The original V7 checkpoint commit record is invalid")
     if path.is_file() and offline._sha(path) == pin:
         return offline._read_json(path, pin)
     if pending.is_file() and offline._sha(pending) == pin:
@@ -246,6 +326,55 @@ def _read_checkpoint(path, seal, pending, activated):
         os.replace(pending, path)
         return state
     _checkpoint_hold("The original V7 controller checkpoint is missing or rolled back")
+
+
+def _latch_refusal(stop, manifest_sha, state):
+    state.update(status=model.REFUSED, next_task=None,
+                 provider_refusal_manifest_sha256=manifest_sha,
+                 blocked={**state.get("blocked", {}), "model": {
+                     "code": model.REFUSED, "reason": "Owner attested a provider safety refusal"}})
+    offline._atomic_json(stop, state)
+    return state
+
+
+def _refusal_on_reconciliation_fault(body, manifest_sha, stop, fault, original=None):
+    reported = None
+    refusal = None
+    if body["model_disposition"] != model.REFUSED:
+        if "model_history" not in body:
+            return None
+        try:
+            reported = model.reconcile(body["model_history"], None)
+        except (ValueError, TypeError, KeyError):
+            accepted = original["model"].get("host_history") if original is not None else None
+            refusal = model.refusal_for_original_claim(body["model_history"], accepted)
+            if refusal is None:
+                return None
+        else:
+            if not model.has_refusal(reported):
+                return None
+    signature, mechanism, code = (
+        ("V7_PROVIDER_REFUSAL_WITHOUT_CHECKPOINT",
+         "LATCH_OWNER_ATTESTED_REFUSAL_PRESERVING_UNREADABLE_STATE", CHECKPOINT_REQUIRED)
+        if original is None else
+        ("V7_PROVIDER_REFUSAL_DURING_APPROVAL_CONFLICT",
+         "LATCH_REFUSAL_WITHOUT_REPLACING_ACCEPTED_APPROVAL", "V7_APPROVAL_RECONCILIATION_HELD")
+    )
+    v6.require(work.lookup_mechanism(work.KIND, signature) == mechanism,
+               "Missing registered V7 provider refusal recovery")
+    recovery = fault.as_record() if isinstance(fault, v6.Hold) else {
+        "code": code, "reason": str(fault),
+    }
+    state = deepcopy(original) if original is not None else {"model": dict(MODEL)}
+    state["checkpoint_recovery"] = recovery
+    if refusal is not None:
+        state["provider_refusal_reservation"] = refusal
+    if reported is not None:
+        if original is None:
+            state["model"].update(host_history=reported, host_history_manifest_sha256=manifest_sha)
+        else:
+            state["reported_refusal_history"] = reported
+    return _latch_refusal(stop, manifest_sha, state)
 
 
 def run(manifest, manifest_sha):
@@ -262,23 +391,36 @@ def run(manifest, manifest_sha):
         v6.require(observed == Path(body[key]) and offline._sha(observed) == body[key + "_sha256"],
                    "Pinned Windows executable changed: " + key)
     _source(body, checkout)
-    with offline._exclusive(directory):
+    with _controller_lease(), offline._exclusive(directory):
         path = v6._under(directory, directory / CHECKPOINT)
         activation = v6._under(directory, directory / ACTIVATION)
         seal = v6._under(directory, directory / CHECKPOINT_SEAL)
+        witness = v6._under(directory, directory / CHECKPOINT_WITNESS)
         staged = v6._under(directory, directory / PENDING_CHECKPOINT)
         stop = v6._under(directory, directory / PROVIDER_STOP)
         if stop.exists():
             stopped = offline._read_json(stop)
             v6.require(stopped.get("status") == model.REFUSED, "Invalid V7 provider stop record")
             return stopped
-        initial = _read_checkpoint(path, seal, staged, activation.exists() or (directory / "w").exists())
-        if activation.exists():
-            v6.require(offline._read_json(activation) == {"identity": initial["identity"]},
-                       "The original V7 checkpoint owner or approval changed")
+        try:
+            marker = offline._read_json(activation) if activation.exists() else None
+            witness_required = marker is not None and marker.get("checkpoint_witness_required") is True
+            initial = _read_checkpoint(path, seal, staged, marker is not None or (directory / "w").exists(),
+                                       witness, witness_required)
+            if marker is not None:
+                expected = {"identity": initial["identity"]}
+                if witness_required:
+                    expected["checkpoint_witness_required"] = True
+                v6.require(marker == expected,
+                           "The original V7 checkpoint owner or approval changed")
+        except ERRORS as exc:
+            stopped = _refusal_on_reconciliation_fault(body, manifest_sha, stop, exc)
+            if stopped is None:
+                raise
+            return stopped
         # The native launcher authenticates every envelope. Evidence may advance
         # under the same exact source, process, owner and offline budget approval.
-        approval = {k: value for k, value in body.items() if k not in {"historical", "model_history"}}
+        approval = {k: value for k, value in body.items() if k not in {"historical", "model_history", "source_event"}}
         identity = {"head": checkout.head, "owner_sid": checkout.owner_sid, "branch": BRANCH,
                     "manifest_sha256": worker.digest(json.dumps(approval, sort_keys=True).encode("utf8")),
                     "runtime": body["runtime"]}
@@ -287,55 +429,72 @@ def run(manifest, manifest_sha):
                             "last_accepted_evidence": None, "next_task": None, "model": dict(MODEL),
                             "academic_acceptance": {"G2": "UNKNOWN", "G3": "UNKNOWN"}}
         identity["process"] = {key: body[key] for key in ("python", "python_sha256", "git", "git_sha256")}
+        committed_pin = offline._sha(path) if initial is not None else None
+
+        def confirm_activation():
+            nonlocal witness_required
+            if not witness_required:
+                offline._atomic_json(activation, {"identity": state["identity"], "checkpoint_witness_required": True})
+                witness_required = True
 
         def save():
+            nonlocal committed_pin
+            _checkpoint_witness_recovery()
             offline._atomic_json(staged, state)
             pin = offline._sha(staged)
+            offline._atomic_json(witness, {"checkpoint_sha256": pin, "previous_checkpoint_sha256": committed_pin})
+            if os.environ.get("MICROGEN_V7_TEST_EXIT_AFTER_WITNESS") == "1":
+                os._exit(91)
             offline._atomic_json(seal, {"checkpoint_sha256": pin})
             if os.environ.get("MICROGEN_V7_TEST_EXIT_AFTER_SEAL") == "1":
                 os._exit(90)
             os.replace(staged, path)
-            if not activation.exists():
-                offline._atomic_json(activation, {"identity": state["identity"]})
+            committed_pin = pin
+            confirm_activation()
 
         if state.get("status") == model.REFUSED:
             offline._atomic_json(stop, state)
             return state
 
         def refuse():
-            state.update(status=model.REFUSED, next_task=None,
-                         provider_refusal_manifest_sha256=manifest_sha,
-                         blocked={**state.get("blocked", {}), "model": {
-                             "code": model.REFUSED, "reason": "Owner attested a provider safety refusal"}})
-            offline._atomic_json(stop, state)
+            _latch_refusal(stop, manifest_sha, state)
             save()
             return state
 
         if body["model_disposition"] == model.REFUSED:
             return refuse()
-        v6.require(state["identity"] == identity, "V7 owner, exact source or approval changed")
-        previous_model = state["model"].get("host_history")
-        v6.require(previous_model is None or "model_history" in body,
-                   "Original V7 host model history was removed from the approval")
-        host_history = None
-        if "model_history" in body:
-            host_history = model.reconcile(body["model_history"], previous_model)
+        try:
+            v6.require(state["identity"] == identity, "V7 owner, exact source or approval changed")
+            previous_model = state["model"].get("host_history")
+            v6.require(previous_model is None or "model_history" in body,
+                       "Original V7 host model history was removed from the approval")
+            host_history = (model.reconcile(body["model_history"], previous_model)
+                            if "model_history" in body else None)
+        except ERRORS as exc:
+            stopped = _refusal_on_reconciliation_fault(body, manifest_sha, stop, exc, initial)
+            if stopped is None:
+                raise
+            return stopped
+        if host_history is not None:
             state["model"]["host_history"] = host_history
             changed_history = previous_model != host_history
             if changed_history:
                 state["model"]["host_history_manifest_sha256"] = manifest_sha
-            if any(row["outcome"] == model.REFUSED for row in host_history["launches"]):
+            if model.has_refusal(host_history):
                 return refuse()
             if changed_history:
                 save()
 
         if not activation.exists():
             save()
+        elif witness.exists():
+            confirm_activation()
 
         try:
-            state["historical_coverage"] = history.coverage(checkout)
+            observed_coverage = history.coverage(checkout)
         except ERRORS as exc:
-            state["historical_coverage"] = {"status": "HISTORICAL_COVERAGE_HELD", "reason": str(exc)}
+            observed_coverage = {"status": "HISTORICAL_COVERAGE_HELD", "reason": str(exc)}
+        state["historical_coverage"] = history.checkpoint_coverage(observed_coverage)
         previous_history = state.get("historical_approval")
         specs, blocked, approved_history = _specs(repo, body, checkout, directory, previous_history)
         if approved_history != previous_history:
@@ -350,6 +509,27 @@ def run(manifest, manifest_sha):
             blocked[lane] = {"code": "OWNING_VALIDATOR_EVIDENCE_REQUIRED",
                              "missing_capability": "ORIGINAL_INDEPENDENT_SOURCE_LOCKED_WITNESSES",
                              "reason": evidence}
+        source_proofs = 0
+        new_source_units = []
+        if body.get("source_event") is not None:
+            try:
+                observation, source_proofs, new_source_units = source.observe(
+                    body["source_event"], checkout, directory, state.get("g2_source"))
+            except ERRORS as exc:
+                blocked["g2_source"] = {
+                    "code": source.UNVERIFIED, "reason": str(exc),
+                    "missing_capability": "ORIGINAL_SOURCE_EXPORT_PINS_AND_OWNING_SAVED_REVIEW_VALIDATION",
+                }
+            else:
+                if observation != state.get("g2_source"):
+                    state["g2_source"] = observation
+                    if os.environ.get("MICROGEN_V7_TEST_EXIT_AFTER_SOURCE_WITNESS") == "1":
+                        os._exit(92)
+                    save()
+                blocked["g2_source"] = observation["hold"]
+                quote_block = observation.get("quote_packet_hold") or observation.get("quote_task_hold")
+                if quote_block:
+                    blocked["g2_quote"] = quote_block
         state["remote_mutations"] = state["selenium_sends"] = state["paid_api_calls"] = 0
         state["student_publication_authorized"] = False
         state["offline_quota"] = body["offline_quota"]
@@ -414,6 +594,12 @@ def run(manifest, manifest_sha):
                 report = context[2](0)
                 for ident in reserved:
                     row = report["tasks"][ident]
+                    token = claims[key + ":" + ident].get("launch_token")
+                    if token is not None and (row["status"] in {"pending", "dispatched"} or [
+                        e["detail"]["token"] for e in report["events"]
+                        if e["event"] == "next_task_dispatched" and e["task"] == ident
+                    ] != [token]):
+                        _journal_hold()
                     if ident == records[key].get("no_progress_task"):
                         continue
                     if row["status"] == "pending" or (
@@ -448,7 +634,20 @@ def run(manifest, manifest_sha):
                                           "sequence": len(claims) + 1})
                 state.update(last_lane=specs[key][0], next_task={"fingerprint": key, "task": ident})
                 save()
-                report = context[2](1)
+
+                def reserve_launch(task_id, token):
+                    v6.require(task_id == ident, "Worker launch differs from the leased V7 claim")
+                    if os.environ.get("MICROGEN_V7_TEST_EXIT_BEFORE_PARENT_RESERVATION") == task_id:
+                        os._exit(93)
+                    if "launch_token" in claims[claim]:
+                        _journal_hold()
+                    # Both journals must record this token before a process starts.
+                    claims[claim]["launch_token"] = token
+                    save()
+                    if os.environ.get("MICROGEN_V7_TEST_EXIT_AFTER_PARENT_RESERVATION") == task_id:
+                        os._exit(94)
+
+                report = context[2](1, reserve_launch=reserve_launch)
                 _source(body, checkout)
                 refresh(key, specs[key], context, report)
                 if key in pending and pending[key][0] == ident:
@@ -469,8 +668,12 @@ def run(manifest, manifest_sha):
                                 if deferred else None))
         if state != initial:
             save()
-        return {**state, "status": "OFFLINE_ADVANCED" if new_proofs else state["status"],
-                "new_verified_receipts": new_proofs, "controller_pid": os.getpid(),
+        return {**state, "status": ("OFFLINE_ADVANCED" if new_proofs or source_proofs or new_source_units
+                                    else state["status"]),
+                "historical_coverage": observed_coverage,
+                "new_verified_receipts": new_proofs, "new_verified_source_qa": source_proofs,
+                "new_g2_source_agreement_units": new_source_units,
+                "controller_pid": os.getpid(),
                 "new_verified_engineering_repairs": new_repairs,
                 "checkpoint": str(path)}
 
@@ -484,8 +687,9 @@ def main(argv=None):
         result = run(args.manifest, args.sha256)
     except ERRORS as exc:
         reason = exc.as_record() if isinstance(exc, v6.Hold) else {"reason": str(exc)}
-        print(json.dumps({"status": "EXECUTION_HELD", **reason, "model": MODEL}))
-        return 2
+        busy = reason.get("code") == OWNER_BUSY
+        print(json.dumps({"status": OWNER_BUSY if busy else "EXECUTION_HELD", **reason, "model": MODEL}))
+        return 3 if busy else 2
     print(json.dumps(result, indent=2, sort_keys=True))
     if result["status"] == model.REFUSED:
         return 4
