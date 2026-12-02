@@ -2,7 +2,13 @@
 param([Parameter(Mandatory)][ValidatePattern('\A[a-fA-F0-9]{64}\z')][string]$SignerCertificateSha256)
 
 $ErrorActionPreference = 'Stop'
-$signature = Get-AuthenticodeSignature -LiteralPath $PSCommandPath
+# Treat unavailable/denied signing inspection as an unsigned source.
+# Never invoke the underlying bootstrap when the security provider is absent.
+try {
+    $signature = Get-AuthenticodeSignature -LiteralPath $PSCommandPath -ErrorAction Stop
+} catch {
+    throw 'OWNER_AUTHENTICODE_REQUIRED'
+}
 if ($signature.Status -ne 'Valid' -or $null -eq $signature.SignerCertificate) {
     throw 'OWNER_AUTHENTICODE_REQUIRED'
 }
