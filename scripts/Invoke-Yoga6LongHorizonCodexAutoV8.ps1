@@ -21,8 +21,8 @@ $integrationRoot='C:\Users\User\AppData\Local\Microvid\MicroGen_AI_Web_Work_v3\V
 $integrator=Join-Path $integrationRoot 'verified_git_integration_v1.py'
 $integrationTest=Join-Path $integrationRoot 'test_verified_git_integration_v1.py'
 $integrationState=Join-Path $integrationRoot 'verified_integration_receipts_v1.json'
-$integratorHash='A88B522D339B964541B2574218CFF873509B4CE397FB10923CE2C93BB2A8EDE0'
-$integrationTestHash='496D0CE66B6C165BCA78A35F205CF1525F1C0906251B701651AF5215F2553105'
+$integratorHash='2ED3CCA78FDA1AF810C1D5850035C14EE97FB66B895ED86E4C4C2C15B3987D54'
+$integrationTestHash='A9F66C760F2C99CA145069E742D1A4CD633E270D4B56204F510F8F4730F1ABB7'
 $mutex=New-Object System.Threading.Mutex($false,'Local\MicroGen_AI_Web_Yoga6_Codex_LongHorizon_v7')
 $owns=$false
 function Stamp { Get-Date -Format o }
@@ -161,33 +161,8 @@ function QuotaReset([string]$log,[string]$receipt) {
     return @{retry_after=$retry;model_log_sha256=(Get-FileHash -LiteralPath $log -Algorithm SHA256).Hash;
              model_receipt_sha256=(Get-FileHash -LiteralPath $receipt -Algorithm SHA256).Hash}
 }
-try {
-    try {$owns=$mutex.WaitOne(0)}catch [System.Threading.AbandonedMutexException]{$owns=$true}
-    if(!$owns){Write-Output '{"state":"OTHER_OWNER_RUNNING"}';exit 0}
-    if($env:COMPUTERNAME -cne 'YOGA6' -or
-       [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -cne $expectedOwner){Refuse 'Physical owner mismatch'}
+function Invoke-ContinuationCycle {
     if(!(Test-Path $repo -PathType Container) -or !(Test-Path $prompt -PathType Leaf)){Refuse 'Source or approved continuation prompt missing'}
-    # On each native cycle, attest the exact protected GitHub merge before
-    # continuing on a new source branch. This never launches the model and
-    # does not bypass signed mainline CI or reuse a previous source outcome.
-    if(!(Test-Path -LiteralPath $integrator -PathType Leaf) -or
-       (Get-FileHash -LiteralPath $integrator -Algorithm SHA256).Hash -cne $integratorHash) {
-        Refuse 'Pinned branch-continuation integration package changed'
-    }
-    $rollOutput=@(& $python -B -E -s $integrator --mode continue --repo $repo --state $integrationState)
-    if($LASTEXITCODE -ne 0){Refuse ('Protected successor verification failed: '+($rollOutput -join ' '))}
-    try {$roll=(($rollOutput -join [Environment]::NewLine)|ConvertFrom-Json -ErrorAction Stop)}
-    catch {Refuse 'Unparseable protected successor controller evidence'}
-    if($roll.status -notin @('PENDING_SOURCE_TEST','AWAITING_PROTECTED_MERGE',
-                            'AWAITING_DISTINCT_TESTED_SOURCE','ROLLED_OVER') -or
-       [string]$roll.branch -notmatch '^work/yoga6-outcome-longhorizon-v(?:[8-9]|[1-9][0-9]{1,2})$') {
-        Refuse 'Unexpected protected successor controller outcome'
-    }
-    $branch=[string]$roll.branch
-    $currentBranch=(& git -C $repo branch --show-current|Out-String).Trim()
-    if($LASTEXITCODE -ne 0 -or $currentBranch -cne $branch){Refuse 'Source branch not isolated'}
-    & git -C $repo merge-base --is-ancestor $baseline HEAD
-    if($LASTEXITCODE -ne 0){Refuse 'Verified base not ancestor of current revision'}
     $running=@(Get-CimInstance Win32_Process|Where-Object {
         $_.Name -eq 'codex.exe' -and $_.CommandLine -match 'longhorizon-outcome-dev-v7-20261201'
     })
@@ -204,90 +179,112 @@ try {
     if($OwnerConfirmedReset -and ($Mode -ne 'Run' -or $ledger.launches -ne 9)) {
         Refuse 'Owner reset permit only authorizes one manually initiated distinct session after original run 9'
     }
+    $quota=$null
     if($ledger.launches -gt 0){
         $previous=Join-Path $root ('auto_'+$ledger.launches+'\launch_receipt.txt')
         $previousLog=Join-Path $root ('auto_'+$ledger.launches+'\codex_output.log')
-        $priorExit=LogExit $previous
         if(ProviderBlock $previousLog){
             Refuse 'Previous Codex run has an actual provider safety refusal; no further model launches'
         }
+        $priorExit=LogExit $previous
         if($priorExit -ne 0) {
             $quota=QuotaReset $previousLog $previous
             if($null -eq $quota){Refuse 'Previous Codex run failed for an unclassified reason; no automatic retry'}
-            $quotaReceipt=@{launches=[int]$ledger.launches;log_sha256=$quota.model_log_sha256;
-                            receipt_sha256=$quota.model_receipt_sha256;retry_after=$quota.retry_after.ToString('o')}
-            # Keep all original usage-limit evidence append-only. The first
-            # historical quota receipt must never be overwritten by a later run.
-            if($ledger.ContainsKey('quota')) {
-                if(!$ledger.ContainsKey('quota_history')){$ledger.quota_history=@($ledger.quota)}
-                $seen=@($ledger.quota_history | Where-Object {$_.launches -eq $quotaReceipt.launches})
-                if($seen.Count -gt 1){Refuse 'Ambiguous repeated usage-limit evidence'}
-                if($seen.Count -eq 1) {
-                    if($seen[0].log_sha256 -cne $quotaReceipt.log_sha256 -or
-                       $seen[0].receipt_sha256 -cne $quotaReceipt.receipt_sha256 -or
-                       $seen[0].retry_after -cne $quotaReceipt.retry_after) {
-                        Refuse 'Original usage-limit evidence changed since the first hold'
-                    }
-                } else {
-                    if($quotaReceipt.launches -le [int]$ledger.quota_history[-1].launches) {
-                        Refuse 'Historical provider quota entries not append-only'
-                    }
-                    $ledger.quota_history+= $quotaReceipt
-                }
-                Persist $ledger
-            } else {
-                $ledger.quota=$quotaReceipt
-                Persist $ledger
-            }
-            if((Get-Date) -lt $quota.retry_after) {
-                $oneShot=$false
-                if($ledger.ContainsKey('owner_reset_retry')) {
-                    $permit=$ledger.owner_reset_retry
-                    if($permit.for_launch -ne [int]$ledger.launches -or
-                       $permit.log_sha256 -cne $quota.model_log_sha256 -or
-                       $permit.receipt_sha256 -cne $quota.model_receipt_sha256 -or
-                       $permit.previous_provider_hint -cne $quota.retry_after.ToString('o') -or
-                       $permit.approval_note -cne 'OWNER_EXPLICITLY_CONFIRMED_PROVIDER_RESET_20261202') {
-                        Refuse 'Owner retry approval is not attested to the original quota evidence'
-                    }
-                    $oneShot=$true
-                } elseif($OwnerConfirmedReset) {
-                    # Preserve the immutable provider refusal AND a separately
-                    # attributable owner authorization. This authorizes one
-                    # fresh request only; the local daily and lifetime limits
-                    # are still enforced below at reservation time.
-                    $ledger.owner_reset_retry=@{
-                        for_launch=[int]$ledger.launches
-                        log_sha256=$quota.model_log_sha256
-                        receipt_sha256=$quota.model_receipt_sha256
-                        previous_provider_hint=$quota.retry_after.ToString('o')
-                        approved_at=(Stamp)
-                        approval_note='OWNER_EXPLICITLY_CONFIRMED_PROVIDER_RESET_20261202'
-                    }
-                    Persist $ledger
-                    $oneShot=$true
-                }
-                if(!$oneShot) {
-                    $existing=$ledger.last
-                    $label='Temporary provider usage cap: re-assess at or after '+$quota.retry_after.ToString('o')
-                    if($existing.state -ne 'QUOTA_WAIT' -or $existing.note -ne $label) {
-                        $ledger.last=Summary 'QUOTA_WAIT' $label
-                        Persist $ledger
-                    }
-                    (Summary 'QUOTA_WAIT' $label)|ConvertTo-Json -Compress
-                    exit 0
-                }
-                # Never rewrite original failure; reserve a distinct launch
-                # AFTER the independent source regression and budget checks.
-            }
-            # The previous reservation remains charged and its receipt is
-            # immutable. After the provider hint, a NEW source fingerprint
-            # must still pass independent tests before a distinct next task.
         }
     }
     if($Mode -eq 'Check'){
         $s=Summary 'READY_TO_ASSESS' ('Launches='+$ledger.launches)
         $s|ConvertTo-Json -Compress;exit 0
+    }
+    # Only the idle owner with a reconciled provider outcome can switch source.
+    if(!(Test-Path -LiteralPath $integrator -PathType Leaf) -or
+       (Get-FileHash -LiteralPath $integrator -Algorithm SHA256).Hash -cne $integratorHash) {
+        Refuse 'Pinned branch-continuation integration package changed'
+    }
+    $rollOutput=@(& $python -B -I $integrator --mode continue --repo $repo --state $integrationState)
+    if($LASTEXITCODE -ne 0){Refuse ('Protected successor verification failed: '+($rollOutput -join ' '))}
+    try {$roll=(($rollOutput -join [Environment]::NewLine)|ConvertFrom-Json -ErrorAction Stop)}
+    catch {Refuse 'Unparseable protected successor controller evidence'}
+    if($roll.status -notin @('PENDING_SOURCE_TEST','AWAITING_PROTECTED_MERGE',
+                            'AWAITING_DISTINCT_TESTED_SOURCE','ROLLED_OVER') -or
+       [string]$roll.branch -notmatch '^work/yoga6-outcome-longhorizon-v(?:[8-9]|[1-9][0-9]{1,2})$') {
+        Refuse 'Unexpected protected successor controller outcome'
+    }
+    $branch=[string]$roll.branch
+    $currentBranch=(& git -C $repo branch --show-current|Out-String).Trim()
+    if($LASTEXITCODE -ne 0 -or $currentBranch -cne $branch){Refuse 'Source branch not isolated'}
+    & git -C $repo merge-base --is-ancestor $baseline HEAD
+    if($LASTEXITCODE -ne 0){Refuse 'Verified base not ancestor of current revision'}
+    if($null -ne $quota){
+        $quotaReceipt=@{launches=[int]$ledger.launches;log_sha256=$quota.model_log_sha256;
+                        receipt_sha256=$quota.model_receipt_sha256;retry_after=$quota.retry_after.ToString('o')}
+        # Keep all original usage-limit evidence append-only. The first
+        # historical quota receipt must never be overwritten by a later run.
+        if($ledger.ContainsKey('quota')) {
+            if(!$ledger.ContainsKey('quota_history')){$ledger.quota_history=@($ledger.quota)}
+            $seen=@($ledger.quota_history | Where-Object {$_.launches -eq $quotaReceipt.launches})
+            if($seen.Count -gt 1){Refuse 'Ambiguous repeated usage-limit evidence'}
+            if($seen.Count -eq 1) {
+                if($seen[0].log_sha256 -cne $quotaReceipt.log_sha256 -or
+                   $seen[0].receipt_sha256 -cne $quotaReceipt.receipt_sha256 -or
+                   $seen[0].retry_after -cne $quotaReceipt.retry_after) {
+                    Refuse 'Original usage-limit evidence changed since the first hold'
+                }
+            } else {
+                if($quotaReceipt.launches -le [int]$ledger.quota_history[-1].launches) {
+                    Refuse 'Historical provider quota entries not append-only'
+                }
+                $ledger.quota_history+= $quotaReceipt
+            }
+            Persist $ledger
+        } else {
+            $ledger.quota=$quotaReceipt
+            Persist $ledger
+        }
+        if((Get-Date) -lt $quota.retry_after) {
+            $oneShot=$false
+            if($ledger.ContainsKey('owner_reset_retry')) {
+                $permit=$ledger.owner_reset_retry
+                if($permit.for_launch -ne [int]$ledger.launches -or
+                   $permit.log_sha256 -cne $quota.model_log_sha256 -or
+                   $permit.receipt_sha256 -cne $quota.model_receipt_sha256 -or
+                   $permit.previous_provider_hint -cne $quota.retry_after.ToString('o') -or
+                   $permit.approval_note -cne 'OWNER_EXPLICITLY_CONFIRMED_PROVIDER_RESET_20261202') {
+                    Refuse 'Owner retry approval is not attested to the original quota evidence'
+                }
+                $oneShot=$true
+            } elseif($OwnerConfirmedReset) {
+                # Preserve the immutable provider refusal AND a separately
+                # attributable owner authorization. This authorizes one
+                # fresh request only; the local daily and lifetime limits
+                # are still enforced below at reservation time.
+                $ledger.owner_reset_retry=@{
+                    for_launch=[int]$ledger.launches
+                    log_sha256=$quota.model_log_sha256
+                    receipt_sha256=$quota.model_receipt_sha256
+                    previous_provider_hint=$quota.retry_after.ToString('o')
+                    approved_at=(Stamp)
+                    approval_note='OWNER_EXPLICITLY_CONFIRMED_PROVIDER_RESET_20261202'
+                }
+                Persist $ledger
+                $oneShot=$true
+            }
+            if(!$oneShot) {
+                $existing=$ledger.last
+                $label='Temporary provider usage cap: re-assess at or after '+$quota.retry_after.ToString('o')
+                if($existing.state -ne 'QUOTA_WAIT' -or $existing.note -ne $label) {
+                    $ledger.last=Summary 'QUOTA_WAIT' $label
+                    Persist $ledger
+                }
+                (Summary 'QUOTA_WAIT' $label)|ConvertTo-Json -Compress
+                exit 0
+            }
+            # Never rewrite original failure; reserve a distinct launch
+            # AFTER the independent source regression and budget checks.
+        }
+        # The previous reservation remains charged and its receipt is
+        # immutable. After the provider hint, a NEW source fingerprint
+        # must still pass independent tests before a distinct next task.
     }
     # Proven source integration is separate from provider launch quotas.
     # Nothing is copied into the source tree while a Codex process is active.
@@ -306,7 +303,7 @@ try {
             Refuse 'Pinned integration package modified inside the working tree'
         }
     }
-    $resumeResult=@(& $python -B -E -s $integrator --mode resume --repo $repo --state $integrationState)
+    $resumeResult=@(& $python -B -I $integrator --mode resume --repo $repo --state $integrationState)
     if($LASTEXITCODE -ne 0){Refuse ('Previously interrupted verified Git integration needs reconciliation: '+($resumeResult -join ' '))}
     try {$before=Fingerprint}catch{Refuse ('No trustworthy new source progress: '+$_.Exception.Message)}
     if($ledger.last_fingerprint -eq $before){Refuse 'Source fingerprint unchanged since previous model continuation'}
@@ -371,7 +368,7 @@ try {
     if($code -eq 0) {
         $testSHA=((Get-FileHash -LiteralPath $qaLog -Algorithm SHA256).Hash).ToLowerInvariant()
         $fingerprintForGit=$before.ToLowerInvariant()
-        $admission=@(& $python -B -E -s $integrator --mode admit --repo $repo --state $integrationState --test-log $qaLog --test-sha $testSHA --fingerprint $fingerprintForGit)
+        $admission=@(& $python -B -I $integrator --mode admit --repo $repo --state $integrationState --test-log $qaLog --test-sha $testSHA --fingerprint $fingerprintForGit)
         if($LASTEXITCODE -ne 0){Refuse ('Verified source GitHub integration HELD: '+($admission -join ' '))}
         try {$afterGit=Fingerprint}catch{Refuse ('Post-commit source attestation failed: '+$_.Exception.Message)}
         if($afterGit -eq $ledger.last_fingerprint){Refuse 'Integrated commit did not establish new source progress'}
@@ -434,7 +431,17 @@ try {
                    independent_test_exit=$code;model_exit=$exit;log=$log}
     Persist $ledger
     Write-Output (ConvertTo-Json $ledger.last -Compress)
-    exit $(if($exit -eq 0){0}else{2})
+    if($exit -ne 0){exit 2}
+}
+try {
+    try {$owns=$mutex.WaitOne(0)}catch [System.Threading.AbandonedMutexException]{$owns=$true}
+    if(!$owns){Write-Output '{"state":"OTHER_OWNER_RUNNING"}';exit 0}
+    if($env:COMPUTERNAME -cne 'YOGA6' -or
+       [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -cne $expectedOwner){Refuse 'Physical owner mismatch'}
+    do {
+        Invoke-ContinuationCycle
+        $OwnerConfirmedReset=$false
+    } while($Mode -eq 'Run')
 }
 catch {
     $message=$_.Exception.Message

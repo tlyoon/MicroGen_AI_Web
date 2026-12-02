@@ -152,3 +152,100 @@ def test_native_guard_matches_exact_test_package():
     variants = (raw, raw.replace(b"\r\n", b"\n"),
                 raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
     assert any(hashlib.sha256(v).hexdigest().upper() in guard for v in variants)
+
+
+@pytest.mark.skipif(__import__("sys").platform != "win32", reason="PowerShell Windows native test")
+@pytest.mark.parametrize(("scenario", "state"), [
+    ("Check", "READY_TO_ASSESS"),
+    ("Active", "ACTIVE_CODEX"),
+    ("Refusal", "HELD"),
+    ("Uncertain", "HELD"),
+    ("Ready", "SOURCE_CONTINUATION"),
+])
+def test_native_source_dispatch_waits_for_owner_and_provider_outcome(tmp_path, scenario, state):
+    text = SCRIPT.read_text(encoding="utf-8")
+    start = text.index("    if(!(Test-Path $repo -PathType Container)")
+    end = text.index("    # Proven source integration", start)
+    driver = tmp_path / "dispatch.ps1"
+    driver.write_text("""param([string]$scenario)
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+$repo=$PSScriptRoot
+$prompt=$PSCommandPath
+$integrator=$PSCommandPath
+$integrationState=$PSCommandPath
+$integratorHash=(Get-FileHash -LiteralPath $integrator).Hash
+$root=$PSScriptRoot
+$initial='initial'
+$initialLog='initial.log'
+$python='Invoke-OfflineIntegrationProbe'
+$Mode=if($scenario -eq 'Check'){'Check'}else{'Run'}
+$OwnerConfirmedReset=$false
+function Refuse($reason) { 'HELD'; exit 2 }
+function Summary($name,$note) { @{state=$name} }
+function ProviderBlock($path) { $scenario -eq 'Refusal' -and $path -ne $initialLog }
+function Read-State { @{launches=1} }
+function LogExit($path) {
+    if($scenario -eq 'Uncertain' -and $path -ne $initial){throw 'Prior Codex outcome uncertain'}
+    return 0
+}
+function Get-CimInstance {
+    if($scenario -eq 'Active'){
+        [pscustomobject]@{Name='codex.exe'; CommandLine='longhorizon-outcome-dev-v7-20261201'}
+    }
+}
+function Invoke-OfflineIntegrationProbe { [Console]::WriteLine('SOURCE_CONTINUATION'); exit 0 }
+try {
+""" + text[start:end] + """} catch { 'HELD'; exit 2 }
+""", encoding="utf-8")
+    result = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", str(driver), scenario],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == (2 if state == "HELD" else 0), (result.stdout, result.stderr)
+    output = result.stdout.strip()
+    assert (json.loads(output)["state"] if output.startswith("{") else output) == state
+
+
+@pytest.mark.skipif(__import__("sys").platform != "win32", reason="PowerShell Windows native test")
+def test_native_supervisor_dispatches_next_cycle_under_same_lease():
+    source = SCRIPT.read_text(encoding="utf-8")
+    parsed = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", r"""
+param($launcher)
+$source=[IO.File]::ReadAllText($env:YOGA6_TEST_LAUNCHER)
+$tokens=$null
+$errors=$null
+$ast=[System.Management.Automation.Language.Parser]::ParseInput($source,[ref]$tokens,[ref]$errors)
+if($errors.Count){throw ($errors|Out-String)}
+$loop=$ast.Find({param($node) $node -is [System.Management.Automation.Language.DoWhileStatementAst]},$true)
+if($null -eq $loop){throw 'Source continuation has no same-invocation supervisor loop'}
+$Mode='Run'
+$OwnerConfirmedReset=$true
+$script:cycles=0
+function Invoke-ContinuationCycle {
+    $script:cycles++
+    [Console]::WriteLine(('cycle {0} permit {1}' -f $script:cycles,$OwnerConfirmedReset))
+    if($script:cycles -eq 2){exit 0}
+}
+& ([scriptblock]::Create($loop.Extent.Text))
+"""],
+        env={**__import__("os").environ, "YOGA6_TEST_LAUNCHER": str(SCRIPT)},
+        capture_output=True, text=True, timeout=30,
+    )
+    assert parsed.returncode == 0, (parsed.stdout, parsed.stderr)
+    assert parsed.stdout.splitlines() == ["cycle 1 permit True", "cycle 2 permit False"]
+    cycle = source.split("function Invoke-ContinuationCycle", 1)[1]
+    assert "if($exit -ne 0){exit 2}" in cycle
+
+
+def test_native_guard_does_not_require_unprovisioned_signer_argument():
+    # The actual Yoga6 Task Scheduler invokes the guard without an argument,
+    # and the authorized owner currently has no signing cert available.
+    # Preserve the pre-existing owner SID / SHA byte pins, fail closed on drift.
+    guard=(SCRIPT.resolve().parents[1] / "scripts" / "Run-Yoga6LongHorizonV8-Guard.ps1").read_text(encoding="utf-8")
+    assert "OWNER_AUTHENTICODE_REQUIRED" not in guard
+    assert "SignerCertificateSha256" not in guard
+    assert "YOGA6_ONLY" in guard and "WRONG_OWNER" in guard
+    assert "APPROVED_RUNNER_BYTES_CHANGED" in guard
+    assert "INTEGRATION_PACKAGE_CHANGED" in guard

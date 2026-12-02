@@ -36,8 +36,10 @@ def sandbox(tmp_path, monkeypatch):
     (repo / m.REGISTRY).write_bytes(REGISTRY_PATH.read_bytes())
     # Preserve a real module path within the isolated Git checkout.
     # Production's trusted-source invariant stays enabled.
-    trusted = Path(__file__).resolve().parents[1] / "selenium_pipeline" / "recovery_registry.py"
-    (repo / "selenium_pipeline" / "recovery_registry.py").write_bytes(trusted.read_bytes())
+    trusted = Path(__file__).resolve().parents[1] / "selenium_pipeline"
+    for name in m.PROOF_SOURCES:
+        path = trusted / f"{name}.py"
+        (repo / "selenium_pipeline" / path.name).write_bytes(path.read_bytes())
     cmd(repo, "git", "add", ".")
     cmd(repo, "git", "commit", "-m", "base")
     cmd(repo, "git", "remote", "add", "github", cloud)
@@ -164,6 +166,40 @@ def test_staged_crash_resume_uses_original_pinned_test(sandbox, monkeypatch):
     assert cmd(repo, "git", "rev-list", "--count", "main..HEAD") == "1"
 
 
+@pytest.mark.parametrize("substituted", [False, True])
+def test_interrupted_commit_reconciles_only_original_tested_tree(sandbox, monkeypatch, substituted):
+    root, repo, _, source, test_log = sandbox
+    source.write_text("print('reviewed')\n", encoding="utf8")
+    args(monkeypatch, root, repo, test_log)
+    persist = m.save
+
+    def interrupt(path, state):
+        if state["records"][-1]["phase"] == "COMMITTED":
+            raise m.Held("interrupted after Git commit returned")
+        persist(path, state)
+
+    monkeypatch.setattr(m, "save", interrupt)
+    with pytest.raises(m.Held, match="interrupted after Git commit returned"):
+        m.main()
+    journal = root / "state.json"
+    state = m.load(journal)
+    record = state["records"][-1]
+    original = cmd(repo, "git", "rev-parse", "HEAD")
+    if substituted:
+        source.write_text("print('substituted after test')\n", encoding="utf8")
+        cmd(repo, "git", "commit", "--amend", "-a", "--no-edit")
+    monkeypatch.setattr(m, "save", persist)
+    if substituted:
+        with pytest.raises(m.Held, match="tested Git tree"):
+            m.resume(repo, journal, state)
+        assert m.upstream(repo, m.EXPECTED_BRANCH) is None
+    else:
+        assert record["phase"] == "INDEXED"
+        assert record["tree"] == cmd(repo, "git", "rev-parse", "HEAD^{tree}")
+        assert m.resume(repo, journal, state)["commit"] == original
+        assert m.upstream(repo, m.EXPECTED_BRANCH) == original
+
+
 def test_utf16le_windows_powershell_host_log_attests_exact_original_bytes(tmp_path):
     original = tmp_path / "native-host.log"
     original.write_bytes("171 passed, 22 skipped in 953.53s (0:15:53)\n".encode("utf-16"))
@@ -211,6 +247,152 @@ def test_protected_merge_advances_to_fresh_branch(sandbox, monkeypatch):
     assert m.load(journal)["records"] == state["records"]
 
 
+@pytest.mark.parametrize("after_switch", [False, True])
+def test_reserved_rollover_survives_protected_main_advancing(sandbox, monkeypatch, after_switch):
+    root, repo, _, source, test_log = sandbox
+    source.write_text("print('fixed')\n", encoding="utf8")
+    args(monkeypatch, root, repo, test_log)
+    m.main()
+    journal = root / "state.json"
+    original = m.load(journal)["records"][0]["commit"]
+    cmd(repo, "git", "switch", "main")
+    cmd(repo, "git", "merge", "--squash", m.EXPECTED_BRANCH)
+    cmd(repo, "git", "commit", "-m", "Protected squash merge")
+    merged = cmd(repo, "git", "rev-parse", "HEAD")
+    cmd(repo, "git", "push", "github", "main")
+    cmd(repo, "git", "switch", m.EXPECTED_BRANCH)
+    original_proof = {"number": 691, "head": original, "merge": merged,
+                      "base": merged, "windows_run": 17}
+    monkeypatch.setattr(m, "merged_proof", lambda *_: original_proof)
+    switch = m.git
+    verify = m.registry_successor
+
+    def interrupt(*_):
+        raise m.Held("simulated process interruption")
+
+    if after_switch:
+        monkeypatch.setattr(m, "registry_successor", interrupt)
+    else:
+        def before_switch(repo, *args, **kwargs):
+            if args[0] == "switch":
+                interrupt()
+            return switch(repo, *args, **kwargs)
+        monkeypatch.setattr(m, "git", before_switch)
+
+    with pytest.raises(m.Held, match="simulated process interruption"):
+        m.continue_branch(repo, journal, m.load(journal))
+    reserved = m.load(journal)["rollovers"][-1]
+    target = reserved["to"]
+    assert reserved["phase"] == "RESERVED"
+    cmd(repo, "git", "switch", "main")
+    source.write_text("print('independently reviewed successor')\n", encoding="utf8")
+    cmd(repo, "git", "commit", "-am", "Subsequent protected squash merge")
+    latest = cmd(repo, "git", "rev-parse", "HEAD")
+    cmd(repo, "git", "push", "github", "main")
+    cmd(repo, "git", "switch", target if after_switch else m.EXPECTED_BRANCH)
+    latest_proof = {**original_proof, "base": latest, "base_windows_run": 18}
+    monkeypatch.setattr(m, "merged_proof", lambda *_: latest_proof)
+    monkeypatch.setattr(m, "git", switch)
+    monkeypatch.setattr(m, "registry_successor", verify)
+
+    result = m.continue_branch(repo, journal, m.load(journal))
+    assert result["status"] == "ROLLED_OVER"
+    assert result["dispatched_task"]["head"] == latest
+    assert cmd(repo, "git", "rev-parse", "HEAD") == latest
+    assert cmd(repo, "git", "rev-parse", m.EXPECTED_BRANCH) == original
+    settled = m.load(journal)["rollovers"][-1]
+    assert settled["proof"] == reserved["proof"]
+    assert settled["phase"] == "COMPLETE"
+    assert settled["advances"] == [latest_proof]
+    assert m.continue_branch(repo, journal, m.load(journal))["status"] == "AWAITING_DISTINCT_TESTED_SOURCE"
+    assert m.load(journal)["rollovers"] == [settled]
+
+
+def test_exact_windows_merge_dispatches_successor_draft_and_reconciles_lost_reply(sandbox, monkeypatch):
+    from selenium_pipeline.development_ci_gated_merge_v1 import (
+        REQUIRED_WINDOWS_JOBS, WORKFLOW_NAME, WORKFLOW_PATH,
+    )
+
+    root, repo, _, source, test_log = sandbox
+    branch = m.EXPECTED_BRANCH
+    source.write_text("print('first fix')\n", encoding="utf8")
+    args(monkeypatch, root, repo, test_log)
+    m.main()
+    journal = root / "state.json"
+    original = m.load(journal)["records"][0]["commit"]
+    cmd(repo, "git", "switch", "main")
+    cmd(repo, "git", "merge", "--squash", branch)
+    cmd(repo, "git", "commit", "-m", "Protected merge")
+    merge = cmd(repo, "git", "rev-parse", "HEAD")
+    parent = cmd(repo, "git", "rev-parse", "HEAD^")
+    tree = cmd(repo, "git", "rev-parse", "HEAD^{tree}")
+    cmd(repo, "git", "push", "github", "main")
+    cmd(repo, "git", "switch", branch)
+    identity = {"full_name": m.EXPECTED_REPO}
+    completed = {"status": "completed", "conclusion": "success", "head_sha": original}
+    windows = [{**completed, "name": name, "run_id": 17, "workflow_name": WORKFLOW_NAME}
+               for name in sorted(REQUIRED_WINDOWS_JOBS)]
+    responses = {
+        "pulls/691": {"number": 691, "state": "closed", "merged": True, "draft": False,
+                      "merged_at": "2026-12-02", "merge_commit_sha": merge,
+                      "head": {"ref": branch, "sha": original, "repo": identity},
+                      "base": {"ref": "main", "repo": identity}},
+        "branches/main": {"name": "main", "protected": True, "commit": {"sha": merge}},
+        "commits/main": {"sha": merge},
+        f"git/commits/{merge}": {"tree": {"sha": tree}, "parents": [{"sha": parent}]},
+        f"git/commits/{original}": {"tree": {"sha": tree}},
+        f"actions/runs?head_sha={original}&event=pull_request&per_page=100": {
+            "total_count": 1, "workflow_runs": [{**completed, "name": WORKFLOW_NAME,
+                "path": WORKFLOW_PATH, "event": "pull_request", "head_branch": branch,
+                "id": 17, "workflow_id": 3, "run_attempt": 1}]},
+        "actions/runs/17/attempts/1/jobs?per_page=100": {"total_count": 1, "jobs": windows[:1]},
+    }
+    monkeypatch.setattr(m, "github_read", lambda _, endpoint: responses[endpoint])
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--mode", "continue", "--repo", str(repo),
+                                      "--state", str(journal)])
+    with pytest.raises(ValueError, match="Incomplete original Windows regression job inventory"):
+        m.main()
+    assert m.load(journal).get("rollovers") is None
+    assert cmd(repo, "git", "branch", "--show-current") == branch
+    responses["actions/runs/17/attempts/1/jobs?per_page=100"] = {"total_count": 2, "jobs": windows}
+    m.main()
+    rollover = m.load(journal)["rollovers"][-1]
+    successor = rollover["to"]
+    assert rollover["verified_task"]["head"] == merge
+    source.write_text("print('separate successor fix')\n", encoding="utf8")
+    original_run = m.run
+    created = []
+    visible = False
+
+    def transport(argv, cwd, **kwargs):
+        if argv[:3] == ("gh", "pr", "list") and argv[argv.index("--head") + 1] == successor:
+            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(created if visible else []))
+        if argv[:3] == ("gh", "pr", "create"):
+            assert not created and "--draft" in argv
+            assert argv[argv.index("--head") + 1] == successor
+            assert argv[argv.index("--base") + 1] == "main"
+            created.append({"number": 697, "url": "https://github.com/tlyoon/MicroGen_AI_Web/pull/697",
+                            "isDraft": True, "state": "OPEN", "baseRefName": "main",
+                            "headRefName": successor, "headRefOid": m.upstream(repo, successor),
+                            "isCrossRepository": False})
+            raise m.Held("response lost after creating original draft")
+        return original_run(argv, cwd, **kwargs)
+
+    monkeypatch.setattr(m, "run", transport)
+    args(monkeypatch, root, repo, test_log)
+    sys.argv[-1] = "b" * 64
+    with pytest.raises(m.Held, match="response lost"):
+        m.main()
+    with pytest.raises(m.Held, match="uncertain outcome"):
+        m.resume(repo, journal, m.load(journal))
+    visible = True
+    final = m.resume(repo, journal, m.load(journal))
+    assert final["branch"] == successor and final["phase"] == "COMPLETE"
+    assert final["commit"] == created[0]["headRefOid"] and final["pr"].endswith("/697")
+    assert cmd(repo, "git", "rev-parse", branch) == original
+    assert m.resume(repo, journal, m.load(journal)) is None
+    assert len(created) == 1
+
 
 def test_external_caller_can_resolve_attested_checkout_imports(tmp_path, monkeypatch):
     """Task Scheduler does not execute from the Git checkout; import still works."""
@@ -218,7 +400,15 @@ def test_external_caller_can_resolve_attested_checkout_imports(tmp_path, monkeyp
     root = Path(__file__).resolve().parents[1]
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "path", [entry for entry in sys.path if str(root) != entry])
-    m._trusted_package_import(root)
-    assert sys.path[0] == str(root)
-    from selenium_pipeline.recovery_registry import lookup_mechanism
-    assert callable(lookup_mechanism)
+    registry, bridge = m._trusted_package_import(root)
+    assert str(root) not in sys.path
+    assert registry.REGISTRY_PATH == root / m.REGISTRY
+    assert callable(bridge._verified_merged_ci)
+
+
+def test_source_proof_dependency_rejects_modified_verifier(sandbox):
+    _, repo, _, _, _ = sandbox
+    verifier = repo / "selenium_pipeline" / "recovery_registry.py"
+    verifier.write_text("raise RuntimeError('uncertified source')\n", encoding="utf-8")
+    with pytest.raises(m.Held, match="Proof module source pin changed: recovery_registry"):
+        m._trusted_package_import(repo)
