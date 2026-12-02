@@ -26,6 +26,8 @@ PR_URL = re.compile(r"https://github\.com/tlyoon/MicroGen_AI_Web/pull/([1-9][0-9
 REGISTRY = "selenium_pipeline/recovery_registry_v1.json"
 RECOVERY_KIND = "yoga6_dev_code_supervisor"
 ADVANCED_RESERVATION = "YOGA6_V9_RESERVED_ROLLOVER_MAIN_ADVANCED"
+REVIEW_BOUNDARY = "YOGA6_V10_DRAFT_AWAITING_PROTECTED_MERGE"
+DRAFT_RECONCILIATION = "YOGA6_V10_RESERVED_DRAFT_OPERATOR_TRANSITION"
 PROOF_SOURCES = {
     "recovery_registry": "e93464e64154d43f9cd0bc072674bcb8fe87385a015d4f687f873aebe9678b2e",
     "development_ci_gated_merge_v1": "48b1d0d3541295acc0ae7bf6817a63fababd94b5b5f869bb339ef30ef0426bdb",
@@ -256,35 +258,48 @@ def remote_and_pr(repo, record, persist):
     require(head == record["commit"] and not inventory(repo),
             "Committed source is no longer identical to integration receipt")
     before = upstream(repo, branch)
-    require(before in {record["remote_before"], record["commit"]},
-            "Feature branch advanced outside this verified integration journal")
-    if before != record["commit"]:
-        git(repo, "push", "--porcelain", "github", f"{head}:refs/heads/{branch}")
-    require(upstream(repo, branch) == head, "GitHub did not confirm pushed commit SHA")
-    if record["phase"] == "COMMITTED":
-        record["phase"] = "PUSHED"
-        persist()
-    prs = drafts(repo, branch)
-    require(len(prs) <= 1, "Ambiguous GitHub pull requests")
-    if not prs:
-        require(record["phase"] != "PR_CREATE_RESERVED",
-                "Original draft creation has an uncertain outcome; reconcile on GitHub")
-        record["phase"] = "PR_CREATE_RESERVED"
-        persist()
-        run(("gh", "pr", "create", "--repo", EXPECTED_REPO, "--draft",
-             "--head", branch, "--base", "main",
-             "--title", f"WIP: Yoga 6 V{branch.removeprefix(BRANCH_PREFIX)} verified integration",
-             "--body", "Source-pinned Windows-tested feature changes for protected review."),
-            repo)
+    reserved = record["phase"] == "PR_CREATE_RESERVED"
+    if reserved:
+        registry, _ = _trusted_package_import(repo)
+        require(registry.lookup_mechanism(RECOVERY_KIND, DRAFT_RECONCILIATION)
+                == "RECONCILE_RESERVED_DRAFT_BEFORE_FEATURE_PUSH",
+                "Draft reconciliation is absent from the trusted registry")
         prs = drafts(repo, branch)
-    require(len(prs) == 1 and prs[0]["isDraft"] is True
-            and prs[0]["state"] == "OPEN" and prs[0]["baseRefName"] == "main"
-            and prs[0]["headRefName"] == branch and prs[0]["headRefOid"] == head
-            and prs[0]["isCrossRepository"] is False
-            and (number := PR_URL.fullmatch(prs[0]["url"])) is not None
-            and prs[0]["number"] == int(number[1]),
-            "Pull request is not the expected open draft")
-    record["pr"] = prs[0]["url"]
+        require(prs,
+                "Original draft creation has an uncertain outcome; reconcile on GitHub")
+    else:
+        require(before in {record["remote_before"], head},
+                "Feature branch advanced outside this verified integration journal")
+        if before != head:
+            require(record["phase"] == "COMMITTED", "Previously pushed feature ref no longer matches the receipt")
+            git(repo, "push", "--porcelain", "github", f"{head}:refs/heads/{branch}")
+        before = upstream(repo, branch)
+        require(before == head, "GitHub did not confirm pushed commit SHA")
+        if record["phase"] == "COMMITTED":
+            record["phase"] = "PUSHED"
+            persist()
+        prs = drafts(repo, branch)
+        if not prs:
+            record["phase"] = "PR_CREATE_RESERVED"
+            persist()
+            run(("gh", "pr", "create", "--repo", EXPECTED_REPO, "--draft",
+                 "--head", branch, "--base", "main",
+                 "--title", f"WIP: Yoga 6 V{branch.removeprefix(BRANCH_PREFIX)} verified integration",
+                 "--body", "Source-pinned Windows-tested feature changes for protected review."), repo)
+            prs = drafts(repo, branch)
+            reserved = True
+            before = upstream(repo, branch)
+    require(len(prs) == 1, "Missing or ambiguous GitHub pull request")
+    pr = prs[0]
+    require(pr["baseRefName"] == "main" and pr["headRefName"] == branch and pr["headRefOid"] == head
+            and pr["isCrossRepository"] is False and (number := PR_URL.fullmatch(pr["url"])) is not None
+            and pr["number"] == int(number[1]), "Pull request identity differs from verified source")
+    if reserved:
+        require(pr["state"] != "CLOSED", "Original reserved pull request closed without merge")
+    require((pr["state"] == "OPEN" and before == head and (reserved or pr["isDraft"] is True))
+            or (reserved and pr["state"] == "MERGED" and pr["isDraft"] is False and before in {None, head}),
+            "Pull request cannot be reconciled with the original reservation")
+    record["pr"] = pr["url"]
     record["phase"] = "COMPLETE"
     record["completed_utc"] = now()
 
@@ -293,7 +308,7 @@ def resume(repo, state_path, state):
     if not state["records"] or state["records"][-1]["phase"] == "COMPLETE":
         return None
     r = state["records"][-1]
-    validate(repo, r.get("branch", EXPECTED_BRANCH))
+    validate(repo, r.get("branch", EXPECTED_BRANCH), allow_merged=(r["phase"] == "PR_CREATE_RESERVED"))
     if r["phase"] in {"PREPARED", "INDEXED"}:
         r["commit"] = record_commit(repo, r, lambda: save(state_path, state))
         r["phase"] = "COMMITTED"
@@ -424,6 +439,18 @@ def _trusted_package_import(repo):
     return modules["recovery_registry"], modules["development_pending_merge_restart_bridge_v1"]
 
 
+def unused_branch_base(repo, state, branch):
+    main = upstream(repo, "main")
+    rolls = state.get("rollovers", [])
+    base = rolls[-1]["verified_task"]["head"] if rolls else main
+    head = git(repo, "rev-parse", "HEAD").stdout.strip()
+    require(main and head == base == main,
+            "Exact protected main at the original branch base is required")
+    require(upstream(repo, branch) is None and not drafts(repo, branch),
+            "Unused successor already has a remote branch or pull request")
+    return head
+
+
 def continue_branch(repo, state_path, state):
     branch = active_branch(state)
     rolls = state.get("rollovers", [])
@@ -433,11 +460,11 @@ def continue_branch(repo, state_path, state):
             "Checkout is outside the journaled successor branches")
     validate(repo, current, allow_merged=True)
     if not state["records"] or state["records"][-1].get("branch", EXPECTED_BRANCH) != branch:
-        return {"status": "AWAITING_DISTINCT_TESTED_SOURCE", "branch": branch}
+        unused_branch_base(repo, state, branch)
+        status = "PENDING_SOURCE_TEST" if inventory(repo) else "AWAITING_DISTINCT_TESTED_SOURCE"
+        return {"status": status, "branch": branch}
     record = state["records"][-1]
     require(record["phase"] == "COMPLETE", "Original integration is unsettled")
-    if not pending and inventory(repo):
-        return {"status": "PENDING_SOURCE_TEST", "branch": branch}
     registry, bridge = _trusted_package_import(repo)
     require(registry.lookup_mechanism(RECOVERY_KIND, "YOGA6_V8_MERGED_DRAFT_BLOCKS_CONTINUATION")
             == "ATTEST_PROTECTED_MERGE_AND_RESUME_SUCCESSOR_BRANCH",
@@ -445,6 +472,12 @@ def continue_branch(repo, state_path, state):
     proof = merged_proof(repo, branch, record, bridge._verified_merged_ci)
     if proof is None:
         require(pending is None, "Reserved successor lost its original merge proof")
+        require(git(repo, "diff", "--quiet", record["commit"], "--", REGISTRY,
+                    allow_failure=True).returncode == 0, "Protected review registry changed")
+        require(registry.lookup_mechanism(RECOVERY_KIND, REVIEW_BOUNDARY,
+                                          path=repo / REGISTRY)
+                == "WAIT_FOR_PROTECTED_MERGE_BEFORE_AUTHORING",
+                "Protected review hold is absent from the trusted registry")
         return {"status": "AWAITING_PROTECTED_MERGE", "branch": branch}
     require(not inventory(repo), "Successor branch requires an unchanged clean checkout")
     target = BRANCH_PREFIX + str(9 + len(rolls) - int(pending is not None))
@@ -527,16 +560,13 @@ def main():
     if not changes:
         print(json.dumps({"status": "NOTHING_TO_COMMIT"}))
         return
-    require(not state["records"] or state["records"][-1]["phase"] == "COMPLETE",
-            "Previous integration is not complete")
-    # Do not publish when a source change was made outside tested controller.
-    expected_prev = upstream(repo, branch)
-    parent = git(repo, "rev-parse", "HEAD").stdout.strip()
-    require(expected_prev is None or ancestor(repo, expected_prev, parent),
-            "Remote feature branch is not an ancestor of current work")
+    previous = state["records"][-1] if state["records"] else None
+    require(previous is None or previous.get("branch", EXPECTED_BRANCH) != branch,
+            "Original verified draft is awaiting protected merge")
+    parent = unused_branch_base(repo, state, branch)
     r = {"phase": "PREPARED", "branch": branch, "parent": parent, "fingerprint": x.fingerprint,
          "test_log": str(x.test_log.resolve(strict=True)), "test_sha": x.test_sha,
-         "files": changes, "remote_before": expected_prev, "reserved_utc": now()}
+         "files": changes, "remote_before": None, "reserved_utc": now()}
     state["records"].append(r)
     save(state_path, state)
     result = resume(repo, state_path, state)

@@ -1,16 +1,53 @@
 """Exercise the native checkout guard with real Windows Git index flags."""
 
+import json
 import os
 from pathlib import Path
 import shutil
 import socket
 import subprocess
+import sys
 
 import pytest
 
 from test_development_academic_handoff_v6 import git
 
 LAUNCHER = Path(__file__).resolve().parents[1] / "scripts" / "Invoke-Yoga6LongHorizonDEVV7.ps1"
+
+
+def test_successor_manifest_runs_offline_controller_and_holds_wrong_branch(tmp_path):
+    from selenium_pipeline import development_continuity_executor_v71 as offline
+    from selenium_pipeline import development_yoga6_longhorizon_v7 as v7
+
+    repo = LAUNCHER.parents[1]
+    branch = git(repo, "branch", "--show-current")
+    if os.name != "nt" or socket.gethostname().upper() != "YOGA6" or not branch.endswith("-v10"):
+        pytest.skip("physical Windows YOGA6 V10 checkout required")
+    manifest, state = tmp_path / "manifest.json", tmp_path / "s"
+    body = v7.build_manifest(repo, state, quota=0)
+    assert body["branch"] == branch
+
+    def run(spec):
+        offline._atomic_json(manifest, spec)
+        result = subprocess.run([sys.executable, "-B", "-s", "-m", v7.__name__,
+                                 "--manifest", str(manifest), "--sha256", offline._sha(manifest)],
+                                cwd=repo, capture_output=True, text=True, timeout=40)
+        return result.returncode, json.loads(result.stdout)
+
+    code, invalid = run({**body, "branch": "main"})
+    assert code == 2 and "Unsupported Yoga6 continuation branch" in invalid["reason"]
+    code, wrong = run({**body, "branch": "work/yoga6-outcome-longhorizon-v999"})
+    assert code == 2 and "Unexpected checkout or branch" in wrong["reason"]
+    assert not state.exists()
+    code, admitted = run(body)
+    assert code == 3 and admitted["identity"]["branch"] == branch
+    assert admitted["status"] == "EXACT_LANE_HOLDS"
+    assert admitted["claims"] == {} and admitted["model"]["launches"] == 0
+    assert admitted["academic_acceptance"] == {"G2": "UNKNOWN", "G3": "UNKNOWN"}
+    checkpoint = state / v7.CHECKPOINT
+    verified = checkpoint.read_bytes()
+    code, restarted = run(body)
+    assert code == 3 and restarted["claims"] == {} and checkpoint.read_bytes() == verified
 
 
 @pytest.fixture

@@ -7,7 +7,6 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$branch = 'work/yoga6-outcome-longhorizon-v7'
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 if ($env:COMPUTERNAME -ine 'YOGA6') { throw 'Physical YOGA6 is required' }
 $bios = Get-ItemProperty -LiteralPath 'HKLM:\HARDWARE\DESCRIPTION\System\BIOS'
@@ -39,6 +38,17 @@ function Assert-Hash([string]$Path, [string]$Expected) {
         (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash -ine $Expected) {
         throw ('Pinned DEV bytes changed: ' + [IO.Path]::GetFileName($Path))
     }
+}
+
+function Resolve-DevBranch($Spec) {
+    if ($Spec.PSObject.Properties.Name -cnotcontains 'branch') {
+        return 'work/yoga6-outcome-longhorizon-v7'
+    }
+    if ($Spec.branch -isnot [string] -or
+        $Spec.branch -cnotmatch '\Awork/yoga6-outcome-longhorizon-v(?:[89]|[1-9][0-9]{1,2})\z') {
+        throw 'Unsupported Yoga6 continuation branch'
+    }
+    return $Spec.branch
 }
 
 function Assert-DevCheckoutIndex([string]$Git, [string[]]$GitArguments) {
@@ -93,6 +103,7 @@ if ($cms.SignerInfos.Count -ne 1 -or
     throw 'Original detached owner approval signature required'
 }
 $spec = ([Text.Encoding]::UTF8.GetString($manifestBytes).TrimStart([char]0xFEFF) | ConvertFrom-Json)
+$branch = Resolve-DevBranch $spec
 $repo = Split-Path -Parent $PSScriptRoot
 $runs = 'C:\Users\User\AppData\Local\BrilliantContentGenerator\runs'
 if ($repo -ine $spec.repo -or $spec.owner_sid -cne $sid -or $spec.version -ne 7 -or
@@ -156,7 +167,7 @@ Assert-DevCheckoutIndex $spec.git $gitArgs
 $actual = & $spec.git @gitArgs rev-parse HEAD
 if ($LASTEXITCODE -ne 0 -or $actual -cne $spec.head) { throw 'Exact DEV HEAD required' }
 $actual = & $spec.git @gitArgs symbolic-ref --short HEAD
-if ($LASTEXITCODE -ne 0 -or $actual -cne $branch) { throw 'Isolated V7 branch is required' }
+if ($LASTEXITCODE -ne 0 -or $actual -cne $branch) { throw 'Exact signed Yoga6 development branch is required' }
 $actual = & $spec.git @gitArgs status --porcelain=v1 --untracked-files=all --ignore-submodules=none
 if ($LASTEXITCODE -ne 0 -or $actual -or (Test-Path -LiteralPath (Join-Path $repo 'git.exe'))) {
     throw 'Native DEV requires a clean approved candidate'
