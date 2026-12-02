@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from types import ModuleType
 
 EXPECTED_BRANCH = "work/yoga6-outcome-longhorizon-v8"
 EXPECTED_URL = "https://github.com/tlyoon/MicroGen_AI_Web.git"
@@ -23,6 +24,13 @@ BRANCH_PREFIX = "work/yoga6-outcome-longhorizon-v"
 OID = re.compile(r"[a-f0-9]{40}\Z")
 PR_URL = re.compile(r"https://github\.com/tlyoon/MicroGen_AI_Web/pull/([1-9][0-9]{0,6})\Z")
 REGISTRY = "selenium_pipeline/recovery_registry_v1.json"
+RECOVERY_KIND = "yoga6_dev_code_supervisor"
+ADVANCED_RESERVATION = "YOGA6_V9_RESERVED_ROLLOVER_MAIN_ADVANCED"
+PROOF_SOURCES = {
+    "recovery_registry": "e93464e64154d43f9cd0bc072674bcb8fe87385a015d4f687f873aebe9678b2e",
+    "development_ci_gated_merge_v1": "48b1d0d3541295acc0ae7bf6817a63fababd94b5b5f869bb339ef30ef0426bdb",
+    "development_pending_merge_restart_bridge_v1": "638a57e662880fc526015331612451cb48bfba13ddafd02a377bff623f16513d",
+}
 ALLOWED_PREFIXES = ("selenium_pipeline/", "tests/", "scripts/", "development_specs/")
 ALLOWED_SUFFIXES = (".py", ".ps1", ".json", ".md", ".yaml", ".yml", ".toml", ".ini", ".cfg")
 SHA = re.compile(r"[0-9a-f]{64}\Z")
@@ -180,17 +188,31 @@ def original_commit_message(record):
             f"Microgen-Predecessor: {record['parent']}\n")
 
 
-def record_commit(repo, record):
+def record_commit(repo, record, persist):
     head = git(repo, "rev-parse", "HEAD").stdout.strip()
+    attest_test(Path(record["test_log"]), record["test_sha"])
     if head != record["parent"]:
         parent = git(repo, "rev-parse", "HEAD^", allow_failure=True)
         msg = git(repo, "log", "-1", "--format=%B").stdout
         require(parent.returncode == 0 and parent.stdout.strip() == record["parent"]
                 and msg.strip() == original_commit_message(record).strip()
                 and not inventory(repo), "Interrupted commit cannot be safely reconciled")
+        tree = git(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
+        if record["phase"] == "INDEXED":
+            require(tree == record["tree"], "Interrupted commit differs from the original tested Git tree")
+        else:
+            # Older PREPARED journals have no sealed index tree. Recheck every
+            # original path and raw file pin before adopting the existing commit.
+            changes = git(repo, "diff", "--name-only", "-z", record["parent"], head).stdout.split("\0")
+            require(set(changes) - {""} == set(record["files"]),
+                    "Legacy interrupted commit differs from the original tested Git tree paths")
+            for name, digest in record["files"].items():
+                file = repo / name
+                require((sha(file) if file.is_file() else None) == digest,
+                        "Legacy interrupted commit differs from the original tested Git tree bytes")
+            record["tree"] = tree
         return head
     require(inventory(repo, allow_staged=True) == record["files"], "Source files changed since test reservation")
-    attest_test(Path(record["test_log"]), record["test_sha"])
     require(git(repo, "diff", "--check", allow_failure=True).returncode == 0,
             "Unstaged whitespace errors")
     names = list(record["files"])
@@ -201,8 +223,12 @@ def record_commit(repo, record):
     require(git(repo, "diff", "--cached", "--check", allow_failure=True).returncode == 0,
             "Staged whitespace errors")
     tree = git(repo, "write-tree").stdout.strip()
-    require(bool(re.fullmatch("[a-f0-9]{40}", tree)), "Cannot seal staged Git tree")
-    record["tree"] = tree
+    require(OID.fullmatch(tree), "Cannot seal staged Git tree")
+    if record["phase"] == "INDEXED":
+        require(tree == record["tree"], "Index no longer matches the original tested Git tree")
+    else:
+        record.update(phase="INDEXED", tree=tree)
+        persist()
     # Pass commit message through stdin explicitly; do not interpolate shell commands.
     p = subprocess.run(("git", "-C", str(repo), "-c",
                         "user.name=MicroGen Verified Integration", "-c",
@@ -269,7 +295,7 @@ def resume(repo, state_path, state):
     r = state["records"][-1]
     validate(repo, r.get("branch", EXPECTED_BRANCH))
     if r["phase"] in {"PREPARED", "INDEXED"}:
-        r["commit"] = record_commit(repo, r)
+        r["commit"] = record_commit(repo, r, lambda: save(state_path, state))
         r["phase"] = "COMMITTED"
         save(state_path, state)
     if r["phase"] in {"COMMITTED", "PUSHED", "PR_CREATE_RESERVED"}:
@@ -298,9 +324,7 @@ def github_read(repo, endpoint):
                            f"repos/{EXPECTED_REPO}/{endpoint}"), repo).stdout)
 
 
-def merged_proof(repo, branch, record):
-    from selenium_pipeline.development_pending_merge_restart_bridge_v1 import _verified_merged_ci
-
+def merged_proof(repo, branch, record, verify_ci):
     url = PR_URL.fullmatch(record["pr"])
     require(url is not None, "Original verified draft PR URL is unavailable")
     number = int(url[1])
@@ -336,8 +360,8 @@ def merged_proof(repo, branch, record):
             require(endpoint.startswith(prefix), "CI attestation outside the registered repository")
             return github_read(repo, endpoint.removeprefix(prefix))
 
-        return _verified_merged_ci(pr_number=pr_number, head_sha=sha, base_sha=parent,
-                                   merged_sha=commit, branch=feature, fetch=fetch, observed_main_sha=base)
+        return verify_ci(pr_number=pr_number, head_sha=sha, base_sha=parent,
+                         merged_sha=commit, branch=feature, fetch=fetch, observed_main_sha=base)
 
     run_id = certify(number, head, branch, merged)
     proof = {"number": number, "head": head, "merge": merged, "base": base, "windows_run": run_id}
@@ -357,10 +381,8 @@ def merged_proof(repo, branch, record):
     return proof
 
 
-def registry_successor(repo, original, target):
+def registry_successor(repo, original, target, load_registry):
     """Run the first successor check on the committed source, including original rule identities."""
-    from selenium_pipeline.recovery_registry import load_registry
-
     def snapshot(revision):
         rows = json.loads(git(repo, "show", f"{revision}:{REGISTRY}").stdout)["entries"]
         require(type(rows) is list and len(rows) == len({rule["id"] for rule in rows}),
@@ -378,12 +400,28 @@ def registry_successor(repo, original, target):
 
 
 def _trusted_package_import(repo):
-    """Import only from the owner-attested local checkout, not the caller CWD."""
-    require((repo / "selenium_pipeline" / "recovery_registry.py").is_file(),
-            "Verified checkout has no recovery registry module")
-    path = str(repo.resolve())
-    if path not in sys.path:
-        sys.path.insert(0, path)
+    """Load the owner-pinned proof sources without a worktree import path or bytecode cache."""
+    approved = {}
+    for name, expected in PROOF_SOURCES.items():
+        path = repo / "selenium_pipeline" / f"{name}.py"
+        source = path.read_bytes().replace(b"\r\n", b"\n")
+        require(hashlib.sha256(source).hexdigest() == expected, f"Proof module source pin changed: {name}")
+        approved[name] = (path, source)
+
+    namespace = "_yoga6_owner_pinned_proof"
+    modules = {}
+    try:
+        for name, (path, source) in approved.items():
+            module = ModuleType(f"{namespace}.{name}")
+            module.__file__ = str(path)
+            module.__package__ = namespace
+            require(module.__name__ not in sys.modules, "Owner proof module namespace already occupied")
+            modules[name] = sys.modules[module.__name__] = module
+            exec(compile(source, str(path), "exec"), module.__dict__)
+    finally:
+        for module in modules.values():
+            del sys.modules[module.__name__]
+    return modules["recovery_registry"], modules["development_pending_merge_restart_bridge_v1"]
 
 
 def continue_branch(repo, state_path, state):
@@ -394,19 +432,17 @@ def continue_branch(repo, state_path, state):
     require(current == branch or (pending and current == pending["to"]),
             "Checkout is outside the journaled successor branches")
     validate(repo, current, allow_merged=True)
-    _trusted_package_import(repo)
-    from selenium_pipeline.recovery_registry import lookup_mechanism
-
-    require(lookup_mechanism("yoga6_dev_code_supervisor", "YOGA6_V8_MERGED_DRAFT_BLOCKS_CONTINUATION")
-            == "ATTEST_PROTECTED_MERGE_AND_RESUME_SUCCESSOR_BRANCH",
-            "Protected branch rollover is absent from the trusted registry")
     if not state["records"] or state["records"][-1].get("branch", EXPECTED_BRANCH) != branch:
         return {"status": "AWAITING_DISTINCT_TESTED_SOURCE", "branch": branch}
     record = state["records"][-1]
     require(record["phase"] == "COMPLETE", "Original integration is unsettled")
     if not pending and inventory(repo):
         return {"status": "PENDING_SOURCE_TEST", "branch": branch}
-    proof = merged_proof(repo, branch, record)
+    registry, bridge = _trusted_package_import(repo)
+    require(registry.lookup_mechanism(RECOVERY_KIND, "YOGA6_V8_MERGED_DRAFT_BLOCKS_CONTINUATION")
+            == "ATTEST_PROTECTED_MERGE_AND_RESUME_SUCCESSOR_BRANCH",
+            "Protected branch rollover is absent from the trusted registry")
+    proof = merged_proof(repo, branch, record, bridge._verified_merged_ci)
     if proof is None:
         require(pending is None, "Reserved successor lost its original merge proof")
         return {"status": "AWAITING_PROTECTED_MERGE", "branch": branch}
@@ -425,17 +461,33 @@ def continue_branch(repo, state_path, state):
                    "reserved_utc": now()}
         state.setdefault("rollovers", []).append(pending)
         save(state_path, state)
-    require(pending["proof"] == proof and pending["to"] == target,
-            "Reserved successor merge proof changed; preserve the original reservation")
+    original = pending["proof"]
+    require(pending["to"] == target and all(original[key] == proof[key]
+                for key in ("number", "head", "merge")),
+            "Reserved successor lost the original PR, head or merge identity")
+    bases = [row["base"] for row in (original, *pending.get("advances", []))]
+    require(head in ([record["commit"]] if current == branch else bases),
+            "Checkout left the original branch or the reserved successor bases")
+    if proof["base"] != bases[-1]:
+        # Main may move while the original reservation is on disk. The newly
+        # attested tip must descend from the reserved base, even after a switch.
+        require(registry.lookup_mechanism(RECOVERY_KIND, ADVANCED_RESERVATION)
+                == "JOURNAL_CERTIFIED_FORWARD_SUCCESSOR_BASE",
+                "Forward successor recovery is absent from the trusted registry")
+        require(ancestor(repo, bases[-1], proof["base"]),
+                "Protected main no longer descends from the reserved successor base")
+        pending.setdefault("advances", []).append(proof)
+        save(state_path, state)
     if current == branch:
-        require(head == record["commit"], "Original branch advanced after successor reservation")
         git(repo, "switch", "--no-guess", "--no-overwrite-ignore", "-c", target, proof["base"])
+    elif head != proof["base"]:
+        git(repo, "merge", "--ff-only", "--no-edit", "--no-overwrite-ignore", proof["base"])
     require(git(repo, "branch", "--show-current").stdout.strip() == target
             and git(repo, "rev-parse", "HEAD").stdout.strip() == proof["base"]
             and git(repo, "rev-parse", f"refs/heads/{branch}").stdout.strip() == record["commit"]
             and not inventory(repo), "Unverified successor checkout or changed original branch")
     # This check is read-only and can safely be re-observed if its receipt was interrupted.
-    result = registry_successor(repo, record["commit"], proof["base"])
+    result = registry_successor(repo, record["commit"], proof["base"], registry.load_registry)
     pending.update(phase="COMPLETE", verified_task=result, completed_utc=now())
     save(state_path, state)
     return {"status": "ROLLED_OVER", "branch": target, "base": proof["base"],
