@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet('Check','Run')][string]$Mode='Check')
+param([ValidateSet('Check','Run')][string]$Mode='Check', [switch]$OwnerConfirmedReset)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 # Dedicated, owner-authorized MicroGen_AI_Web V7 code-authoring continuation.
@@ -22,7 +22,7 @@ $integrator=Join-Path $integrationRoot 'verified_git_integration_v1.py'
 $integrationTest=Join-Path $integrationRoot 'test_verified_git_integration_v1.py'
 $integrationState=Join-Path $integrationRoot 'verified_integration_receipts_v1.json'
 $integratorHash='A88B522D339B964541B2574218CFF873509B4CE397FB10923CE2C93BB2A8EDE0'
-$integrationTestHash='C60A73DB2718EFA711EE8D29E45A9DB49D101006AC03AE1DC428EBA95A96CAB4'
+$integrationTestHash='496D0CE66B6C165BCA78A35F205CF1525F1C0906251B701651AF5215F2553105'
 $mutex=New-Object System.Threading.Mutex($false,'Local\MicroGen_AI_Web_Yoga6_Codex_LongHorizon_v7')
 $owns=$false
 function Stamp { Get-Date -Format o }
@@ -53,6 +53,7 @@ function Read-State {
     if($j.PSObject.Properties.Name -contains 'test'){ $current.test=$j.test }
     if($j.PSObject.Properties.Name -contains 'quota'){ $current.quota=$j.quota }
     if($j.PSObject.Properties.Name -contains 'quota_history'){ $current.quota_history=@($j.quota_history) }
+    if($j.PSObject.Properties.Name -contains 'owner_reset_retry'){ $current.owner_reset_retry=$j.owner_reset_retry }
     return $current
 }
 function LogExit([string]$path) {
@@ -197,6 +198,12 @@ try {
     if(ProviderBlock $initialLog){Refuse 'Provider cybersecurity refusal; no model replay allowed'}
     if((LogExit $initial) -ne 0){Refuse 'Initial Codex run failed; no automatic retry'}
     $ledger=Read-State
+    # Owner approval is valid only for this single specific prior provider
+    # quota hint. It does not assert provider acceptance, erase the prior
+    # refusal, or authorize replay of any original model reservation.
+    if($OwnerConfirmedReset -and ($Mode -ne 'Run' -or $ledger.launches -ne 9)) {
+        Refuse 'Owner reset permit only authorizes one manually initiated distinct session after original run 9'
+    }
     if($ledger.launches -gt 0){
         $previous=Join-Path $root ('auto_'+$ledger.launches+'\launch_receipt.txt')
         $previousLog=Join-Path $root ('auto_'+$ledger.launches+'\codex_output.log')
@@ -233,14 +240,45 @@ try {
                 Persist $ledger
             }
             if((Get-Date) -lt $quota.retry_after) {
-                $existing=$ledger.last
-                $label='Temporary provider usage cap: re-assess at or after '+$quota.retry_after.ToString('o')
-                if($existing.state -ne 'QUOTA_WAIT' -or $existing.note -ne $label) {
-                    $ledger.last=Summary 'QUOTA_WAIT' $label
+                $oneShot=$false
+                if($ledger.ContainsKey('owner_reset_retry')) {
+                    $permit=$ledger.owner_reset_retry
+                    if($permit.for_launch -ne [int]$ledger.launches -or
+                       $permit.log_sha256 -cne $quota.model_log_sha256 -or
+                       $permit.receipt_sha256 -cne $quota.model_receipt_sha256 -or
+                       $permit.previous_provider_hint -cne $quota.retry_after.ToString('o') -or
+                       $permit.approval_note -cne 'OWNER_EXPLICITLY_CONFIRMED_PROVIDER_RESET_20261202') {
+                        Refuse 'Owner retry approval is not attested to the original quota evidence'
+                    }
+                    $oneShot=$true
+                } elseif($OwnerConfirmedReset) {
+                    # Preserve the immutable provider refusal AND a separately
+                    # attributable owner authorization. This authorizes one
+                    # fresh request only; the local daily and lifetime limits
+                    # are still enforced below at reservation time.
+                    $ledger.owner_reset_retry=@{
+                        for_launch=[int]$ledger.launches
+                        log_sha256=$quota.model_log_sha256
+                        receipt_sha256=$quota.model_receipt_sha256
+                        previous_provider_hint=$quota.retry_after.ToString('o')
+                        approved_at=(Stamp)
+                        approval_note='OWNER_EXPLICITLY_CONFIRMED_PROVIDER_RESET_20261202'
+                    }
                     Persist $ledger
+                    $oneShot=$true
                 }
-                (Summary 'QUOTA_WAIT' $label)|ConvertTo-Json -Compress
-                exit 0
+                if(!$oneShot) {
+                    $existing=$ledger.last
+                    $label='Temporary provider usage cap: re-assess at or after '+$quota.retry_after.ToString('o')
+                    if($existing.state -ne 'QUOTA_WAIT' -or $existing.note -ne $label) {
+                        $ledger.last=Summary 'QUOTA_WAIT' $label
+                        Persist $ledger
+                    }
+                    (Summary 'QUOTA_WAIT' $label)|ConvertTo-Json -Compress
+                    exit 0
+                }
+                # Never rewrite original failure; reserve a distinct launch
+                # AFTER the independent source regression and budget checks.
             }
             # The previous reservation remains charged and its receipt is
             # immutable. After the provider hint, a NEW source fingerprint

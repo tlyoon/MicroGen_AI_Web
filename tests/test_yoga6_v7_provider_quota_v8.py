@@ -125,3 +125,30 @@ def test_stored_runner_guard_pins_exact_source_and_integrator():
         canonical = source.read_bytes().replace(b"\r\n", b"\n")
         digest = hashlib.sha256(canonical).hexdigest().upper()
         assert digest in guard, f"untrusted source: {source.name}"
+
+def test_owner_confirmed_reset_one_distinct_session():
+    """Original provider refusal persists; owner retry must reserve a fresh call."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert "[switch]$OwnerConfirmedReset" in text
+    assert "Owner reset permit only authorizes one manually initiated distinct session" in text
+    assert "$ledger.launches -ne 9" in text
+    assert "if($permit.for_launch -ne [int]$ledger.launches" in text
+    assert "OWNER_EXPLICITLY_CONFIRMED_PROVIDER_RESET_20261202" in text
+    assert "log_sha256=$quota.model_log_sha256" in text
+    assert "receipt_sha256=$quota.model_receipt_sha256" in text
+    assert "approved_at=(Stamp)" in text
+    assert "if(!$oneShot)" in text
+    assert "$ledger.launches=$num" in text
+    assert text.index("if(!$oneShot)") < text.index("$ledger.launches=$num")
+    assert "$maxPerDay=10" in text and "$maxTotal=64" in text
+
+
+def test_native_guard_matches_exact_test_package():
+    import hashlib
+    root = SCRIPT.resolve().parents[1]
+    guard = (root / "scripts" / "Run-Yoga6LongHorizonV8-Guard.ps1").read_text(encoding="utf-8")
+    integrity_test = root / "tests" / "test_yoga6_v7_verified_git_integration.py"
+    raw = integrity_test.read_bytes()
+    variants = (raw, raw.replace(b"\r\n", b"\n"),
+                raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    assert any(hashlib.sha256(v).hexdigest().upper() in guard for v in variants)
