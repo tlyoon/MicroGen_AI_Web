@@ -174,7 +174,21 @@ $repo=$PSScriptRoot
 $prompt=$PSCommandPath
 $integrator=$PSCommandPath
 $integrationState=$PSCommandPath
-$integratorHash=(Get-FileHash -LiteralPath $integrator).Hash
+# GitHub's minimal PowerShell test host has no Get-FileHash cmdlet.
+# Emulate its exact SHA256 contract ONLY within this isolated test driver.
+if(-not (Get-Command Get-FileHash -ErrorAction SilentlyContinue)) {
+    function Get-FileHash {
+        param([string]$LiteralPath, [string]$Algorithm='SHA256')
+        if($Algorithm -ne 'SHA256') { throw 'Unexpected test hash algorithm' }
+        $hash=[Security.Cryptography.SHA256]::Create()
+        try {
+            $bytes=[IO.File]::ReadAllBytes($LiteralPath)
+            $digest=[BitConverter]::ToString($hash.ComputeHash($bytes)).Replace('-','')
+        } finally { $hash.Dispose() }
+        [pscustomobject]@{Hash=$digest}
+    }
+}
+$integratorHash=(Get-FileHash -LiteralPath $integrator -Algorithm SHA256).Hash
 $root=$PSScriptRoot
 $initial='initial'
 $initialLog='initial.log'
