@@ -28,6 +28,8 @@ RECOVERY_KIND = "yoga6_dev_code_supervisor"
 ADVANCED_RESERVATION = "YOGA6_V9_RESERVED_ROLLOVER_MAIN_ADVANCED"
 REVIEW_BOUNDARY = "YOGA6_V10_DRAFT_AWAITING_PROTECTED_MERGE"
 DRAFT_RECONCILIATION = "YOGA6_V10_RESERVED_DRAFT_OPERATOR_TRANSITION"
+UNUSED_SUCCESSOR_ADVANCED = "YOGA6_V11_UNUSED_SUCCESSOR_MAIN_ADVANCED"
+TESTED_SOURCE_DRIFT = "YOGA6_V11_TESTED_SOURCE_INVENTORY_DRIFT"
 PROOF_SOURCES = {
     "recovery_registry": "e93464e64154d43f9cd0bc072674bcb8fe87385a015d4f687f873aebe9678b2e",
     "development_ci_gated_merge_v1": "48b1d0d3541295acc0ae7bf6817a63fababd94b5b5f869bb339ef30ef0426bdb",
@@ -165,6 +167,11 @@ def inventory(repo, *, allow_staged=False):
             require(status[-1] == "D", f"Missing source file: {name}")
             paths[name] = None
     return dict(sorted(paths.items()))
+
+
+def source_fingerprint(parent, files):
+    payload = json.dumps({"parent": parent, "files": files}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def attest_test(path, expected):
@@ -442,13 +449,70 @@ def _trusted_package_import(repo):
 def unused_branch_base(repo, state, branch):
     main = upstream(repo, "main")
     rolls = state.get("rollovers", [])
-    base = rolls[-1]["verified_task"]["head"] if rolls else main
+    base = main
+    if rolls:
+        roll = rolls[-1]
+        refreshes = roll.get("base_refreshes", [])
+        settled = refreshes[-1] if refreshes else roll
+        require(settled["phase"] == "COMPLETE", "Resume the reserved successor base refresh")
+        base = settled["verified_task"]["head"]
     head = git(repo, "rev-parse", "HEAD").stdout.strip()
     require(main and head == base == main,
             "Exact protected main at the original branch base is required")
     require(upstream(repo, branch) is None and not drafts(repo, branch),
             "Unused successor already has a remote branch or pull request")
     return head
+
+
+def refresh_unused_successor(repo, state_path, state, roll):
+    refreshes = roll.get("base_refreshes", [])
+    pending = refreshes[-1] if refreshes and refreshes[-1]["phase"] == "RESERVED" else None
+    completed = refreshes[:-1] if pending else refreshes
+    previous = (completed[-1] if completed else roll)["verified_task"]["head"]
+    main = upstream(repo, "main")
+    if pending is None and main == previous:
+        return None
+
+    branch = roll["to"]
+    original = state["records"][-1]
+    require(original["phase"] == "COMPLETE" and original.get("branch", EXPECTED_BRANCH) == roll["from"],
+            "Unused successor lost its original integration receipt")
+    require(not inventory(repo) and upstream(repo, branch) is None and not drafts(repo, branch),
+            "Protected main refresh requires a clean unused successor")
+    head = git(repo, "rev-parse", "HEAD").stdout.strip()
+    prior_proofs = [pending["proof"], *pending.get("advances", [])] if pending else []
+    admitted = [previous, *(item["base"] for item in prior_proofs)]
+    require(head in admitted and git(repo, "rev-parse", f"refs/heads/{roll['from']}").stdout.strip()
+            == original["commit"], "Unused successor or its original branch left the journaled source")
+
+    registry, bridge = _trusted_package_import(repo)
+    require(registry.lookup_mechanism(RECOVERY_KIND, UNUSED_SUCCESSOR_ADVANCED)
+            == "REFRESH_CLEAN_UNUSED_SUCCESSOR_FROM_CERTIFIED_MAIN",
+            "Unused successor refresh is absent from the trusted registry")
+    proof = merged_proof(repo, roll["from"], original, bridge._verified_merged_ci)
+    require(proof and all(proof[key] == roll["proof"][key] for key in ("number", "head", "merge"))
+            and proof["base"] == upstream(repo, "main") and ancestor(repo, admitted[-1], proof["base"]),
+            "Unused successor requires a verified protected main refresh")
+
+    if pending is None:
+        pending = {"phase": "RESERVED", "proof": proof, "reserved_utc": now()}
+        roll.setdefault("base_refreshes", []).append(pending)
+        save(state_path, state)
+    elif proof["base"] != admitted[-1]:
+        pending.setdefault("advances", []).append(proof)
+        save(state_path, state)
+    target = proof["base"]
+    if head != target:
+        git(repo, "merge", "--ff-only", "--no-edit", "--no-overwrite-ignore", target)
+    require(git(repo, "branch", "--show-current").stdout.strip() == branch
+            and git(repo, "rev-parse", "HEAD").stdout.strip() == target
+            and upstream(repo, "main") == target and not inventory(repo),
+            "Refreshed successor no longer matches the protected checkout")
+    result = registry_successor(repo, previous, target, registry.load_registry)
+    pending.update(phase="COMPLETE", verified_task=result, completed_utc=now())
+    save(state_path, state)
+    return {"status": "SUCCESSOR_BASE_REFRESHED", "branch": branch, "base": target,
+            "dispatched_task": result}
 
 
 def continue_branch(repo, state_path, state):
@@ -460,9 +524,14 @@ def continue_branch(repo, state_path, state):
             "Checkout is outside the journaled successor branches")
     validate(repo, current, allow_merged=True)
     if not state["records"] or state["records"][-1].get("branch", EXPECTED_BRANCH) != branch:
-        unused_branch_base(repo, state, branch)
-        status = "PENDING_SOURCE_TEST" if inventory(repo) else "AWAITING_DISTINCT_TESTED_SOURCE"
-        return {"status": status, "branch": branch}
+        if rolls and (result := refresh_unused_successor(repo, state_path, state, rolls[-1])):
+            return result
+        parent = unused_branch_base(repo, state, branch)
+        files = inventory(repo)
+        if files:
+            return {"status": "PENDING_SOURCE_TEST", "branch": branch,
+                    "source_fingerprint": source_fingerprint(parent, files)}
+        return {"status": "AWAITING_DISTINCT_TESTED_SOURCE", "branch": branch}
     record = state["records"][-1]
     require(record["phase"] == "COMPLETE", "Original integration is unsettled")
     registry, bridge = _trusted_package_import(repo)
@@ -564,6 +633,12 @@ def main():
     require(previous is None or previous.get("branch", EXPECTED_BRANCH) != branch,
             "Original verified draft is awaiting protected merge")
     parent = unused_branch_base(repo, state, branch)
+    if source_fingerprint(parent, changes) != x.fingerprint:
+        registry, _ = _trusted_package_import(repo)
+        require(registry.lookup_mechanism(RECOVERY_KIND, TESTED_SOURCE_DRIFT)
+                == "HOLD_INTEGRATION_WHEN_TESTED_SOURCE_INVENTORY_DIFFERS",
+                "Tested source inventory hold is absent from the trusted registry")
+        raise Held("Independently tested source fingerprint changed before integration")
     r = {"phase": "PREPARED", "branch": branch, "parent": parent, "fingerprint": x.fingerprint,
          "test_log": str(x.test_log.resolve(strict=True)), "test_sha": x.test_sha,
          "files": changes, "remote_before": None, "reserved_utc": now()}

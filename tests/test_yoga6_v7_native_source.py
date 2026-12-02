@@ -21,8 +21,8 @@ def test_successor_manifest_runs_offline_controller_and_holds_wrong_branch(tmp_p
 
     repo = LAUNCHER.parents[1]
     branch = git(repo, "branch", "--show-current")
-    if os.name != "nt" or socket.gethostname().upper() != "YOGA6" or not branch.endswith("-v10"):
-        pytest.skip("physical Windows YOGA6 V10 checkout required")
+    if os.name != "nt" or socket.gethostname().upper() != "YOGA6" or not v7.SUCCESSOR_BRANCH.fullmatch(branch):
+        pytest.skip("physical Windows YOGA6 continuation checkout required")
     manifest, state = tmp_path / "manifest.json", tmp_path / "s"
     body = v7.build_manifest(repo, state, quota=0)
     assert body["branch"] == branch
@@ -36,7 +36,10 @@ def test_successor_manifest_runs_offline_controller_and_holds_wrong_branch(tmp_p
 
     code, invalid = run({**body, "branch": "main"})
     assert code == 2 and "Unsupported Yoga6 continuation branch" in invalid["reason"]
-    code, wrong = run({**body, "branch": "work/yoga6-outcome-longhorizon-v999"})
+    other_branch = "work/yoga6-outcome-longhorizon-v999"
+    if other_branch == branch:
+        other_branch = "work/yoga6-outcome-longhorizon-v998"
+    code, wrong = run({**body, "branch": other_branch})
     assert code == 2 and "Unexpected checkout or branch" in wrong["reason"]
     assert not state.exists()
     code, admitted = run(body)

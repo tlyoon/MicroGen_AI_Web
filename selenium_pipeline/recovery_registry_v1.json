@@ -2244,6 +2244,48 @@
       "enabled": true
     },
     {
+      "id": "YOGA6_V11_NATIVE_DURABLE_PROVIDER_SAFETY_STOP_20261202",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_V11_NATIVE_PROVIDER_REFUSAL_LOST_ON_LOG_ROTATION",
+      "mechanism": "LATCH_NATIVE_PROVIDER_SAFETY_STOP_BEFORE_CONTINUATION",
+      "classification": "PROVIDER_REFUSAL_STATE_DEPENDED_ON_CURRENT_TRANSCRIPT_BYTES",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Original provider safety classifier recognizes a terminal refusal in a native continuation transcript under the owner lease.",
+      "verification_test": "tests/test_yoga6_v7_provider_quota_v8.py::test_native_provider_safety_stop_survives_log_rotation_and_restart",
+      "last_verified_date": "2026-12-02",
+      "environment": "Physical Yoga6 Windows PowerShell with an isolated transcript and continuation ledger",
+      "retry_policy": "Persist the terminal stop and available transcript SHA before leaving the cycle. Hold subsequent automatic runs even if the transcript changes. Preserve all original reservations and quota policy.",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V11_TESTED_SOURCE_INVENTORY_DRIFT_20261202",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_V11_TESTED_SOURCE_INVENTORY_DRIFT",
+      "mechanism": "HOLD_INTEGRATION_WHEN_TESTED_SOURCE_INVENTORY_DIFFERS",
+      "classification": "INTEGRATION_ACCEPTED_SOURCE_FINGERPRINT_THAT_DID_NOT_MATCH_CANDIDATE",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Native owner binds the exact protected base and approved changed-file inventory to the independent test reservation before execution.",
+      "verification_test": "tests/test_yoga6_v7_verified_git_integration.py::test_admission_rejects_candidate_drift_after_independent_test",
+      "last_verified_date": "2026-12-02",
+      "environment": "Physical Yoga6 Windows with native Git and an isolated bare remote",
+      "retry_policy": "Recompute source identity before reserving or staging a commit. Keep previous receipts and hold mismatched or unbound test evidence. Admit only a source-pinned passing regression.",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V11_UNUSED_SUCCESSOR_MAIN_ADVANCED_20261202",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_V11_UNUSED_SUCCESSOR_MAIN_ADVANCED",
+      "mechanism": "REFRESH_CLEAN_UNUSED_SUCCESSOR_FROM_CERTIFIED_MAIN",
+      "classification": "PROTECTED_MAIN_ADVANCED_AFTER_SUCCESSOR_ROLLOVER_BEFORE_SOURCE_ADMISSION",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Completed rollover, clean unpublished successor, original merged PR and exact Windows CI proof for a forward-only protected main tip.",
+      "verification_test": "tests/test_yoga6_v7_verified_git_integration.py::test_unused_successor_recovers_certified_main_advance",
+      "last_verified_date": "2026-12-02",
+      "environment": "Physical Yoga6 Windows with native Git and an isolated bare remote",
+      "retry_policy": "Reserve the certified base before fast-forward, retain the original rollover proof and verify registry retention before dispatch. Reconcile the same reservation on restart and preserve dirty source.",
+      "enabled": true
+    },
+    {
       "id": "YOGA6_V10_NATIVE_SIGNED_CONTINUATION_20261202",
       "match_type": "yoga6_dev_code_supervisor",
       "signature": "YOGA6_V10_UNSIGNED_CONTINUATION_BOOTSTRAP",

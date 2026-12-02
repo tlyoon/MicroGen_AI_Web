@@ -1,5 +1,6 @@
 """Offline native host tests: no calls to GitHub or paid models."""
 import importlib.util
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -69,11 +70,14 @@ def sandbox(tmp_path, monkeypatch):
 
 
 def args(monkeypatch, root, repo, test_log):
+    parent = cmd(repo, "git", "rev-parse", "HEAD")
+    payload = json.dumps({"parent": parent, "files": m.inventory(repo)},
+                         sort_keys=True, separators=(",", ":")).encode("utf-8")
     monkeypatch.setattr(sys, "argv", [
         str(SCRIPT), "--mode", "admit", "--repo", str(repo),
         "--state", str(root / "state.json"),
         "--test-log", str(test_log), "--test-sha", m.sha(test_log),
-        "--fingerprint", "a" * 64])
+        "--fingerprint", hashlib.sha256(payload).hexdigest()])
 
 
 def test_commits_and_pushes_exact_reviewed_source_with_draft_pr(sandbox, monkeypatch):
@@ -129,6 +133,20 @@ def test_admission_does_not_push_an_unjournaled_parent(sandbox, monkeypatch):
         m.main()
     assert m.upstream(repo, m.EXPECTED_BRANCH) is None
     assert cmd(repo, "git", "rev-parse", "HEAD") == original
+    assert not (root / "state.json").exists()
+
+
+def test_admission_rejects_candidate_drift_after_independent_test(sandbox, monkeypatch):
+    root, repo, _, source, test_log = sandbox
+    source.write_text("print('tested implementation')\n", encoding="utf8")
+    initial = cmd(repo, "git", "rev-parse", "HEAD")
+    args(monkeypatch, root, repo, test_log)
+    source.write_text("print('changed while invoking integration')\n", encoding="utf8")
+    with pytest.raises(m.Held, match="Independently tested source fingerprint changed"):
+        m.main()
+    assert cmd(repo, "git", "rev-parse", "HEAD") == initial
+    assert cmd(repo, "git", "diff", "--cached", "--name-only") == ""
+    assert m.upstream(repo, m.EXPECTED_BRANCH) is None
     assert not (root / "state.json").exists()
 
 
@@ -282,6 +300,82 @@ def test_protected_merge_advances_to_fresh_branch(sandbox, monkeypatch):
     assert m.load(journal)["records"] == state["records"]
 
 
+@pytest.mark.parametrize("fault", [None, "before_update", "after_update", "dirty", "unverified"])
+def test_unused_successor_recovers_certified_main_advance(sandbox, monkeypatch, fault):
+    root, repo, _, source, test_log = sandbox
+    source.write_text("print('first repair')\n", encoding="utf8")
+    args(monkeypatch, root, repo, test_log)
+    m.main()
+    journal = root / "state.json"
+    original = m.load(journal)["records"][0]["commit"]
+    branch = m.EXPECTED_BRANCH
+    cmd(repo, "git", "switch", "main")
+    cmd(repo, "git", "merge", "--squash", branch)
+    cmd(repo, "git", "commit", "-m", "Protected merge")
+    merged = cmd(repo, "git", "rev-parse", "HEAD")
+    cmd(repo, "git", "push", "github", "main")
+    cmd(repo, "git", "switch", branch)
+    proof = {"number": 691, "head": original, "merge": merged, "base": merged, "windows_run": 17}
+    monkeypatch.setattr(m, "merged_proof", lambda *_: proof)
+    target = m.continue_branch(repo, journal, m.load(journal))["branch"]
+    initial = m.load(journal)["rollovers"][-1]
+
+    cmd(repo, "git", "switch", "main")
+    source.write_text("print('separately reviewed')\n", encoding="utf8")
+    cmd(repo, "git", "commit", "-am", "Another protected merge")
+    latest = cmd(repo, "git", "rev-parse", "HEAD")
+    cmd(repo, "git", "push", "github", "main")
+    cmd(repo, "git", "switch", target)
+    next_proof = {**proof, "base": latest, "base_windows_run": 18}
+    monkeypatch.setattr(m, "merged_proof", lambda *_: next_proof)
+    prior = journal.read_bytes()
+
+    if fault == "dirty":
+        source.write_text("print('existing untested candidate')\n", encoding="utf8")
+        with pytest.raises(m.Held, match="clean unused successor"):
+            m.continue_branch(repo, journal, m.load(journal))
+        assert source.read_text(encoding="utf8") == "print('existing untested candidate')\n"
+    elif fault == "unverified":
+        with monkeypatch.context() as patch:
+            patch.setattr(m, "merged_proof", lambda *_: None)
+            with pytest.raises(m.Held, match="verified protected main refresh"):
+                m.continue_branch(repo, journal, m.load(journal))
+    if fault in {"dirty", "unverified"}:
+        assert journal.read_bytes() == prior
+        assert cmd(repo, "git", "rev-parse", "HEAD") == merged
+        return
+
+    git = m.git
+
+    def interrupt(repo, *arguments, **kwargs):
+        if arguments[0] != "merge":
+            return git(repo, *arguments, **kwargs)
+        if fault == "after_update":
+            git(repo, *arguments, **kwargs)
+        raise m.Held("interrupted local base refresh")
+
+    if fault is not None:
+        with monkeypatch.context() as patch:
+            patch.setattr(m, "git", interrupt)
+            with pytest.raises(m.Held, match="interrupted local base refresh"):
+                m.continue_branch(repo, journal, m.load(journal))
+        assert m.load(journal)["rollovers"][-1]["base_refreshes"][-1]["phase"] == "RESERVED"
+        assert cmd(repo, "git", "rev-parse", "HEAD") == (latest if fault == "after_update" else merged)
+
+    result = m.continue_branch(repo, journal, m.load(journal))
+    assert result["status"] == "SUCCESSOR_BASE_REFRESHED" and result["branch"] == target
+    assert result["dispatched_task"]["head"] == latest
+    state = m.load(journal)
+    assert m.unused_branch_base(repo, state, target) == latest
+    refresh, = state["rollovers"][-1]["base_refreshes"]
+    assert refresh["phase"] == "COMPLETE" and refresh["proof"] == next_proof
+    assert state["rollovers"][-1]["verified_task"] == initial["verified_task"]
+    assert state["records"][0]["commit"] == cmd(repo, "git", "rev-parse", branch) == original
+    prior = journal.read_bytes()
+    assert m.continue_branch(repo, journal, state)["status"] == "AWAITING_DISTINCT_TESTED_SOURCE"
+    assert journal.read_bytes() == prior
+
+
 @pytest.mark.parametrize("after_switch", [False, True])
 def test_reserved_rollover_survives_protected_main_advancing(sandbox, monkeypatch, after_switch):
     root, repo, _, source, test_log = sandbox
@@ -415,7 +509,6 @@ def test_exact_windows_merge_dispatches_successor_draft_and_reconciles_lost_repl
 
     monkeypatch.setattr(m, "run", transport)
     args(monkeypatch, root, repo, test_log)
-    sys.argv[-1] = "b" * 64
     with pytest.raises(m.Held, match="response lost"):
         m.main()
     with pytest.raises(m.Held, match="uncertain outcome"):

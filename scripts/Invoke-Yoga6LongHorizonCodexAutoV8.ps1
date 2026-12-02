@@ -21,8 +21,8 @@ $integrationRoot='C:\Users\User\AppData\Local\Microvid\MicroGen_AI_Web_Work_v3\V
 $integrator=Join-Path $integrationRoot 'verified_git_integration_v1.py'
 $integrationTest=Join-Path $integrationRoot 'test_verified_git_integration_v1.py'
 $integrationState=Join-Path $integrationRoot 'verified_integration_receipts_v1.json'
-$integratorHash='F885E8486E905E3996749910F4DFDBCBB0F57A2BCBD681769358D9B874A4BC9A'
-$integrationTestHash='877FBA3D76CE441EE82D258A9210F1724416266A65BF434D4BAB6CA04CBEDC1A'
+$integratorHash='8D5FBDB1DE8440D891616A8D8841D3791333194FE122A085B42D1A36F7426BC4'
+$integrationTestHash='1E9152ABEE98D6BE5C03D514E29BFC27BC3360D991ECD9F1BE17A024E5C3BC38'
 $mutex=New-Object System.Threading.Mutex($false,'Local\MicroGen_AI_Web_Yoga6_Codex_LongHorizon_v7')
 $owns=$false
 function Stamp { Get-Date -Format o }
@@ -34,10 +34,17 @@ function Persist([object]$data) {
     [IO.File]::WriteAllText($tmp,(ConvertTo-Json $data -Depth 10)+[Environment]::NewLine,[Text.UTF8Encoding]::new($false))
     Move-Item -LiteralPath $tmp -Destination $statePath -Force
 }
-function Refuse([string]$reason) {
+function Refuse([string]$reason,[string]$providerSafetyLog) {
     $s=Summary 'HELD' $reason
     if($Mode -eq 'Run') {
         $record=(Read-State)
+        if($providerSafetyLog -and !$record.ContainsKey('safety_stop')) {
+            $digest=$null
+            try {$digest=(Get-FileHash -LiteralPath $providerSafetyLog -Algorithm SHA256 -ErrorAction Stop).Hash}
+            catch { $digest=$null } # Preserve the stop even if the transcript became unreadable.
+            $record.safety_stop=@{time=(Stamp);reason=$reason;launches=$record.launches;
+                                  log=$providerSafetyLog;log_sha256=$digest}
+        }
         $record.last=$s
         Persist $record
     }
@@ -54,6 +61,7 @@ function Read-State {
     if($j.PSObject.Properties.Name -contains 'quota'){ $current.quota=$j.quota }
     if($j.PSObject.Properties.Name -contains 'quota_history'){ $current.quota_history=@($j.quota_history) }
     if($j.PSObject.Properties.Name -contains 'owner_reset_retry'){ $current.owner_reset_retry=$j.owner_reset_retry }
+    if($j.PSObject.Properties.Name -contains 'safety_stop'){ $current.safety_stop=$j.safety_stop }
     return $current
 }
 function LogExit([string]$path) {
@@ -170,9 +178,13 @@ function Invoke-ContinuationCycle {
         (Summary 'ACTIVE_CODEX' 'Current source-development worker active; no duplicate launch')|ConvertTo-Json -Compress
         exit 0
     }
-    if(ProviderBlock $initialLog){Refuse 'Provider cybersecurity refusal; no model replay allowed'}
-    if((LogExit $initial) -ne 0){Refuse 'Initial Codex run failed; no automatic retry'}
     $ledger=Read-State
+    if($ledger.ContainsKey('safety_stop')) {
+        (Summary 'HELD' 'Durable provider safety refusal; automatic continuation is stopped')|ConvertTo-Json -Compress
+        exit 2
+    }
+    if(ProviderBlock $initialLog){Refuse 'Provider cybersecurity refusal; no model replay allowed' $initialLog}
+    if((LogExit $initial) -ne 0){Refuse 'Initial Codex run failed; no automatic retry'}
     # Owner approval is valid only for this single specific prior provider
     # quota hint. It does not assert provider acceptance, erase the prior
     # refusal, or authorize replay of any original model reservation.
@@ -184,7 +196,7 @@ function Invoke-ContinuationCycle {
         $previous=Join-Path $root ('auto_'+$ledger.launches+'\launch_receipt.txt')
         $previousLog=Join-Path $root ('auto_'+$ledger.launches+'\codex_output.log')
         if(ProviderBlock $previousLog){
-            Refuse 'Previous Codex run has an actual provider safety refusal; no further model launches'
+            Refuse 'Previous Codex run has an actual provider safety refusal; no further model launches' $previousLog
         }
         $priorExit=LogExit $previous
         if($priorExit -ne 0) {
@@ -206,11 +218,16 @@ function Invoke-ContinuationCycle {
     try {$roll=(($rollOutput -join [Environment]::NewLine)|ConvertFrom-Json -ErrorAction Stop)}
     catch {Refuse 'Unparseable protected successor controller evidence'}
     if($roll.status -notin @('PENDING_SOURCE_TEST','AWAITING_PROTECTED_MERGE',
-                            'AWAITING_DISTINCT_TESTED_SOURCE','ROLLED_OVER') -or
+                            'AWAITING_DISTINCT_TESTED_SOURCE','ROLLED_OVER','SUCCESSOR_BASE_REFRESHED') -or
        [string]$roll.branch -notmatch '^work/yoga6-outcome-longhorizon-v(?:[8-9]|[1-9][0-9]{1,2})$') {
         Refuse 'Unexpected protected successor controller outcome'
     }
     $branch=[string]$roll.branch
+    $gitSourceFingerprint=''
+    if($roll.status -eq 'PENDING_SOURCE_TEST') {
+        $gitSourceFingerprint=[string]$roll.source_fingerprint
+        if($gitSourceFingerprint -cnotmatch '\A[0-9a-f]{64}\z'){Refuse 'Exact integration source fingerprint missing'}
+    }
     $currentBranch=(& git -C $repo branch --show-current|Out-String).Trim()
     if($LASTEXITCODE -ne 0 -or $currentBranch -cne $branch){Refuse 'Source branch not isolated'}
     & git -C $repo merge-base --is-ancestor $baseline HEAD
@@ -335,6 +352,10 @@ function Invoke-ContinuationCycle {
         if($ledger.test.stage -ne 'COMPLETE') {
             Refuse 'Previous testing was reserved but its result is uncertain; original test evidence requires reconciliation'
         }
+        if($gitSourceFingerprint -and ($ledger.test.PSObject.Properties.Name -notcontains 'git_source_fingerprint' -or
+           $ledger.test.git_source_fingerprint -cne $gitSourceFingerprint)) {
+            Refuse 'Completed test evidence lacks the exact integration source fingerprint'
+        }
         if($ledger.test.test_root -cne $testsRoot -or $ledger.test.test_log -cne $qaLog -or
            $ledger.test.test_paths_sha256 -cne $pathsHash -or !(Test-Path $qaLog -PathType Leaf) -or
            $ledger.test.log_sha256 -cne (Get-FileHash $qaLog -Algorithm SHA256).Hash) {
@@ -347,7 +368,7 @@ function Invoke-ContinuationCycle {
         if(Test-Path $testsRoot){Refuse 'A prior test directory exists without an attested completed test result'}
         if(Test-Path $qaLog){Refuse 'A prior test log exists without an attested completed test result'}
         $ledger.test=@{stage='RESERVED';source_fingerprint=$before;test_root=$testsRoot;test_log=$qaLog;
-                       test_paths_sha256=$pathsHash;time=(Stamp)}
+                       git_source_fingerprint=$gitSourceFingerprint;test_paths_sha256=$pathsHash;time=(Stamp)}
         Persist $ledger
         Push-Location -LiteralPath $repo
         try {
@@ -358,7 +379,7 @@ function Invoke-ContinuationCycle {
         if(!(Test-Path -LiteralPath $qaLog -PathType Leaf)){Refuse 'Independent test log missing after execution'}
         $ledger=Read-State
         $ledger.test=@{stage='COMPLETE';source_fingerprint=$before;test_root=$testsRoot;test_log=$qaLog;
-                       test_paths_sha256=$pathsHash;exit_code=[int]$code;
+                       git_source_fingerprint=$gitSourceFingerprint;test_paths_sha256=$pathsHash;exit_code=[int]$code;
                        log_sha256=(Get-FileHash $qaLog -Algorithm SHA256).Hash;time=(Stamp)}
         Persist $ledger
     }
@@ -367,8 +388,7 @@ function Invoke-ContinuationCycle {
     # Windows test, source-change attestation, Git tree and draft PR review.
     if($code -eq 0 -and $roll.status -eq 'PENDING_SOURCE_TEST') {
         $testSHA=((Get-FileHash -LiteralPath $qaLog -Algorithm SHA256).Hash).ToLowerInvariant()
-        $fingerprintForGit=$before.ToLowerInvariant()
-        $admission=@(& $python -B -I $integrator --mode admit --repo $repo --state $integrationState --test-log $qaLog --test-sha $testSHA --fingerprint $fingerprintForGit)
+        $admission=@(& $python -B -I $integrator --mode admit --repo $repo --state $integrationState --test-log $qaLog --test-sha $testSHA --fingerprint $gitSourceFingerprint)
         if($LASTEXITCODE -ne 0){Refuse ('Verified source GitHub integration HELD: '+($admission -join ' '))}
         try {$integrated=(($admission -join [Environment]::NewLine)|ConvertFrom-Json -ErrorAction Stop)}
         catch {Refuse 'Unparseable verified source integration evidence'}
@@ -427,6 +447,7 @@ function Invoke-ContinuationCycle {
     $exit=$LASTEXITCODE
     Add-Content -LiteralPath $receipt -Value ('EXIT='+$exit)
     Add-Content -LiteralPath $receipt -Value ('END='+(Stamp))
+    if(ProviderBlock $log){Refuse 'Current Codex run has an actual provider safety refusal; no further model launches' $log}
     $ledger=Read-State
     $ledger.last=@{state=$(if($exit -eq 0){'MODEL_COMPLETED'}else{'MODEL_FAILED_HOLD'});
                    time=(Stamp);mode=$workMode;source_fingerprint=$before;
