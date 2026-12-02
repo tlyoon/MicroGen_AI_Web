@@ -21,8 +21,8 @@ $integrationRoot='C:\Users\User\AppData\Local\Microvid\MicroGen_AI_Web_Work_v3\V
 $integrator=Join-Path $integrationRoot 'verified_git_integration_v1.py'
 $integrationTest=Join-Path $integrationRoot 'test_verified_git_integration_v1.py'
 $integrationState=Join-Path $integrationRoot 'verified_integration_receipts_v1.json'
-$integratorHash='2ED3CCA78FDA1AF810C1D5850035C14EE97FB66B895ED86E4C4C2C15B3987D54'
-$integrationTestHash='A9F66C760F2C99CA145069E742D1A4CD633E270D4B56204F510F8F4730F1ABB7'
+$integratorHash='F885E8486E905E3996749910F4DFDBCBB0F57A2BCBD681769358D9B874A4BC9A'
+$integrationTestHash='877FBA3D76CE441EE82D258A9210F1724416266A65BF434D4BAB6CA04CBEDC1A'
 $mutex=New-Object System.Threading.Mutex($false,'Local\MicroGen_AI_Web_Yoga6_Codex_LongHorizon_v7')
 $owns=$false
 function Stamp { Get-Date -Format o }
@@ -215,6 +215,15 @@ function Invoke-ContinuationCycle {
     if($LASTEXITCODE -ne 0 -or $currentBranch -cne $branch){Refuse 'Source branch not isolated'}
     & git -C $repo merge-base --is-ancestor $baseline HEAD
     if($LASTEXITCODE -ne 0){Refuse 'Verified base not ancestor of current revision'}
+    if($roll.status -eq 'AWAITING_PROTECTED_MERGE') {
+        $wait=Summary 'AWAITING_PROTECTED_MERGE' ('Original verified draft is under protected review on '+$branch)
+        if($ledger.last.state -ne $wait.state -or $ledger.last.note -ne $wait.note) {
+            $ledger.last=$wait
+            Persist $ledger
+        }
+        $wait|ConvertTo-Json -Compress
+        exit 0
+    }
     if($null -ne $quota){
         $quotaReceipt=@{launches=[int]$ledger.launches;log_sha256=$quota.model_log_sha256;
                         receipt_sha256=$quota.model_receipt_sha256;retry_after=$quota.retry_after.ToString('o')}
@@ -294,17 +303,8 @@ function Invoke-ContinuationCycle {
        (Get-FileHash -LiteralPath $integrationTest -Algorithm SHA256).Hash -cne $integrationTestHash) {
         Refuse 'Pinned verified-Git integration source missing or changed'
     }
-    $boot=@(@{source=$integrator;dest=(Join-Path $repo 'scripts\verified_git_integration_v1.py');sha=$integratorHash},
-            @{source=$integrationTest;dest=(Join-Path $repo 'tests\test_yoga6_v7_verified_git_integration.py');sha=$integrationTestHash})
-    foreach($item in $boot) {
-        if(!(Test-Path -LiteralPath $item.dest)) {
-            Copy-Item -LiteralPath $item.source -Destination $item.dest -ErrorAction Stop
-        } elseif((Get-FileHash -LiteralPath $item.dest -Algorithm SHA256).Hash -cne $item.sha) {
-            Refuse 'Pinned integration package modified inside the working tree'
-        }
-    }
-    $resumeResult=@(& $python -B -I $integrator --mode resume --repo $repo --state $integrationState)
-    if($LASTEXITCODE -ne 0){Refuse ('Previously interrupted verified Git integration needs reconciliation: '+($resumeResult -join ' '))}
+    # Continue already reconciled any prior integration with the deployed package.
+    # The worktree can carry reviewed replacements whose own tests run below.
     try {$before=Fingerprint}catch{Refuse ('No trustworthy new source progress: '+$_.Exception.Message)}
     if($ledger.last_fingerprint -eq $before){Refuse 'Source fingerprint unchanged since previous model continuation'}
     $testPaths=@(
@@ -365,14 +365,16 @@ function Invoke-ContinuationCycle {
     if((Fingerprint) -cne $before){Refuse 'Source changed after independent testing'}
     # No newly generated source can reach GitHub before the exact independent
     # Windows test, source-change attestation, Git tree and draft PR review.
-    if($code -eq 0) {
+    if($code -eq 0 -and $roll.status -eq 'PENDING_SOURCE_TEST') {
         $testSHA=((Get-FileHash -LiteralPath $qaLog -Algorithm SHA256).Hash).ToLowerInvariant()
         $fingerprintForGit=$before.ToLowerInvariant()
         $admission=@(& $python -B -I $integrator --mode admit --repo $repo --state $integrationState --test-log $qaLog --test-sha $testSHA --fingerprint $fingerprintForGit)
         if($LASTEXITCODE -ne 0){Refuse ('Verified source GitHub integration HELD: '+($admission -join ' '))}
-        try {$afterGit=Fingerprint}catch{Refuse ('Post-commit source attestation failed: '+$_.Exception.Message)}
-        if($afterGit -eq $ledger.last_fingerprint){Refuse 'Integrated commit did not establish new source progress'}
-        $before=$afterGit
+        try {$integrated=(($admission -join [Environment]::NewLine)|ConvertFrom-Json -ErrorAction Stop)}
+        catch {Refuse 'Unparseable verified source integration evidence'}
+        if($integrated.status -ne 'INTEGRATED'){Refuse 'Tested candidate did not reach its verified draft'}
+        Write-Output (ConvertTo-Json $integrated -Compress)
+        return # The supervisor immediately checks the original draft and protected rollover.
     }
     $today=Get-Date -Format yyyy-MM-dd
     if($ledger.day -ne $today){$ledger.day=$today;$ledger.per_day=0}

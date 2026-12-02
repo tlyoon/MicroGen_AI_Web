@@ -23,6 +23,7 @@ from . import development_yoga6_longhorizon_work_v7 as work
 from . import development_yoga6_dev_worker_v1 as worker
 
 BRANCH = "work/yoga6-outcome-longhorizon-v7"
+SUCCESSOR_BRANCH = re.compile(r"work/yoga6-outcome-longhorizon-v(?:[89]|[1-9][0-9]{1,2})\Z")
 CHECKPOINT = "longhorizon_v7.json"
 ACTIVATION = "longhorizon_v7_owner.json"
 CHECKPOINT_SEAL = "longhorizon_v7_commit.json"
@@ -106,6 +107,9 @@ def build_manifest(repo, state, quota=8, historical=None, disposition="OFFLINE_O
             "runtime": runtime_pins(repo), "requirements_sha256": offline._sha(repo / REQUIREMENTS),
             "launcher_sha256": offline._sha(repo / LAUNCHER), "python": str(python),
             "python_sha256": offline._sha(python), "git": str(git), "git_sha256": offline._sha(git)}
+    branch = v6._git(repo, "branch", "--show-current")
+    if branch != BRANCH:
+        body["branch"] = branch
     if model_history is not None:
         body["model_history"] = model.reconcile(model_history, None)
     if source_event is not None:
@@ -115,7 +119,7 @@ def build_manifest(repo, state, quota=8, historical=None, disposition="OFFLINE_O
 
 def _manifest(file, sha):
     body, observed = v6.read_json(file)
-    v6.require(work.SHA.fullmatch(sha) and observed == sha and set(body) - {"model_history", "source_event"} == {
+    v6.require(work.SHA.fullmatch(sha) and observed == sha and set(body) - {"model_history", "source_event", "branch"} == {
         "version", "repo", "head", "owner_sid", "state", "runtime", "requirements_sha256",
         "offline_quota", "historical", "model_disposition", "python", "python_sha256",
         "git", "git_sha256", "launcher_sha256",
@@ -123,6 +127,9 @@ def _manifest(file, sha):
         and 0 <= body["offline_quota"] <= 8
         and body["model_disposition"] in {"OFFLINE_ONLY", "PROVIDER_SAFETY_REFUSED"},
         "Changed or unsupported V7 owner manifest")
+    if "branch" in body:
+        v6.require(isinstance(body["branch"], str) and SUCCESSOR_BRANCH.fullmatch(body["branch"]),
+                   "Unsupported Yoga6 continuation branch")
     return body
 
 
@@ -385,12 +392,16 @@ def run(manifest, manifest_sha):
                and engine._separate(repo, directory)
                and engine._separate(history.CHECKPOINTS, directory),
                "Use the isolated runtime checkout and separate V7 state")
-    checkout = v6.Checkout(repo, body["head"], body["owner_sid"], BRANCH)
+    checkout = v6.Checkout(repo, body["head"], body["owner_sid"], body.get("branch", BRANCH))
     for key, executable in (("python", sys.executable), ("git", shutil.which("git"))):
         observed = Path(executable).resolve()
         v6.require(observed == Path(body[key]) and offline._sha(observed) == body[key + "_sha256"],
                    "Pinned Windows executable changed: " + key)
     _source(body, checkout)
+    if checkout.branch != BRANCH:
+        v6.require(work.lookup_mechanism(work.KIND, "YOGA6_V10_OFFLINE_SUCCESSOR_BRANCH")
+                   == "PIN_APPROVED_SUCCESSOR_BRANCH_FOR_OFFLINE_DISPATCH",
+                   "Missing registered Yoga6 successor offline admission")
     with _controller_lease(), offline._exclusive(directory):
         path = v6._under(directory, directory / CHECKPOINT)
         activation = v6._under(directory, directory / ACTIVATION)
@@ -421,7 +432,7 @@ def run(manifest, manifest_sha):
         # The native launcher authenticates every envelope. Evidence may advance
         # under the same exact source, process, owner and offline budget approval.
         approval = {k: value for k, value in body.items() if k not in {"historical", "model_history", "source_event"}}
-        identity = {"head": checkout.head, "owner_sid": checkout.owner_sid, "branch": BRANCH,
+        identity = {"head": checkout.head, "owner_sid": checkout.owner_sid, "branch": checkout.branch,
                     "manifest_sha256": worker.digest(json.dumps(approval, sort_keys=True).encode("utf8")),
                     "runtime": body["runtime"]}
         state = deepcopy(initial) if initial is not None else {

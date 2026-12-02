@@ -161,6 +161,7 @@ def test_native_guard_matches_exact_test_package():
     ("Refusal", "HELD"),
     ("Uncertain", "HELD"),
     ("Ready", "SOURCE_CONTINUATION"),
+    ("Draft", "AWAITING_PROTECTED_MERGE"),
 ])
 def test_native_source_dispatch_waits_for_owner_and_provider_outcome(tmp_path, scenario, state):
     text = SCRIPT.read_text(encoding="utf-8")
@@ -198,7 +199,12 @@ $OwnerConfirmedReset=$false
 function Refuse($reason) { 'HELD'; exit 2 }
 function Summary($name,$note) { @{state=$name} }
 function ProviderBlock($path) { $scenario -eq 'Refusal' -and $path -ne $initialLog }
-function Read-State { @{launches=1} }
+function Read-State { @{launches=1;last=@{state='MODEL_COMPLETED'}} }
+function Persist($record) {
+    if($scenario -eq 'Draft' -and $record.last.state -ne 'AWAITING_PROTECTED_MERGE') {
+        throw 'Did not persist the protected review boundary'
+    }
+}
 function LogExit($path) {
     if($scenario -eq 'Uncertain' -and $path -ne $initial){throw 'Prior Codex outcome uncertain'}
     return 0
@@ -208,7 +214,19 @@ function Get-CimInstance {
         [pscustomobject]@{Name='codex.exe'; CommandLine='longhorizon-outcome-dev-v7-20261201'}
     }
 }
-function Invoke-OfflineIntegrationProbe { [Console]::WriteLine('SOURCE_CONTINUATION'); exit 0 }
+function Invoke-OfflineIntegrationProbe {
+    if($scenario -eq 'Draft') {
+        $global:LASTEXITCODE=0
+        '{"status":"AWAITING_PROTECTED_MERGE","branch":"work/yoga6-outcome-longhorizon-v10"}'
+        return
+    }
+    [Console]::WriteLine('SOURCE_CONTINUATION'); exit 0
+}
+function git {
+    $global:LASTEXITCODE=0
+    if($args -contains 'branch') {'work/yoga6-outcome-longhorizon-v10'}
+}
+$baseline='original'
 try {
 """ + text[start:end] + """} catch { 'HELD'; exit 2 }
 """, encoding="utf-8")
@@ -263,3 +281,23 @@ def test_native_guard_does_not_require_unprovisioned_signer_argument():
     assert "YOGA6_ONLY" in guard and "WRONG_OWNER" in guard
     assert "APPROVED_RUNNER_BYTES_CHANGED" in guard
     assert "INTEGRATION_PACKAGE_CHANGED" in guard
+
+
+@pytest.mark.skipif(__import__("sys").platform != "win32", reason="PowerShell Windows native test")
+def test_signed_successor_guard_holds_unsigned_source_before_dispatch():
+    guard = SCRIPT.with_name("Run-Yoga6LongHorizonV10-Guard.ps1")
+    assert guard.is_file(), "The bounded model launcher needs an owner-signed entrypoint"
+    result = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", str(guard),
+         "-SignerCertificateSha256", "A" * 64], capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode != 0 and "OWNER_AUTHENTICODE_REQUIRED" in result.stderr
+
+
+def test_signed_successor_guard_attests_exact_controller_bootstrap():
+    import hashlib
+
+    guard = SCRIPT.with_name("Run-Yoga6LongHorizonV10-Guard.ps1").read_text(encoding="utf-8")
+    bootstrap = SCRIPT.with_name("Run-Yoga6LongHorizonV8-Guard.ps1").read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(bootstrap).hexdigest().upper() in guard
+    assert guard.index("Get-AuthenticodeSignature") < guard.index("Get-FileHash") < guard.index("& $bootstrap")

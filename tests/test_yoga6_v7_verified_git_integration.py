@@ -97,6 +97,41 @@ def test_commits_and_pushes_exact_reviewed_source_with_draft_pr(sandbox, monkeyp
     assert cmd(repo, "git", "rev-list", "--count", "main..HEAD") == "1"
 
 
+def test_protected_review_retains_original_draft_and_dirty_source(sandbox, monkeypatch):
+    root, repo, _, source, test_log = sandbox
+    source.write_text("print('first verified fix')\n", encoding="utf8")
+    args(monkeypatch, root, repo, test_log)
+    m.main()
+    journal = root / "state.json"
+    saved = journal.read_bytes()
+    original = m.load(journal)["records"][-1]["commit"]
+    source.write_text("print('unintegrated follow-up')\n", encoding="utf8")
+    monkeypatch.setattr(m, "merged_proof", lambda *_: None)
+
+    outcome = m.continue_branch(repo, journal, m.load(journal))
+    assert outcome == {"status": "AWAITING_PROTECTED_MERGE", "branch": m.EXPECTED_BRANCH}
+    with pytest.raises(m.Held, match="Original verified draft is awaiting protected merge"):
+        m.main()
+    assert journal.read_bytes() == saved
+    assert m.upstream(repo, m.EXPECTED_BRANCH) == original
+    assert source.read_text(encoding="utf8") == "print('unintegrated follow-up')\n"
+
+
+def test_admission_does_not_push_an_unjournaled_parent(sandbox, monkeypatch):
+    root, repo, _, source, test_log = sandbox
+    source.write_text("print('untracked in the verification journal')\n", encoding="utf8")
+    cmd(repo, "git", "commit", "-am", "An unverified local commit")
+    original = cmd(repo, "git", "rev-parse", "HEAD")
+    source.write_text("print('independently tested follow-up')\n", encoding="utf8")
+    args(monkeypatch, root, repo, test_log)
+
+    with pytest.raises(m.Held, match="Exact protected main at the original branch base is required"):
+        m.main()
+    assert m.upstream(repo, m.EXPECTED_BRANCH) is None
+    assert cmd(repo, "git", "rev-parse", "HEAD") == original
+    assert not (root / "state.json").exists()
+
+
 def test_recovers_after_commit_but_before_remote_push_without_duplicate_commit(sandbox, monkeypatch):
     root, repo, cloud, source, test_log = sandbox
     source.write_text("print('fix2')\n", encoding="utf8")
@@ -392,6 +427,49 @@ def test_exact_windows_merge_dispatches_successor_draft_and_reconciles_lost_repl
     assert cmd(repo, "git", "rev-parse", branch) == original
     assert m.resume(repo, journal, m.load(journal)) is None
     assert len(created) == 1
+
+
+@pytest.mark.parametrize("pull_state", ["OPEN", "MERGED", "CLOSED"])
+def test_original_draft_reservation_reconciles_operator_transition(sandbox, monkeypatch, pull_state):
+    root, repo, _, source, test_log = sandbox
+    journal = root / "state.json"
+    branch = m.EXPECTED_BRANCH
+    source.write_text("print('verified but response lost')\n", encoding="utf8")
+    args(monkeypatch, root, repo, test_log)
+    original_run = m.run
+    calls = []
+    visible = []
+
+    def transport(argv, cwd, **kwargs):
+        if argv[:3] == ("gh", "pr", "list"):
+            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(visible))
+        if argv[:3] == ("gh", "pr", "create"):
+            calls.append(argv)
+            raise m.Held("lost original draft response")
+        return original_run(argv, cwd, **kwargs)
+
+    monkeypatch.setattr(m, "run", transport)
+    with pytest.raises(m.Held, match="lost original draft response"):
+        m.main()
+    previous = journal.read_bytes()
+    record = m.load(journal)["records"][-1]
+    assert record["phase"] == "PR_CREATE_RESERVED" and len(calls) == 1
+    commit = record["commit"]
+    if pull_state != "OPEN":
+        cmd(repo, "git", "push", "github", "--delete", branch)
+    visible.append({"number": 691, "url": "https://github.com/tlyoon/MicroGen_AI_Web/pull/691",
+                    "isDraft": False, "state": pull_state, "baseRefName": "main",
+                    "headRefName": branch, "headRefOid": commit, "isCrossRepository": False})
+    if pull_state == "CLOSED":
+        with pytest.raises(m.Held, match="Original reserved pull request closed without merge"):
+            m.resume(repo, journal, m.load(journal))
+        assert journal.read_bytes() == previous
+    else:
+        result = m.resume(repo, journal, m.load(journal))
+        assert result["phase"] == "COMPLETE" and result["pr"].endswith("/691")
+        assert m.resume(repo, journal, m.load(journal)) is None
+    assert len(calls) == 1
+    assert m.upstream(repo, branch) == (commit if pull_state == "OPEN" else None)
 
 
 def test_external_caller_can_resolve_attested_checkout_imports(tmp_path, monkeypatch):
