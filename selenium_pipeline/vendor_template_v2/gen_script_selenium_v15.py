@@ -669,6 +669,20 @@ def latest_model_response_text(driver) -> str:
         return ""
 
 
+def is_explicit_gemini_narration_terminal_error(response: str) -> bool:
+    """Recognize only the witnessed no-content Gemini terminal error.
+
+    Never infer terminality from a generic timeout, network interruption,
+    partial narration or a prior visible response. A fresh and settled
+    post-Send response is required by the caller before acting on this.
+    """
+    normalized = re.sub(r"\s+", " ", (response or "").strip())
+    return bool(re.fullmatch(
+        r"(?:Gemini said )?I encountered an error doing what you asked\. "
+        r"Could you try again\?", normalized, flags=re.I,
+    ))
+
+
 def wait_for_fresh_complete_narration_dom(
     driver,
     baseline_text: str,
@@ -682,6 +696,8 @@ def wait_for_fresh_complete_narration_dom(
     started = time.time()
     last = ""
     stable_rounds = 0
+    terminal_error_last = ""
+    terminal_error_stable_rounds = 0
 
     while time.time() - started < timeout:
         current = latest_model_response_text(driver)
@@ -714,6 +730,29 @@ def wait_for_fresh_complete_narration_dom(
             and re.match(r"^https://gemini\.google\.com/app/[A-Za-z0-9_-]+", current_url) is not None
         )
         fresh = (current != baseline) or routed_fresh
+
+        # An explicitly FAILED new Gemini response is terminal, not a long
+        # generation and not permission to resubmit. Require fresh text
+        # DIFFERENT from the pre-Send baseline, no active Stop control, and
+        # two stable observations; an old error or incomplete narration does
+        # not qualify. A no-replay exception stops Selenium/API fallback.
+        if (current and current != baseline and not generating
+                and not interrupted
+                and is_explicit_gemini_narration_terminal_error(current)):
+            if current == terminal_error_last:
+                terminal_error_stable_rounds += 1
+            else:
+                terminal_error_last = current
+                terminal_error_stable_rounds = 0
+            if terminal_error_stable_rounds >= 1:
+                from selenium_pipeline.slide_transport_guard import IndeterminateSend
+                log("Gemini returned an explicit terminal narration error; "
+                    "preserving original Send claim and refusing automatic replay.", "ERR")
+                raise IndeterminateSend(
+                    "EXPLICIT_GEMINI_NARRATION_TERMINAL_ERROR_NO_REPLAY")
+        else:
+            terminal_error_last = ""
+            terminal_error_stable_rounds = 0
 
         copy_visible = False
         try:
