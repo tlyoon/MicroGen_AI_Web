@@ -213,8 +213,11 @@ def frame(title: str, statements: list[str], figure: str|None=None,
         if len(caption)>210:raise ValueError("Long figure caption")
         out.append(r"\vspace{1mm}{\scriptsize "+tex_safe(caption)+r"}")
     if source_page is not None:
-        out.append(r"\vfill{\tiny Original source PDF, page "+
-                   str(int(source_page))+r"}")
+        # The source page is retained in the exact TeX and independent
+        # source SHA ledger. Do not render a text footer via \vfill: it falls
+        # outside the actual Beamer page box in real physics PDFs. No source
+        # quotation or cropped original figure is removed from the deck.
+        out.append(r"% Original source PDF, page "+str(int(source_page)))
     out.append(r"\end{frame}")
     return "\n".join(out)
 
@@ -338,8 +341,10 @@ def render_source_deck(source: Path, work: Path, stage: Path,
     neqn=len(equations)
     ntext=17-nfig-neqn
     if ntext<6:raise ValueError("Insufficient room for teaching explanation after source images")
-    # Three complete, separate original source statements per content slide.
-    nneeded=ntext*3
+    # Two complete, distinct source statements per content slide keeps
+    # text legible and makes short sections eligible without fabricating
+    # or repeating the author's words. Do not pad sparse sources.
+    nneeded=ntext*2
     bullets=take_evenly(statements,nneeded)
     # Title + 17 teaching frames, original figures each shown on one.
     figure_names=figure_ids(figures)
@@ -381,7 +386,7 @@ def render_source_deck(source: Path, work: Path, stage: Path,
     used_figures=[]
     for idx,(kind,value) in enumerate(tasks,start=1):
         if kind=="text":
-            chunk=bullets[3*value:3*value+3]
+            chunk=bullets[2*value:2*value+2]
             topic=_topic(" ".join(x[0] for x in chunk),section_title)
             page=chunk[0][1]
             latex.append(frame(f"{topic} — source discussion {value+1}/{ntext}",
