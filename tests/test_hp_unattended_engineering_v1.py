@@ -1,0 +1,212 @@
+"""Fail-closed HP long-horizon engineering supervisor regressions.
+
+All tests run locally with stubbed Git/CLI/HP filesystem, zero model Sends
+and zero GitHub state mutation. They are suitable for protected Windows CI.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from selenium_pipeline import hp_unattended_engineering_v1 as engine
+
+
+def blocker(key,reason="PRIOR_GEMINI_CLAIM_EXISTS"):
+    return {"key":key,"reason":reason}
+
+
+def sample_task(key="5.7",kind="LAYOUT_BOUNDS_REPAIR",priority=1):
+    return {"key":key,"kind":kind,"priority":priority,
+            "source_exists":True,
+            "campaign_reason":"PRIOR_GEMINI_CLAIM_EXISTS",
+            "last_attempt_status":"BLOCKED_PEDAGOGIC_QA",
+            "last_failure":"Text outside slide on page 18",
+            "old_receipt_path":"proof.json",
+            "source_path":"G:\\readonly\\source.pdf"}
+
+
+def test_classification_uses_specific_real_failure_receipts(tmp_path,monkeypatch):
+    monkeypatch.setattr(engine,"ROOT",tmp_path/"Serway")
+    receipt=tmp_path/"recovery"/"source_bound_auto_recovery_v1"
+    receipt.mkdir(parents=True)
+    (receipt/"attempt_5_7.json").write_text(
+        json.dumps({"status":"BLOCKED_PEDAGOGIC_QA",
+                    "reason":"ValueError: Text outside slide on page 18"}))
+    (receipt/"attempt_2_8.json").write_text(
+        json.dumps({"status":"BLOCKED_PEDAGOGIC_QA",
+                    "reason":"ValueError: Curriculum concepts missing gravity"}))
+    (receipt/"attempt_7_4.json").write_text(
+        json.dumps({"status":"BLOCKED_SOURCE_CANDIDATE_QA",
+                    "reason":"ValueError: Caption won't fit"}))
+    for key in ("5.7","2.8","7.4","4.5"):
+        d=engine.ROOT/key.split(".")[0]/key
+        d.mkdir(parents=True);(d/"source.pdf").write_bytes(b"Source PDF")
+    tasks=engine.derive_tasks([
+        blocker("4.5","SOURCE_REPAIR_ATTEMPTED_THIS_COMMIT"),
+        blocker("7.4"),blocker("2.8"),blocker("5.7")],receipt.parent)
+    assert [t["key"] for t in tasks]==["5.7","2.8","7.4","4.5"]
+    assert [t["kind"] for t in tasks]==[
+        "LAYOUT_BOUNDS_REPAIR","SOURCE_CONCEPT_COVERAGE_REPAIR",
+        "ORIGINAL_CAPTION_LAYOUT_REPAIR","SOURCE_FIGURE_RECOVERY"]
+
+
+def test_outstanding_claim_preserves_identity_and_category(tmp_path,monkeypatch):
+    monkeypatch.setattr(engine,"ROOT",tmp_path)
+    d=tmp_path/"7"/"7.9";d.mkdir(parents=True)
+    (d/"source.pdf").write_bytes(b"original immutable")
+    p=tmp_path/"camp";(p/"source_bound_auto_recovery_v1").mkdir(parents=True)
+    (p/"source_bound_auto_recovery_v1"/"attempt_7_9.json").write_text(
+        json.dumps({"status":"RECOVERY_RESERVED_NO_REPLAY","reserved":True}))
+    task=engine.derive_tasks([blocker("7.9")],p)[0]
+    assert task["kind"]=="PROVIDER_CLAIM_OR_STAGE_RECONCILIATION"
+    assert "RESERVED" in task["last_attempt_status"]
+    assert task["source_exists"]
+
+
+def test_recurring_issue_once_per_code_revision():
+    issue=sample_task()
+    state={"attempts":[{"key":"5.7","base_sha":"old",
+                        "created_at":engine.local_day()+"T00:00:00",
+                        "phase":"LOCAL_TESTS_FAILED_QUARANTINED"}]}
+    assert engine.select_task([issue],state,"old") is None
+    assert engine.select_task([issue],state,"new")==issue
+
+
+def test_no_repeated_issue_exhausted_limit():
+    issue=sample_task()
+    state={"attempts":[{"key":"5.7","base_sha":str(i),
+                        "created_at":engine.local_day()+"T00:00:00",
+                        "phase":"LOCAL_TESTS_FAILED_QUARANTINED"} for i in range(3)]}
+    assert engine.select_task([issue],state,"next") is None
+
+
+def test_generation_claims_are_not_replayed_by_prompt():
+    task=sample_task()
+    text=engine.task_prompt(task,Path("C:/isolated"),"a"*40)
+    assert "DO NOT" in text
+    assert "ambiguous Gemini Send" in text
+    assert "original-PDF" in text or "original PDF" in text
+    assert "No" in text or "no" in text
+    assert "git commit" in text
+    assert "protected GitHub CI" in text or "supervisor" in text
+    assert "isolated" in text and ("C:/" in text or "C:\\" in text)
+
+
+def test_any_workspace_change_outside_allowed_roots_fails(monkeypatch):
+    monkeypatch.setattr(engine,"git",
+        lambda *a,**k:"?? source.pdf\n M selenium_pipeline/method.py\n?? tests/test_fix.py")
+    with pytest.raises(RuntimeError,match="outside permitted"):
+        engine.changed_files(Path("C:/isolated"))
+
+
+def test_patching_protected_runner_is_blocked(monkeypatch):
+    monkeypatch.setattr(engine,"git",
+        lambda *a,**k:" M selenium_pipeline/runner.py\n?? tests/test_fix.py")
+    with pytest.raises(RuntimeError,match="Protected"):
+        engine.changed_files(Path("C:/isolated"))
+
+
+def test_unverified_source_change_without_regression_is_blocked(monkeypatch):
+    monkeypatch.setattr(engine,"git",
+        lambda *a,**k:" M selenium_pipeline/safe_crop.py")
+    with pytest.raises(RuntimeError,match="No regression test"):
+        engine.changed_files(Path("C:/isolated"))
+
+
+def test_valid_scoped_code_and_test_changes_can_advance(monkeypatch):
+    monkeypatch.setattr(engine,"git",
+        lambda *a,**k:" M selenium_pipeline/safe_crop.py\n?? tests/test_source_crop_fix.py")
+    assert engine.changed_files(Path("C:/isolated"))==[
+        "selenium_pipeline/safe_crop.py","tests/test_source_crop_fix.py"]
+
+
+def test_deletions_and_renames_are_not_auto_integrated(monkeypatch):
+    monkeypatch.setattr(engine,"git",
+        lambda *a,**k:" D selenium_pipeline/scientific_gate.py\n?? tests/test_fix.py")
+    with pytest.raises(RuntimeError,match="remove or rename"):
+        engine.changed_files(Path("C:/isolated"))
+
+
+def test_daily_codex_budget_is_bounded(monkeypatch,tmp_path):
+    monkeypatch.setattr(engine,"STATE",tmp_path/"state.json")
+    monkeypatch.setattr(engine,"ENGINE",tmp_path)
+    date=engine.local_day()
+    state={"schema":1,"attempts":[],"current":None,
+           "launches":{date:engine.MAX_CODEX_SESSIONS_PER_DAY-1}}
+    assert engine.launch_budget(state)
+    engine.record_launch(state)
+    assert not engine.launch_budget(state)
+    assert json.loads(engine.STATE.read_text())["launches"][date]==engine.MAX_CODEX_SESSIONS_PER_DAY
+
+
+def test_state_reconciliation_does_not_lose_attempt_progress(monkeypatch,tmp_path):
+    monkeypatch.setattr(engine,"STATE",tmp_path/"state.json")
+    monkeypatch.setattr(engine,"ENGINE",tmp_path)
+    original={"issue_id":"one","key":"5.7","phase":"WORKTREE_RESERVED"}
+    current={**original,"phase":"CI_WAIT","pr_number":782}
+    state={"schema":1,"attempts":[original],"current":current}
+    engine.save(state)
+    fetched=engine.load()
+    assert fetched["attempts"][0]["phase"]=="CI_WAIT"
+    assert fetched["attempts"][0]["pr_number"]==782
+
+
+def test_unknown_codex_outcome_cannot_be_replayed(monkeypatch,tmp_path):
+    monkeypatch.setattr(engine,"STATE",tmp_path/"state.json")
+    monkeypatch.setattr(engine,"ENGINE",tmp_path)
+    monkeypatch.setattr(engine,"LOG",tmp_path/"history.jsonl")
+    monkeypatch.setattr(engine,"check_hp_and_main",lambda:"abc123")
+    monkeypatch.setattr(engine,"verified_and_blocked",lambda:(27,[blocker("5.7")]))
+    monkeypatch.setattr(engine,"derive_tasks",lambda _:[])
+    old={"issue_id":"one","key":"5.7","phase":"CODEX_RUNNING"}
+    engine.save({"schema":1,"current":old,"attempts":[old],
+                 "launches":{engine.local_day():engine.MAX_CODEX_SESSIONS_PER_DAY}})
+    result=engine.execute_tick()
+    assert result["status"]=="DAILY_LIMIT"
+    saved=engine.load()
+    assert saved["current"] is None
+    assert saved["attempts"][0]["phase"]=="UNRESOLVED_CODEX_OUTCOME_QUARANTINED"
+    assert "UNRESOLVED_OLD_CODEX_SESSION_NOT_REPLAYED" in engine.LOG.read_text()
+
+
+def test_ci_behind_refreshes_only_with_expected_head(monkeypatch,tmp_path):
+    monkeypatch.setattr(engine,"STATE",tmp_path/"state.json")
+    monkeypatch.setattr(engine,"ENGINE",tmp_path)
+    monkeypatch.setattr(engine,"LOG",tmp_path/"history.jsonl")
+    current={"key":"5.7","pr_number":88,"phase":"CI_WAIT"}
+    state={"schema":1,"current":current,"attempts":[],"launches":{}}
+    monkeypatch.setattr(engine,"pr_status",lambda _:{
+        "state":"OPEN","mergeStateStatus":"BEHIND","headRefOid":"head123",
+        "statusCheckRollup":[{"__typename":"CheckRun","name":"Windows",
+        "conclusion":"SUCCESS","status":"COMPLETED"}]})
+    seen=[]
+    def fake_run(args,**kwargs):
+        seen.append(args)
+        return type("R",(),{"returncode":0,"stdout":"Updating pull request branch"})()
+    monkeypatch.setattr(engine,"process",fake_run)
+    engine.monitor_pr(current,state)
+    assert len(seen)==1
+    assert "expected_head_sha=head123" in seen[0]
+
+
+def test_merge_waits_for_protected_git_check_results(monkeypatch,tmp_path):
+    monkeypatch.setattr(engine,"STATE",tmp_path/"state.json")
+    monkeypatch.setattr(engine,"ENGINE",tmp_path)
+    monkeypatch.setattr(engine,"LOG",tmp_path/"history.jsonl")
+    current={"key":"5.7","pr_number":88,"phase":"CI_WAIT"}
+    state={"schema":1,"current":current,"attempts":[],"launches":{}}
+    monkeypatch.setattr(engine,"pr_status",lambda _:{
+        "state":"OPEN","mergeStateStatus":"CLEAN","headRefOid":"head123",
+        "statusCheckRollup":[{"__typename":"CheckRun","name":"Windows",
+        "conclusion":None,"status":"IN_PROGRESS"}]})
+    monkeypatch.setattr(engine,"process",lambda *_args,**kwargs:
+        pytest.fail("Must not attempt GitHub auto-merge before CI completes"))
+    engine.monitor_pr(current,state)
+
+
+def test_full_completion_needs_46_verified():
+    assert engine.MAX_SESSIONS_PER_ISSUE>=2
+    assert engine.MAX_CODEX_SESSIONS_PER_DAY<=10
+    assert "pdf" not in engine.NO_EDIT
