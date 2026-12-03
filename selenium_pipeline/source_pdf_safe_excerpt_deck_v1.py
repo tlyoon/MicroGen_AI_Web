@@ -69,6 +69,8 @@ CONCEPTS=("average velocity","average speed","displacement","distance",
 # which have no visible caption, retain the larger limit.
 FIGURE_HEIGHT = r"0.63\textheight"
 CAPTIONED_FIGURE_HEIGHT = r"0.58\textheight"
+CAPTION_MAX_CHARS = 210
+CAPTION_OMISSION_MARKER = "..."
 
 
 def sha(path: Path) -> str:
@@ -308,6 +310,33 @@ def verify_text_within_slide_bounds(pdf_path: Path) -> None:
                     raise ValueError(f"Text outside slide on page {index+1}")
 
 
+def source_caption_excerpt(caption: str, maximum: int=CAPTION_MAX_CHARS) -> str:
+    """Return a source-only leading caption that fits the frame text limit.
+
+    The omission marker is part of the limit.  Reserving it before choosing a
+    source word boundary avoids the historical 210-character prefix plus a
+    three-character marker becoming an over-limit caption.  The result is
+    either the complete leading sentence or an explicitly marked verbatim
+    prefix; this helper never paraphrases or adds a scientific claim.
+    """
+    if maximum<=len(CAPTION_OMISSION_MARKER):
+        raise ValueError("Caption limit cannot contain a safe source excerpt")
+    cleaned=clean_source_text(caption)
+    lead=SPLIT_SENTENCES.split(cleaned)[0].strip()
+    if not lead:
+        raise ValueError("Caption won't fit: source caption is empty")
+    if len(lead)<=maximum:
+        return lead
+    available=maximum-len(CAPTION_OMISSION_MARKER)
+    boundary=lead.rfind(" ",0,available+1)
+    if boundary<=0:
+        raise ValueError("Caption won't fit at a source word boundary")
+    excerpt=lead[:boundary].rstrip()+CAPTION_OMISSION_MARKER
+    if len(excerpt)>maximum:
+        raise AssertionError("Caption excerpt exceeded its reserved limit")
+    return excerpt
+
+
 def frame(title: str, statements: list[str], figure: str|None=None,
           caption: str="", source_page: int|None=None) -> str:
     if len(statements)>3:raise ValueError("Too many dense bullets in a single frame")
@@ -325,7 +354,7 @@ def frame(title: str, statements: list[str], figure: str|None=None,
                 +r",keepaspectratio]{"
                 +figure+"}", r"\end{center}"])
     if caption:
-        if len(caption)>210:raise ValueError("Long figure caption")
+        if len(caption)>CAPTION_MAX_CHARS:raise ValueError("Long figure caption")
         out.append(r"\vspace{1mm}{\scriptsize "+tex_safe(caption)+r"}")
     if source_page is not None:
         # The source page is retained in the exact TeX and independent
@@ -533,11 +562,9 @@ def render_source_deck(source: Path, work: Path, stage: Path,
             used_figures.append(fname)
             caption=clean_source_text(fig.get("caption_text",""))
             # Source text can exceed the visual footer: preserve a short
-            # *complete* leading caption sentence; never invent a description.
-            lead=SPLIT_SENTENCES.split(caption)[0].strip()
-            if len(lead)>210:
-                lead=caption[:210].rsplit(" ",1)[0]+"..."
-            if len(lead)>210:raise ValueError("Caption won't fit")
+            # complete leading sentence when possible, otherwise an explicitly
+            # marked source prefix. Never invent a description.
+            lead=source_caption_excerpt(caption)
             fig_title=re.sub(r"^Figure\s+\d+\.\d+\s*","",caption).strip()
             fig_title=(fig_title[:67].rsplit(" ",1)[0].rstrip(".")
                 if len(fig_title)>67 else fig_title)
