@@ -1,0 +1,397 @@
+"""HP original-PDF recovery controller: a genuine next-task execution loop.
+
+One scheduled invocation does at most one subchapter's repair + subsequent
+narration/TTS/video. Repeated invocations continue through the queue.
+Guard all old ambiguous Gemini slide Sends: never replay slides requests.
+Staged source-derived content is strictly audited and does not overwrite
+a valid existing deck or figure. Long jobs own a process until they finish;
+each restart loads the durable receipts. Persistent Windows schedule
+belongs to HP, not a ChatGPT conversation.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import hashlib
+import json
+import msvcrt
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import psutil
+
+from .source_pdf_safe_excerpt_deck_v1 import render_source_deck,sha
+from .source_caption_figure_chain_v1 import (
+    verify_figure_crops,verify_rendered_pdf_source_figures,
+)
+from .runner import valid,slide_pages,completed_lecture
+
+ROOT=Path(r"G:\My Drive\Serway\Serway_1_7")
+CAM=ROOT/".microgen_ch17_latest_hp_campaign_20261201"
+REPO=Path(r"C:\Users\tlyoo\AppData\Local\Microvid\MicroGen_AI_Web_Serway_CH1_7_latest_56b3c82_20261201")
+CLAIMS=Path.home()/"AppData"/"Local"/"Microvid"/"slide_send_claims"
+JOBS=ROOT/".microgen_ch1_7_coordination"/"autonomous_hp_full_pipeline_v2.json"
+PY=Path(r"C:\Users\tlyoo\miniforge3\envs\microgen_ai\python.exe")
+STATUS=CAM/"hp_long_horizon_source_recovery_v1_state.json"
+LOCK=CAM/"latest_campaign_task.lock"  # One shared HP campaign lock; never overlap source and provider schedulers.
+REPORT=CAM/"hp_long_horizon_source_recovery_v1_history.jsonl"
+ARTIFACTS=CAM/"source_bound_auto_recovery_v1"
+POLICY={
+ "2.1":("position","displacement","distance","average velocity","average speed"),
+ "2.8":("free","fall","gravity"),
+ "2.9":("kinematic","calculus"),
+ "3.1":("coordinate","position"),
+ "3.4":("component","vector","unit"),
+ "5.2":("inertia","first law"),
+ "5.4":("force","acceleration","mass"),
+ "5.5":("gravitational","weight"),
+ "5.6":("third law","force"),
+ "5.7":("newton","second law"),
+ "6.3":("accelerated","frame"),
+ "6.4":("resistive","force"),
+ "7.3":("scalar product","vector"),
+ "7.4":("varying force","work"),
+ "7.9":("energy","equilibrium"),
+}
+
+def utc():return dt.datetime.now(dt.timezone.utc).isoformat()
+def cmdgit(*args,timeout=60):
+ proc=subprocess.run(["git","-C",str(REPO),*args],
+    stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+    text=True,encoding="utf8",errors="replace",timeout=timeout)
+ if proc.returncode:raise RuntimeError("git: "+(proc.stderr or proc.stdout)[-350:])
+ return proc.stdout.strip()
+
+def worker_alive():
+ active=[]
+ for pr in psutil.process_iter(["pid","name"]):
+  try:
+   if pr.pid==os.getpid() or "python" not in (pr.name() or "").lower():continue
+   args=" ".join(pr.cmdline())
+   if (("-m selenium_pipeline" in args and "Serway_1_7" in args)
+       or "gen_script_selenium_v15.py" in args
+       or "gen_slides_selenium_v11.py" in args):
+    active.append({"pid":pr.pid,"command":args[:130]})
+  except psutil.Error:continue
+ return active
+
+def persistent_write(path:Path,obj:dict):
+ path.parent.mkdir(parents=True,exist_ok=True)
+ tmp=path.with_suffix(".pending")
+ tmp.write_text(json.dumps(obj,indent=2),encoding="utf8")
+ os.replace(tmp,path)
+
+def note(event,key="",info=""):
+ record={"utc":utc(),"event":event,"section":key,"details":str(info)[:700]}
+ with REPORT.open("a",encoding="utf8") as f:f.write(json.dumps(record)+"\n")
+ print("HP_LONG_HORIZON_RECOVERY",json.dumps(record),flush=True)
+
+def previous_claims(source_sha:str)->list[dict]:
+ result=[]
+ for f in CLAIMS.glob("*/*.json"):
+  try:
+   obj=json.loads(f.read_text(encoding="utf8"))
+  except (OSError,ValueError):
+   raise RuntimeError("Invalid claim file: "+str(f))
+  if obj.get("source_sha256")==source_sha:result.append(obj)
+ return result
+
+def science_and_visual_gate(stage:Path,key:str)->dict:
+ """Fail closed on contaminated source text, missing concepts or clipped PDF."""
+ proof=json.loads((stage/"source_excerpt_deck_verification_v1.json").read_text())
+ if proof["status"]!="ORIGINAL_PDF_EXCERPT_DECK_STAGED_VERIFIED":raise ValueError("Candidate proof absent")
+ if proof["slides"]!=18 or proof["delivery_status"]!="STAGED_ONLY_NOT_COMPLETED":
+  raise ValueError("Candidate status invalid")
+ if proof["source_figure_count"]<0 or proof["source_equation_count"]<0:
+  raise ValueError("Incomplete source imagery")
+ if not valid("slides",stage) or slide_pages(stage)!=18:
+  raise ValueError("Deck reader or page count failed")
+ if verify_rendered_pdf_source_figures(stage)["status"]!="SOURCE_CAPTION_PNG_LATEX_RENDERED_PDF_CHAIN_VERIFIED":
+  raise ValueError("Original diagram lost in rendered PDF")
+ if verify_figure_crops(stage)["status"] not in (
+     "ALL_PRINTED_SOURCE_FIGURE_CROPS_VERIFIED","NO_PRINTED_FIGURES"):
+  raise ValueError("Unverified printed source figures")
+ import fitz
+ with fitz.open(stage/"slides.pdf") as d:
+  if len(d)!=18:raise ValueError("Rendered deck not 18 slides")
+  complete="\n".join(p.get_text("text") for p in d)
+  normalized=complete.lower()
+  required=POLICY.get(key)
+  if not required:
+   raise ValueError("No source-specific concept QA policy, defer without unsafe automatic publication")
+  missing=[concept for concept in required if concept.lower() not in normalized]
+  if missing:raise ValueError("Curriculum concepts missing "+",".join(missing))
+  if any(token in normalized for token in (
+      "copyright 2019","all rights reserved","pitfall prevention",
+      "source discussion 0/","quick quiz 2.1 which")):
+   raise ValueError("Leaked source-page wrapper or textbook artefact")
+  for i,page in enumerate(d):
+   rect=page.rect
+   blocks=[x for x in page.get_text("blocks")
+           if str(x[4]).strip() and x[6]==0]
+   for block in blocks:
+    x0,y0,x1,y1=block[:4]
+    if min(x0,y0)<-0.2 or x1>rect.x1+0.5 or y1>rect.y1+0.5:
+     raise ValueError(f"Text outside slide on page {i+1}")
+   if i>0 and len(page.get_text("text").strip())<35:
+    raise ValueError(f"Nearly empty slide {i+1}")
+  # Actual original PDF equation labels and crop SHA are retained; do not
+  # hallucinate numerical formulas in text.
+  if key=="2.1":
+   ids=[r["id"] for r in proof.get("original_equations",[])]
+   if not all(s in ids for s in ("2.1","2.2","2.3")):
+    raise ValueError("Missing the three core source equations")
+ return {"pedagogy_source_concepts":"PASS","original_figures":"PASS",
+         "rendered_layout":"PASS","original_equations":proof["source_equation_count"],
+         "source_statement_count":proof["used_statement_count"],
+         "full_lecture_production":"NOT_STARTED"}
+
+def _jobs_by_key():
+ obj=json.loads(JOBS.read_text(encoding="utf-8-sig"))["jobs"]
+ return {k:obj[k] for k in sorted(obj,key=lambda v:tuple(int(s) for s in v.split(".")))}
+
+def _allowed(key,job)->bool:
+ source=ROOT/key.split(".")[0]/key/"source.pdf"
+ work=source.parent/".microgen_work"
+ if not source.is_file() or not (work/"source.pdf").is_file():return False
+ if sha(source)!=job.get("source_sha256") or sha(work/"source.pdf")!=sha(source):
+  return False
+ try:
+  status=verify_figure_crops(work)["status"]
+  return status in ("ALL_PRINTED_SOURCE_FIGURE_CROPS_VERIFIED","NO_PRINTED_FIGURES")
+ except (OSError,ValueError,RuntimeError):return False
+
+def candidate_current(stage:Path,key:str,expected_source:str)->bool:
+ if not stage.exists():return False
+ path=stage/"source_excerpt_deck_verification_v1.json"
+ if not path.is_file():return False
+ data=json.loads(path.read_text(encoding="utf8"))
+ return (data.get("source_sha256")==expected_source
+     and data.get("subchapter")==key
+     and data.get("slide_pdf_sha256")==sha(stage/"slides.pdf")
+     and data.get("slide_tex_sha256")==sha(stage/"slides.tex"))
+
+def promote_candidate(stage:Path,source:Path,key:str,science:dict):
+ work=source.parent/".microgen_work"
+ if (work/"slides.tex").exists() or (work/"slides.pdf").exists():
+  raise RuntimeError("Never overwrite an existing, possibly valid deck")
+ proof=json.loads((stage/"source_excerpt_deck_verification_v1.json").read_text("utf8"))
+ assert sha(source)==proof["source_sha256"]
+ equation_files=[]
+ for equation in proof.get("original_equations",[]):
+  name=equation["filename"]
+  if Path(name).name!=name or not name.lower().endswith(".png"):
+   raise ValueError("Unsafe equation image name")
+  original=stage/name
+  if not original.is_file() or sha(original)!=equation["sha256"]:
+   raise ValueError("Source equation PNG SHA differs from original-PDF render")
+  if (work/name).exists() or (source.parent/name).exists():
+   raise RuntimeError("Never overwrite an existing source equation or graphic")
+  equation_files.append(name)
+ for filename in ("slides.tex","slides.pdf",*equation_files):
+  tmp=work/("."+filename+".offline_safe_promote_pending")
+  if tmp.exists():raise RuntimeError("Earlier uncertain pending promotion")
+  shutil.copy2(stage/filename,tmp)
+  assert sha(tmp)==sha(stage/filename)
+  os.replace(tmp,work/filename)
+ try:
+  if not valid("slides",work) or slide_pages(work)!=18:
+   raise RuntimeError("Promoted deck fails current reader")
+  if verify_rendered_pdf_source_figures(work)["status"]!="SOURCE_CAPTION_PNG_LATEX_RENDERED_PDF_CHAIN_VERIFIED":
+   raise RuntimeError("Promoted original source diagram chain fails")
+ except Exception:
+  for filename in ("slides.tex","slides.pdf",*equation_files):
+   (work/filename).unlink(missing_ok=True)
+  raise
+ # Original PDF and figures unchanged; publish only validated slide pair.
+ for filename in ("slides.tex","slides.pdf",*equation_files):
+  tmp=source.parent/("."+filename+".source_auto_publish_pending")
+  if tmp.exists():raise RuntimeError("Unreconciled earlier publication")
+  shutil.copy2(work/filename,tmp)
+  assert sha(tmp)==sha(work/filename)
+  os.replace(tmp,source.parent/filename)
+ provenance={
+  "method":"ORIGINAL_PDF_EXCERPT_DECK_ZERO_GEMINI_SLIDE_SENDS",
+  "source_sha256":proof["source_sha256"],
+  "subchapter":key,"slides_pdf_sha256":proof["slide_pdf_sha256"],
+  "slides_tex_sha256":proof["slide_tex_sha256"],
+  "original_equations":proof.get("original_equations",[]),
+  "source_academic_content":"source_pdf_literal_statements_not_rewritten",
+  "scientific_check":science,
+  "not_a_gemini_generated_slide_deck":True,
+  "new_slide_requests":0,
+  "stage":"slideshow_ready_for_narration_final_QA"}
+ persistent_write(source.parent/"source_excerpt_lecture_provenance_v1.json",provenance)
+ return provenance
+
+def _run_worker(key:str,job:dict,entry:dict):
+ log=CAM/"logs"/("latest_"+key.replace(".","_")+"_autonomous_source_video_v1.log")
+ commands=[str(PY),"-X","utf8","-u","-m","selenium_pipeline",
+  "--source-root",str(ROOT),"--subchapter",key,
+  "--from-stage","narration","--through-stage","video",
+  "--communication-mode","selenium",
+  "--tts-model","gemini-3.8-flash-lite-tts",
+  "--tts-qa-model","gemini-3.8-flash","--tts-qa-threshold","99"]
+ entry["command"]=commands
+ entry["status"]="WORKER_RESERVED_NO_REPEAT"
+ persistent_write(STATUS,entry)
+ env=os.environ.copy()
+ env.update(PYTHONIOENCODING="utf-8",PYTHONUTF8="1",PYTHONNOUSERSITE="1",
+    SAFE_CHROME="1",MICROGEN_COMMUNICATION_MODE="selenium",
+    MICROGEN_SELENIUM_ATTEMPTS="1")
+ try:
+  with log.open("a",encoding="utf8") as output:
+   output.write("\n== Autonomous source-PDF original lecture recovery "+utc()+" ==\n")
+   output.flush()
+   worker=subprocess.run(commands,cwd=REPO,env=env,
+     stdin=subprocess.DEVNULL,stdout=output,stderr=subprocess.STDOUT,
+     timeout=21600,check=False)
+  status="EXITED_"+str(worker.returncode)
+  entry["worker_exit_code"]=worker.returncode
+ except Exception as ex:
+  status="WORKER_INTERRUPTED_NO_REPLAY"
+  entry["error"]=type(ex).__name__+": "+str(ex)[:240]
+ entry["status"]=status
+ entry["completed_utc"]=utc()
+ entry["official_completion_receipt"]=(ROOT/key.split(".")[0]/key/".microgen_completion.json").is_file()
+ persistent_write(STATUS,entry)
+ note("PRODUCTION_ATTEMPT_TERMINATED",key,status)
+ return status
+
+def tick(prepare_only:bool=False):
+ CAM.mkdir(parents=True,exist_ok=True)
+ REPORT.parent.mkdir(parents=True,exist_ok=True)
+ fd=LOCK.open("a+b")
+ try:
+  msvcrt.locking(fd.fileno(),msvcrt.LK_NBLCK,1)
+ except OSError:
+  print("HP_LONG_HORIZON_REPAIR_PREVIOUS_TICK_ACTIVE");return
+ try:
+  if worker_alive():
+   note("WAIT_SINGLE_GENERATION_WORKER")
+   return
+  if cmdgit("status","--porcelain",timeout=10):
+   note("WAIT_CLEAN_MAIN_CHECKOUT");return
+  head=cmdgit("rev-parse","HEAD",timeout=10)
+  try:cmdgit("fetch","origin","main",timeout=65)
+  except Exception as e:
+   note("WAIT_GITHUB_FETCH",info=str(e));return
+  if head!=cmdgit("rev-parse","origin/main",timeout=10):
+   note("WAIT_PRODUCTION_CUTOVER",info=head[:10]);return
+  # A complete lecture receipt always wins over queued/failed history.
+  previous=json.loads(STATUS.read_text("utf8")) if STATUS.exists() else {}
+  if previous.get("status")=="WORKER_RESERVED_NO_REPEAT":
+   # A prior controller process may have died after reserving a request.
+   # Keep its subchapter quarantined but ALWAYS continue with other jobs.
+   # The per-section receipt and unchanged old Gemini claim prevent replay.
+   note("UNFINISHED_CLAIM_QUARANTINED",previous.get("subchapter",""),
+        "previous process may have submitted a request; scan remaining jobs")
+  jobs=_jobs_by_key()
+  for key,job in jobs.items():
+   src=ROOT/key.split(".")[0]/key/"source.pdf"
+   if src.is_file() and completed_lecture(src):continue
+   if not _allowed(key,job):continue
+   if key not in POLICY:continue
+   claim=previous_claims(job["source_sha256"])
+   # Protect uncertain/outcome-unknown original model requests.
+   # Eligible prior claim is exactly one historical neon slide Send;
+   # additional claims (possibly narration or new providers) fail closed.
+   if len(claim)!=1 or claim[0].get("model") not in ("neon","hydrogen"):
+    continue
+   if claim[0].get("status") not in ("SEND_MAY_HAVE_OCCURRED","RESPONSE_CAPTURED"):
+    continue
+   work=src.parent/".microgen_work"
+   if (work/"script.txt").exists() or (work/"gemini_narration_transport_attempts.json").exists():
+    # Recovery of a true pre-existing narration is a different registry path.
+    continue
+   receipt=ARTIFACTS/("attempt_"+key.replace(".","_")+".json")
+   if receipt.exists():
+    attempt=json.loads(receipt.read_text("utf8"))
+    if attempt.get("reserved") and not completed_lecture(src):
+     # A potentially accepted narration Send must never be duplicated.
+     continue
+    if (str(attempt.get("status","")).startswith("BLOCKED_")
+           and attempt.get("code_sha")==head):
+     # 30-minute blocker rule: don't waste scheduled ticks repeating a
+     # known-failed local approach. Skip now, revisit on a newer code SHA.
+     continue
+   # Bind candidate to the EXACT verified source, current code commit and
+   # original extraction algorithm. An older staged deck must never be
+   # silently reused after its science/section-boundary logic was repaired.
+   stage=ARTIFACTS/("stage_"+key.replace(".","_")+"_"
+       +job["source_sha256"][:12]+"_"+head[:12])
+   if not candidate_current(stage,key,job["source_sha256"]):
+    if stage.exists():
+     note("CANDIDATE_STAGING_PREVIOUSLY_FAILED",key,str(stage))
+     continue
+    try:
+     proof=render_source_deck(src,work,stage,key,job["source_sha256"])
+     persistent_write(stage/"source_excerpt_deck_verification_v1.json",proof)
+     note("NEW_SOURCE_EXCERPT_DECK_VERIFIED",key,proof["slide_pdf_sha256"])
+    except Exception as ex:
+     persistent_write(receipt,{
+       "subchapter":key,"status":"BLOCKED_SOURCE_CANDIDATE_QA",
+       "code_sha":head,"source_sha256":job["source_sha256"],
+       "reason":type(ex).__name__+": "+str(ex)[:320],
+       "blocked_at_utc":utc()})
+     note("SOURCE_DECK_CANDIDATE_BLOCKED",key,type(ex).__name__+": "+str(ex)[:230])
+     continue
+   try:
+    gate=science_and_visual_gate(stage,key)
+   except Exception as ex:
+    persistent_write(receipt,{
+      "subchapter":key,"status":"BLOCKED_PEDAGOGIC_QA",
+      "code_sha":head,"source_sha256":job["source_sha256"],
+      "reason":type(ex).__name__+": "+str(ex)[:400],
+      "blocked_at_utc":utc()})
+    note("SOURCE_DECK_PEDAGOGIC_QA_BLOCKED",key,type(ex).__name__+": "+str(ex)[:220])
+    continue
+   if prepare_only:
+    note("PREPARED_ONLY_QA_PASS_NO_PRODUCTION",key,gate)
+    return
+   if (work/"slides.tex").exists() or (work/"slides.pdf").exists():
+    # Never rewrite a possibly good response already saved.
+    note("WORK_ALREADY_HAS_SLIDES",key)
+    continue
+   if worker_alive():
+    note("WORKER_RACE_AVOIDED",key);return
+   # Reserve the original section before any new provider Send.
+   marker={"subchapter":key,"status":"RECOVERY_RESERVED_NO_REPLAY",
+     "reserved":True,"code_sha":head,"source_sha256":job["source_sha256"],
+     "prior_ambiguous_Gemini_slide_claim_preserved":True,
+     "original_prior_slide_send_replays":0,"scientific_gate":gate,
+     "started_utc":utc()}
+   if receipt.exists():
+    existing=json.loads(receipt.read_text("utf8"))
+    if existing.get("reserved"):
+     continue
+   persistent_write(receipt,marker)
+   try:
+    provenance=promote_candidate(stage,src,key,gate)
+   except Exception as ex:
+    marker["status"]="BLOCKED_PUBLISH_AFTER_RESERVATION"
+    marker["error"]=type(ex).__name__+": "+str(ex)[:300]
+    persistent_write(receipt,marker)
+    note("PUBLISH_SOURCE_DECK_BLOCKED",key,marker["error"])
+    continue
+   note("PROMOTED_NEW_SOURCE_DECK",key,provenance["slides_pdf_sha256"])
+   _run_worker(key,job,marker)
+   # Exactly one expensive generation attempt in this invocation.
+   return
+  note("ALL_CURRENT_SOURCE_EXCERPT_REPAIRS_PROCESSED_OR_WAITING",
+       info="Figure crop failures require separate verified code repairs")
+ finally:
+  try:msvcrt.locking(fd.fileno(),msvcrt.LK_UNLCK,1)
+  finally:fd.close()
+
+def main(argv=None):
+ parser=argparse.ArgumentParser()
+ parser.add_argument("--prepare-only",action="store_true")
+ args=parser.parse_args(argv)
+ tick(prepare_only=args.prepare_only)
+ return 0
+
+if __name__=="__main__":raise SystemExit(main())
