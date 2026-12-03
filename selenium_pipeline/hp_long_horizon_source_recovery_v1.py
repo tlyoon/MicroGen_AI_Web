@@ -16,6 +16,7 @@ import hashlib
 import json
 import msvcrt
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -178,6 +179,17 @@ def candidate_current(stage:Path,key:str,expected_source:str)->bool:
      and data.get("slide_pdf_sha256")==sha(stage/"slides.pdf")
      and data.get("slide_tex_sha256")==sha(stage/"slides.tex"))
 
+
+def candidate_stage_path(key:str,source_sha:str,code_sha:str)->Path:
+ """Return the immutable stage identity used by the creating reservation."""
+ if (not re.fullmatch(r"[1-7]\.\d{1,2}",key)
+       or not re.fullmatch(r"[0-9a-f]{64}",source_sha)
+       or not re.fullmatch(r"[0-9a-f]{40}",code_sha)):
+  raise ValueError("Invalid source candidate stage identity")
+ return ARTIFACTS/("stage_"+key.replace(".","_")+"_"
+     +source_sha[:12]+"_"+code_sha[:12])
+
+
 def promote_candidate(stage:Path,source:Path,key:str,science:dict):
  work=source.parent/".microgen_work"
  if (work/"slides.tex").exists() or (work/"slides.pdf").exists():
@@ -236,6 +248,137 @@ def promote_candidate(stage:Path,source:Path,key:str,science:dict):
   "stage":"slideshow_ready_for_narration_final_QA"}
  persistent_write(source.parent/"source_excerpt_lecture_provenance_v1.json",provenance)
  return provenance
+
+
+def reconcile_reserved_stage_publication(
+        stage:Path,source:Path,key:str,attempt:dict)->dict:
+ """Finish only the local publication of an already reserved exact stage.
+
+ A crash can occur after ``slides.*`` was copied to ``.microgen_work`` but
+ before the same verified bytes and provenance reached the section folder.
+ The reservation cannot be discarded: the provider outcome is still unknown.
+ This path therefore publishes only byte-identical, source-gated artifacts and
+ never calls the narration worker or claims lecture completion.
+ """
+ stage,source=Path(stage),Path(source)
+ work=source.parent/".microgen_work"
+ allowed=("RECOVERY_RESERVED_NO_REPLAY","BLOCKED_PUBLISH_AFTER_RESERVATION")
+ if attempt.get("reserved") is not True or attempt.get("status") not in allowed:
+  raise ValueError("No eligible reserved no-replay stage receipt")
+ expected_source=attempt.get("source_sha256")
+ if (not isinstance(expected_source,str) or len(expected_source)!=64
+       or attempt.get("subchapter")!=key or sha(source)!=expected_source):
+  raise ValueError("Reserved stage source identity mismatch")
+ proof_path=stage/"source_excerpt_deck_verification_v1.json"
+ if not proof_path.is_file() or proof_path.is_symlink():
+  raise ValueError("Reserved stage proof absent")
+ proof=json.loads(proof_path.read_text(encoding="utf8"))
+ if (proof.get("status")!="ORIGINAL_PDF_EXCERPT_DECK_STAGED_VERIFIED"
+       or proof.get("delivery_status")!="STAGED_ONLY_NOT_COMPLETED"
+       or proof.get("subchapter")!=key
+       or proof.get("source_sha256")!=expected_source
+       or proof.get("new_gemini_slide_requests")!=0):
+  raise ValueError("Reserved candidate is not a verified stage-only deck")
+ if not candidate_current(stage,key,expected_source):
+  raise ValueError("Reserved candidate hashes are stale")
+ science=science_and_visual_gate(stage,key)
+ if science.get("full_lecture_production")!="NOT_STARTED":
+  raise ValueError("Scientific gate no longer describes a staged-only deck")
+ if (not (work/"source.pdf").is_file() or (work/"source.pdf").is_symlink()
+       or sha(work/"source.pdf")!=expected_source):
+  raise ValueError("Work source differs from reserved original PDF")
+
+ assets=["slides.tex","slides.pdf"]
+ for equation in proof.get("original_equations",[]):
+  name=equation.get("filename")
+  if (not isinstance(name,str) or Path(name).name!=name
+       or not name.lower().endswith(".png")):
+   raise ValueError("Unsafe reserved source equation name")
+  if equation.get("source_sha256")!=expected_source:
+   raise ValueError("Reserved equation is bound to another source")
+  assets.append(name)
+ if len(set(assets))!=len(assets):
+  raise ValueError("Duplicate reserved publication asset")
+ for name in assets:
+  staged,working=stage/name,work/name
+  if (not staged.is_file() or staged.is_symlink()
+       or not working.is_file() or working.is_symlink()
+       or sha(staged)!=sha(working)):
+   raise ValueError("Work artifact differs from verified stage: "+name)
+ if (sha(stage/"slides.pdf")!=proof.get("slide_pdf_sha256")
+       or sha(stage/"slides.tex")!=proof.get("slide_tex_sha256")):
+  raise ValueError("Reserved stage slide proof mismatch")
+ for equation in proof.get("original_equations",[]):
+  if sha(stage/equation["filename"])!=equation.get("sha256"):
+   raise ValueError("Reserved source equation SHA mismatch")
+ if verify_figure_crops(work)["status"] not in (
+       "ALL_PRINTED_SOURCE_FIGURE_CROPS_VERIFIED","NO_PRINTED_FIGURES"):
+  raise ValueError("Reserved work source figures are not verified")
+ if verify_rendered_pdf_source_figures(work)["status"] not in (
+       "SOURCE_CAPTION_PNG_LATEX_RENDERED_PDF_CHAIN_VERIFIED",
+       "NO_PRINTED_SOURCE_FIGURES"):
+  raise ValueError("Reserved work rendered figure chain is not verified")
+
+ # Preflight every destination before creating anything. Existing different
+ # bytes are possible prior/user output and are never overwritten.
+ for name in assets:
+  target=source.parent/name
+  if target.exists() or target.is_symlink():
+   if (target.is_symlink() or not target.is_file()
+         or sha(target)!=sha(stage/name)):
+    raise RuntimeError("Never overwrite mismatched reserved artifact: "+name)
+  pending=target.with_name("."+target.name+".reserved_stage_pending")
+  if pending.exists() or pending.is_symlink():
+   raise RuntimeError("Unreconciled reserved stage publication: "+name)
+ provenance={
+   "method":"ORIGINAL_PDF_EXCERPT_DECK_ZERO_GEMINI_SLIDE_SENDS",
+   "source_sha256":expected_source,"subchapter":key,
+   "slides_pdf_sha256":proof["slide_pdf_sha256"],
+   "slides_tex_sha256":proof["slide_tex_sha256"],
+   "original_equations":proof.get("original_equations",[]),
+   "source_academic_content":"source_pdf_literal_statements_not_rewritten",
+   "scientific_check":science,
+   "not_a_gemini_generated_slide_deck":True,"new_slide_requests":0,
+   "stage":"slideshow_ready_for_narration_final_QA"}
+ provenance_path=source.parent/"source_excerpt_lecture_provenance_v1.json"
+ if provenance_path.exists() or provenance_path.is_symlink():
+  if provenance_path.is_symlink() or not provenance_path.is_file():
+   raise RuntimeError("Unsafe existing source deck provenance")
+  existing=json.loads(provenance_path.read_text(encoding="utf8"))
+  for field,value in provenance.items():
+   if existing.get(field)!=value:
+    raise RuntimeError("Existing source deck provenance mismatch: "+field)
+ figure_evidence=reconcile_source_figure_handoff(
+   work,source.parent,verify_rendered=False)
+ for name in assets:
+  target=source.parent/name
+  if target.is_file():continue
+  pending=target.with_name("."+target.name+".reserved_stage_pending")
+  shutil.copy2(stage/name,pending)
+  if sha(pending)!=sha(stage/name):
+   raise RuntimeError("Reserved stage copy changed: "+name)
+  os.replace(pending,target)
+ final_figures=reconcile_source_figure_handoff(
+   work,source.parent,verify_rendered=True)
+ if final_figures["status"] not in (
+       "EXACT_ORIGINAL_SOURCE_FIGURE_HANDOFF_VERIFIED",
+       "NO_PRINTED_SOURCE_FIGURES"):
+  raise ValueError("Reconciled section figure chain was not verified")
+
+ if not provenance_path.exists():
+  persistent_write(provenance_path,provenance)
+ return {
+   "status":"RESERVED_STAGE_PUBLICATION_RECONCILED_NO_PROVIDER_REPLAY",
+   "subchapter":key,"source_sha256":expected_source,
+   "slides_pdf_sha256":proof["slide_pdf_sha256"],
+   "slides_tex_sha256":proof["slide_tex_sha256"],
+   "source_figure_handoff":figure_evidence,
+   "provider_outcome":"UNKNOWN_PRESERVED",
+   "provider_submission_replay_authorized":False,
+   "narration_started_by_reconciliation":False,
+   "completion_authorized":False,
+   "delivery_status":"STAGED_ONLY_NOT_COMPLETED"}
+
 
 def _run_worker(key:str,job:dict,entry:dict,*,start_stage:str="narration"):
  if start_stage not in ("narration","script_qa"):
@@ -478,10 +621,34 @@ def tick(prepare_only:bool=False):
     # Recovery of a true pre-existing narration is a different registry path.
     continue
    receipt=ARTIFACTS/("attempt_"+key.replace(".","_")+".json")
+   stage=candidate_stage_path(key,job["source_sha256"],head)
    if receipt.exists():
     attempt=json.loads(receipt.read_text("utf8"))
     if attempt.get("reserved") and not completed_lecture(src):
-     # A potentially accepted narration Send must never be duplicated.
+     # A potentially accepted narration Send must never be duplicated. An
+     # interrupted exact local publication can still be finished without a
+     # provider call, completion claim, or reservation reset.
+     reserved_code=attempt.get("code_sha")
+     try:
+      reserved_stage=candidate_stage_path(
+        key,job["source_sha256"],reserved_code)
+     except (TypeError,ValueError):
+      note("RESERVED_STAGE_IDENTITY_INVALID",key,
+           "reservation lacks a valid creating code SHA")
+      continue
+     if ((work/"slides.tex").is_file() and (work/"slides.pdf").is_file()
+           and candidate_current(reserved_stage,key,job["source_sha256"])):
+      try:
+       reconciled=reconcile_reserved_stage_publication(
+         reserved_stage,src,key,attempt)
+       persistent_write(ARTIFACTS/(
+         "provider_claim_stage_reconciliation_"+key.replace(".","_")+".json"),
+         {**reconciled,"reconciled_at_utc":utc(),"code_sha":head})
+       note("RESERVED_STAGE_PUBLISHED_WITHOUT_PROVIDER_REPLAY",key,
+            reconciled["slides_pdf_sha256"])
+      except Exception as ex:
+       note("RESERVED_STAGE_RECONCILIATION_BLOCKED",key,
+            type(ex).__name__+": "+str(ex)[:300])
      continue
     if (str(attempt.get("status","")).startswith("BLOCKED_")
            and attempt.get("code_sha")==head):
@@ -491,8 +658,6 @@ def tick(prepare_only:bool=False):
    # Bind candidate to the EXACT verified source, current code commit and
    # original extraction algorithm. An older staged deck must never be
    # silently reused after its science/section-boundary logic was repaired.
-   stage=ARTIFACTS/("stage_"+key.replace(".","_")+"_"
-       +job["source_sha256"][:12]+"_"+head[:12])
    if not candidate_current(stage,key,job["source_sha256"]):
     if stage.exists():
      note("CANDIDATE_STAGING_PREVIOUSLY_FAILED",key,str(stage))
