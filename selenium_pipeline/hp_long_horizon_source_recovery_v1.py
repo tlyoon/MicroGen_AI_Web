@@ -24,7 +24,10 @@ from pathlib import Path
 
 import psutil
 
-from .source_pdf_safe_excerpt_deck_v1 import render_source_deck,sha
+from .source_pdf_safe_excerpt_deck_v1 import (
+    render_source_deck,sha,scoped_source_figure_captions,
+    verify_source_equation_crops,
+)
 from .source_caption_figure_chain_v1 import (
     verify_figure_crops,verify_rendered_pdf_source_figures,
 )
@@ -104,6 +107,46 @@ def previous_claims(source_sha:str)->list[dict]:
   if obj.get("source_sha256")==source_sha:result.append(obj)
  return result
 
+
+def _proof_required_figures(proof:dict)->list[str]:
+ ids=proof.get("figure_ids")
+ if (not isinstance(ids,list) or len(ids)!=len(set(ids))
+       or not all(isinstance(value,str)
+                  and re.fullmatch(r"\d{1,2}\.\d{1,3}",value)
+                  for value in ids)
+       or proof.get("source_figure_count")!=len(ids)):
+  raise ValueError("Invalid subsection figure proof inventory")
+ return ["Figure "+value+".png" for value in ids]
+
+
+def validate_source_bound_stage(
+        stage:Path,source:Path,key:str,proof:dict)->dict:
+ """Revalidate old stage science against immutable source PDF geometry."""
+ stage,source=Path(stage),Path(source)
+ staged_source=stage/"source.pdf"
+ expected=proof.get("source_sha256")
+ if (not staged_source.is_file() or staged_source.is_symlink()
+       or sha(staged_source)!=expected or sha(source)!=expected):
+  raise ValueError("Staged original source PDF identity mismatch")
+ actual_ids=[str(row["id"])
+             for row in scoped_source_figure_captions(source,key)]
+ required=_proof_required_figures(proof)
+ if proof.get("figure_ids")!=actual_ids:
+  raise ValueError(
+      "Staged figures cross printed subsection boundary: expected "
+      +repr(actual_ids)+", got "+repr(proof.get("figure_ids")))
+ equations=proof.get("original_equations")
+ if (not isinstance(equations,list)
+       or proof.get("source_equation_count")!=len(equations)):
+  raise ValueError("Invalid subsection equation proof inventory")
+ equation_evidence=verify_source_equation_crops(source,stage,equations)
+ return {
+   "status":"SOURCE_BOUND_STAGE_SCOPE_AND_CROPS_VERIFIED",
+   "source_sha256":expected,"figure_ids":actual_ids,
+   "required_figures":required,
+   "equation_evidence":equation_evidence,
+ }
+
 def science_and_visual_gate(stage:Path,key:str)->dict:
  """Fail closed on contaminated source text, missing concepts or clipped PDF."""
  proof=json.loads((stage/"source_excerpt_deck_verification_v1.json").read_text())
@@ -112,9 +155,15 @@ def science_and_visual_gate(stage:Path,key:str)->dict:
   raise ValueError("Candidate status invalid")
  if proof["source_figure_count"]<0 or proof["source_equation_count"]<0:
   raise ValueError("Incomplete source imagery")
+ source_integrity=validate_source_bound_stage(
+   stage,stage/"source.pdf",key,proof)
  if not valid("slides",stage) or slide_pages(stage)!=18:
   raise ValueError("Deck reader or page count failed")
- if verify_rendered_pdf_source_figures(stage)["status"]!="SOURCE_CAPTION_PNG_LATEX_RENDERED_PDF_CHAIN_VERIFIED":
+ rendered=verify_rendered_pdf_source_figures(
+   stage,required_figures=source_integrity["required_figures"])
+ if rendered["status"] not in (
+     "SOURCE_CAPTION_PNG_LATEX_RENDERED_PDF_CHAIN_VERIFIED",
+     "NO_REQUIRED_SOURCE_FIGURES"):
   raise ValueError("Original diagram lost in rendered PDF")
  if verify_figure_crops(stage)["status"] not in (
      "ALL_PRINTED_SOURCE_FIGURE_CROPS_VERIFIED","NO_PRINTED_FIGURES"):
@@ -152,6 +201,7 @@ def science_and_visual_gate(stage:Path,key:str)->dict:
  return {"pedagogy_source_concepts":"PASS","original_figures":"PASS",
          "rendered_layout":"PASS","original_equations":proof["source_equation_count"],
          "source_statement_count":proof["used_statement_count"],
+         "source_scope_and_crop_gate":source_integrity["status"],
          "full_lecture_production":"NOT_STARTED"}
 
 def _jobs_by_key():
@@ -196,6 +246,8 @@ def promote_candidate(stage:Path,source:Path,key:str,science:dict):
   raise RuntimeError("Never overwrite an existing, possibly valid deck")
  proof=json.loads((stage/"source_excerpt_deck_verification_v1.json").read_text("utf8"))
  assert sha(source)==proof["source_sha256"]
+ source_integrity=validate_source_bound_stage(stage,source,key,proof)
+ required_figures=source_integrity["required_figures"]
  equation_files=[]
  for equation in proof.get("original_equations",[]):
   name=equation["filename"]
@@ -216,7 +268,11 @@ def promote_candidate(stage:Path,source:Path,key:str,science:dict):
  try:
   if not valid("slides",work) or slide_pages(work)!=18:
    raise RuntimeError("Promoted deck fails current reader")
-  if verify_rendered_pdf_source_figures(work)["status"]!="SOURCE_CAPTION_PNG_LATEX_RENDERED_PDF_CHAIN_VERIFIED":
+  rendered=verify_rendered_pdf_source_figures(
+    work,required_figures=required_figures)
+  if rendered["status"] not in (
+      "SOURCE_CAPTION_PNG_LATEX_RENDERED_PDF_CHAIN_VERIFIED",
+      "NO_REQUIRED_SOURCE_FIGURES"):
    raise RuntimeError("Promoted original source diagram chain fails")
  except Exception:
   for filename in ("slides.tex","slides.pdf",*equation_files):
@@ -226,7 +282,9 @@ def promote_candidate(stage:Path,source:Path,key:str,science:dict):
  # published folder, not merely in .microgen_work. Publish exact original
  # figure crop PNGs and verified manifest before the slide PDF. Never rewrite
  # a present asset if its SHA differs; never bypass scientific/figure QA.
- reconcile_source_figure_handoff(work,source.parent,verify_rendered=False)
+ reconcile_source_figure_handoff(
+   work,source.parent,verify_rendered=False,
+   required_figures=required_figures)
  for filename in ("slides.tex","slides.pdf",*equation_files):
   tmp=source.parent/("."+filename+".source_auto_publish_pending")
   if tmp.exists():raise RuntimeError("Unreconciled earlier publication")
@@ -234,7 +292,9 @@ def promote_candidate(stage:Path,source:Path,key:str,science:dict):
   assert sha(tmp)==sha(work/filename)
   os.replace(tmp,source.parent/filename)
  # Full second gate detects any final PDF handoff or source-photo mismatch.
- reconcile_source_figure_handoff(work,source.parent,verify_rendered=True)
+ reconcile_source_figure_handoff(
+   work,source.parent,verify_rendered=True,
+   required_figures=required_figures)
  provenance={
   "method":"ORIGINAL_PDF_EXCERPT_DECK_ZERO_GEMINI_SLIDE_SENDS",
   "source_sha256":proof["source_sha256"],
@@ -281,6 +341,8 @@ def reconcile_reserved_stage_publication(
   raise ValueError("Reserved candidate is not a verified stage-only deck")
  if not candidate_current(stage,key,expected_source):
   raise ValueError("Reserved candidate hashes are stale")
+ source_integrity=validate_source_bound_stage(stage,source,key,proof)
+ required_figures=source_integrity["required_figures"]
  science=science_and_visual_gate(stage,key)
  if science.get("full_lecture_production")!="NOT_STARTED":
   raise ValueError("Scientific gate no longer describes a staged-only deck")
@@ -314,8 +376,10 @@ def reconcile_reserved_stage_publication(
  if verify_figure_crops(work)["status"] not in (
        "ALL_PRINTED_SOURCE_FIGURE_CROPS_VERIFIED","NO_PRINTED_FIGURES"):
   raise ValueError("Reserved work source figures are not verified")
- if verify_rendered_pdf_source_figures(work)["status"] not in (
+ if verify_rendered_pdf_source_figures(
+       work,required_figures=required_figures)["status"] not in (
        "SOURCE_CAPTION_PNG_LATEX_RENDERED_PDF_CHAIN_VERIFIED",
+       "NO_REQUIRED_SOURCE_FIGURES",
        "NO_PRINTED_SOURCE_FIGURES"):
   raise ValueError("Reserved work rendered figure chain is not verified")
 
@@ -348,7 +412,9 @@ def reconcile_reserved_stage_publication(
   for field,value in provenance.items():
    if existing.get(field)!=value:
     raise RuntimeError("Existing source deck provenance mismatch: "+field)
- reconcile_source_figure_handoff(work,source.parent,verify_rendered=False)
+ reconcile_source_figure_handoff(
+   work,source.parent,verify_rendered=False,
+   required_figures=required_figures)
  for name in assets:
   target=source.parent/name
   if target.is_file():continue
@@ -358,7 +424,8 @@ def reconcile_reserved_stage_publication(
    raise RuntimeError("Reserved stage copy changed: "+name)
   os.replace(pending,target)
  final_figures=reconcile_source_figure_handoff(
-   work,source.parent,verify_rendered=True)
+   work,source.parent,verify_rendered=True,
+   required_figures=required_figures)
  if final_figures["status"] not in (
        "EXACT_ORIGINAL_SOURCE_FIGURE_HANDOFF_VERIFIED",
        "NO_PRINTED_SOURCE_FIGURES"):

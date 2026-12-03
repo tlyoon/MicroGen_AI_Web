@@ -51,7 +51,9 @@ def _copy_new_or_check_exact(original: Path,target: Path) -> str:
     return "PUBLISHED_EXACT_SHA"
 
 
-def reconcile_source_figure_handoff(work: Path,section: Path,*,verify_rendered:bool=True)->dict:
+def reconcile_source_figure_handoff(
+        work: Path,section: Path,*,verify_rendered:bool=True,
+        required_figures:list[str]|None=None)->dict:
     """No provider calls; reconcile only identical original PDF figure evidence.
 
     The work manifest and original crop PNGs must already pass the stock
@@ -100,14 +102,21 @@ def reconcile_source_figure_handoff(work: Path,section: Path,*,verify_rendered:b
     if actual["status"]!="ALL_PRINTED_SOURCE_FIGURE_CROPS_VERIFIED":
         raise FigureChainError("Published figure ledger not verified")
     if verify_rendered:
-        render=verify_rendered_pdf_source_figures(section)
-        if render["status"]!="SOURCE_CAPTION_PNG_LATEX_RENDERED_PDF_CHAIN_VERIFIED":
+        render=(verify_rendered_pdf_source_figures(section)
+                if required_figures is None
+                else verify_rendered_pdf_source_figures(
+                    section,required_figures=required_figures))
+        if render["status"] not in (
+                "SOURCE_CAPTION_PNG_LATEX_RENDERED_PDF_CHAIN_VERIFIED",
+                "NO_REQUIRED_SOURCE_FIGURES"):
             raise FigureChainError("Published PDF does not show source figures")
     return {
        "status":"EXACT_ORIGINAL_SOURCE_FIGURE_HANDOFF_VERIFIED",
        "source_sha256":sha256(source_dest),
        "ledger_sha256":sha256(manifest),
        "figure_count":len(names),
+       "required_rendered_figures":(
+           names if required_figures is None else list(required_figures)),
        "published":published,
        "rendered_pdf_verified":verify_rendered,
     }

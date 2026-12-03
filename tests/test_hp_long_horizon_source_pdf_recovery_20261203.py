@@ -130,7 +130,10 @@ def test_original_curriculum_gate_still_blocks_missing_gravity(
     pdf.save(stage/"slides.pdf");pdf.close()
     monkeypatch.setattr(loop,"valid",lambda kind,folder: True)
     monkeypatch.setattr(loop,"slide_pages",lambda folder: 18)
-    monkeypatch.setattr(loop,"verify_rendered_pdf_source_figures",lambda folder:{
+    monkeypatch.setattr(loop,"validate_source_bound_stage",lambda *_:{
+        "status":"SOURCE_BOUND_STAGE_SCOPE_AND_CROPS_VERIFIED",
+        "required_figures":[]})
+    monkeypatch.setattr(loop,"verify_rendered_pdf_source_figures",lambda folder,**_:{
         "status":"SOURCE_CAPTION_PNG_LATEX_RENDERED_PDF_CHAIN_VERIFIED"})
     monkeypatch.setattr(loop,"verify_figure_crops",lambda folder:{
         "status":"NO_PRINTED_FIGURES"})
