@@ -49,7 +49,9 @@ OUTPUT_NAMES = {
     "figures": ("source_figure_chain_v1.json",),
     "slides": ("slides.tex", "slides.pdf", "source_figure_chain_v1.json"),
     "narration": ("script.txt", "script_tts.json"),
-    "script_qa": ("script_risk_report.json", "script_risk_report.md"),
+    # A pipeline resumed at script_qa (rather than narration) must publish
+    # the approved transcript before downstream video/synchronization checks.
+    "script_qa": ("script.txt", "script_risk_report.json", "script_risk_report.md"),
     "tts": ("script_tts.json",),
     "tts_qa": ("tts_fidelity_report.json", "tts_fidelity_report.md", "slide_narration_sync.json"),
     "video": ("slides.mp4",),
@@ -148,7 +150,10 @@ def publish_stage_outputs(
                 names.add(artifact.name)
         names.add(".selenium_pipeline_state.json")
     else:
-        if stage in {"script_qa", "tts_qa"}:
+        if stage == "script_qa":
+            # Failed QA publishes reports only, NEVER a rejected script.
+            names.update(("script_risk_report.json", "script_risk_report.md"))
+        elif stage == "tts_qa":
             names.update(OUTPUT_NAMES[stage])
     names.add(f"microgen_{stage}.log")
     published: list[Path] = []
