@@ -153,6 +153,80 @@ def scoped_page_text(source: Path, key: str) -> list[str]:
     return pages
 
 
+def scoped_page_vertical_bounds(
+        source: Path, key: str) -> list[tuple[float,float]|None]:
+    """Return source-PDF y bounds belonging to one printed subsection.
+
+    The immutable excerpt PDFs commonly include a preceding-section tail and
+    a next-section head on the same physical pages.  Running headers can also
+    repeat either section number.  We therefore locate the last title-matched
+    target heading on the first page and the last next-section heading on its
+    first page, mirroring :func:`scoped_page_text` while retaining geometry.
+    """
+    source=Path(source)
+    title=_subject_name(source,key)
+    normalized_title=re.sub(r"\W+","",clean_source_text(title).casefold())
+    nxt=".".join([key.split(".")[0],str(int(key.split(".")[1])+1)])
+    started=False
+    ended=False
+    result=[]
+    with fitz.open(source) as doc:
+        for page in doc:
+            if ended:
+                result.append(None)
+                continue
+            blocks=[]
+            for block in page.get_text("blocks",sort=False):
+                value=clean_source_text(str(block[4]))
+                normalized=re.sub(r"\W+","",value.casefold())
+                blocks.append((fitz.Rect(block[:4]),value,normalized))
+            lower=float(page.rect.y0)
+            if not started:
+                targets=[rect for rect,value,normalized in blocks
+                    if re.search(rf"(?<!\d){re.escape(key)}(?!\d)",value)
+                    and normalized_title in normalized]
+                if not targets:
+                    result.append(None)
+                    continue
+                lower=max(targets,key=lambda rect:rect.y0).y0
+                started=True
+            next_headings=[rect for rect,value,_ in blocks
+                if re.match(rf"^\s*{re.escape(nxt)}\s+[A-Z]",value)]
+            upper=float(page.rect.y1)
+            if next_headings:
+                # A running header is above the real heading.  The latter is
+                # the final matching heading on the first boundary page.
+                upper=max(next_headings,key=lambda rect:rect.y0).y0
+                ended=True
+            if upper<=lower:
+                raise ValueError(f"Original subsection {key} geometry invalid")
+            result.append((lower,upper))
+    if not started:
+        raise ValueError(f"Original subsection {key} boundary not identifiable")
+    return result
+
+
+def scoped_source_figure_captions(
+        source: Path, key: str, figures: list[dict]|None = None) -> list[dict]:
+    """Select only printed captions physically inside the target subsection."""
+    rows=printed_source_captions(source) if figures is None else figures
+    bounds=scoped_page_vertical_bounds(source,key)
+    selected=[]
+    for row in rows:
+        page=row.get("page")
+        heading=row.get("heading_bbox")
+        if (not isinstance(page,int) or not 1<=page<=len(bounds)
+                or not isinstance(heading,list) or len(heading)!=4):
+            raise ValueError("Invalid printed source figure geometry")
+        interval=bounds[page-1]
+        if interval is None:
+            continue
+        top=float(heading[1])
+        if interval[0]-0.5<=top<interval[1]-0.5:
+            selected.append(row)
+    return selected
+
+
 def source_sentences(source: Path, key: str) -> list[tuple[str,int]]:
     items=[]
     for pageno,raw in enumerate(scoped_page_text(source,key),start=1):
@@ -418,9 +492,36 @@ def original_equation_regions(source: Path, key: str,
                             and box.y1<page.rect.y1-35]
                 if not candidates:continue
                 box=candidates[-1]
-                clip=fitz.Rect(max(page.rect.x0+20,box.x0-245),max(page.rect.y0+10,box.y0-16),
-                    min(page.rect.x1-5,box.x1+9),
-                    min(page.rect.y1-10,box.y1+12))
+                # Fixed-width left expansion clipped the leading glyphs of
+                # long equations (the saved 7.4 stage cut Equations 7.8 and
+                # 7.9).  Derive the panel from source words on the printed
+                # equation baseline, then retain a white safety margin so a
+                # substantive glyph can never touch a crop edge unnoticed.
+                band=fitz.Rect(page.rect.x0,box.y0-6,box.x1+1,box.y1+6)
+                words=[fitz.Rect(word[:4]) for word in page.get_text("words")
+                       if fitz.Rect(word[:4]).intersects(band)
+                       and float(word[2])<=box.x1+1]
+                if not words:continue
+                content=fitz.Rect(words[0])
+                for word in words[1:]:content.include_rect(word)
+                # Minimal synthetic/reference PDFs can expose a printed label
+                # without extractable equation glyphs. Preserve the historic
+                # conservative source region in that case; real equations use
+                # their measured leftmost word above.
+                measured_words=content.x0<box.x0-5
+                left=(content.x0-12 if measured_words else box.x0-245)
+                # An asymmetric measured margin keeps a useful >=25-point
+                # panel while stopping before an adjacent prose baseline
+                # (Equation 7.9's paragraph begins only ~5.8 points below its
+                # lowest glyph; it has ample whitespace above instead).
+                top_pad=7 if measured_words else 16
+                bottom_pad=4 if measured_words else 12
+                clip=fitz.Rect(
+                    max(page.rect.x0+8,left),
+                    max(page.rect.y0+8,content.y0-top_pad),
+                    min(page.rect.x1-5,max(content.x1,box.x1)+9),
+                    min(page.rect.y1-8,
+                        max(content.y1,box.y1)+bottom_pad))
                 if clip.width<120 or clip.height<25:
                     continue
                 seen.add(equation_id)
@@ -430,6 +531,73 @@ def original_equation_regions(source: Path, key: str,
                 if len(result)>=maximum:
                     return result
     return result
+
+
+def _equation_crop_edge_counts(pix) -> dict[str,int]:
+    """Count dark pixels touching each rendered crop boundary."""
+    from PIL import Image
+    image=Image.frombytes("RGB",[pix.width,pix.height],pix.samples)
+    width,height=image.size
+    def count(points):
+        return sum(min(image.getpixel(point))<235 for point in points)
+    return {
+        "left":count((0,y) for y in range(height)),
+        "right":count((width-1,y) for y in range(height)),
+        "top":count((x,0) for x in range(width)),
+        "bottom":count((x,height-1) for x in range(width)),
+    }
+
+
+def verify_source_equation_crops(
+        source: Path, folder: Path, rows: list[dict]) -> dict:
+    """Recompute equation crops from the original PDF and reject clipping."""
+    source,folder=Path(source),Path(folder)
+    if (not source.is_file() or source.is_symlink()
+            or not isinstance(rows,list)):
+        raise ValueError("Invalid original equation crop evidence")
+    source_sha=sha(source)
+    seen=set()
+    with fitz.open(source) as doc:
+        for row in rows:
+            equation_id=row.get("id")
+            filename=row.get("filename")
+            page=row.get("page")
+            bounds=row.get("clip_bbox")
+            if (not isinstance(equation_id,str) or equation_id in seen
+                    or filename!="Equation "+equation_id+".png"
+                    or not isinstance(page,int) or not 1<=page<=len(doc)
+                    or not isinstance(bounds,list) or len(bounds)!=4
+                    or not all(type(value) in (int,float)
+                               and math.isfinite(value) for value in bounds)
+                    or row.get("source_sha256")!=source_sha
+                    or row.get("crop_from_original_pdf") is not True):
+                raise ValueError("Invalid original equation crop identity")
+            seen.add(equation_id)
+            clip=fitz.Rect(bounds)
+            if not clip.is_valid or not doc[page-1].rect.contains(clip):
+                raise ValueError("Original equation crop exceeds source PDF")
+            labels=doc[page-1].search_for("("+equation_id+")")
+            if not any(clip.contains(label) for label in labels):
+                raise ValueError("Original equation label absent from crop")
+            pix=doc[page-1].get_pixmap(
+                matrix=fitz.Matrix(2.0,2.0),clip=clip,alpha=False)
+            edges=_equation_crop_edge_counts(pix)
+            if any(count>3 for count in edges.values()):
+                raise ValueError(
+                    "Original equation touches crop boundary: "+str(edges))
+            image=folder/filename
+            if (not image.is_file() or image.is_symlink()
+                    or sha(image)!=row.get("sha256")):
+                raise ValueError("Original equation PNG SHA mismatch")
+            witness=hashlib.sha256(pix.samples).hexdigest()
+            if witness!=row.get("pdf_pixel_witness_sha256"):
+                raise ValueError("Original equation PDF pixel witness mismatch")
+    return {
+        "status":"ORIGINAL_PDF_EQUATION_CROPS_VERIFIED",
+        "source_sha256":source_sha,
+        "equation_count":len(rows),
+        "crop_boundaries_clear":True,
+    }
 
 
 def render_source_equations(source: Path, stage: Path,
@@ -443,6 +611,10 @@ def render_source_equations(source: Path, stage: Path,
             pix=doc[row["page"]-1].get_pixmap(
                 matrix=fitz.Matrix(2.0,2.0),clip=clip,alpha=False)
             assert pix.width>200 and pix.height>50
+            edges=_equation_crop_edge_counts(pix)
+            if any(count>3 for count in edges.values()):
+                raise ValueError(
+                    "Original equation touches crop boundary: "+str(edges))
             encoded=pix.tobytes("png")
             assert len(encoded)>1000
             image.write_bytes(encoded)
@@ -459,6 +631,7 @@ def render_source_equations(source: Path, stage: Path,
     (stage/"source_equation_crop_evidence_v1.json").write_text(
         json.dumps({"equations":ledger,"original_pdf_sha256":sha(source)},
             indent=2),encoding="utf8")
+    verify_source_equation_crops(source,stage,ledger)
     return ledger
 
 
@@ -472,7 +645,8 @@ def render_source_deck(source: Path, work: Path, stage: Path,
         raise ValueError("Original source SHA mismatch")
     if sha(work/"source.pdf")!=expected_source_sha256:
         raise ValueError("Work source SHA mismatch")
-    figures=printed_source_captions(source)
+    all_figures=printed_source_captions(source)
+    figures=scoped_source_figure_captions(source,key,all_figures)
     original=verify_figure_crops(work)
     if original.get("status") not in (
         "ALL_PRINTED_SOURCE_FIGURE_CROPS_VERIFIED","NO_PRINTED_FIGURES"):
@@ -584,7 +758,10 @@ def render_source_deck(source: Path, work: Path, stage: Path,
     shutil.copy2(work/"source_figure_chain_v1.json",
                  stage/"source_figure_chain_v1.json")
     equation_ledger=render_source_equations(source,stage,equations)
-    for fig in figures:
+    # Keep the complete immutable crop inventory available for independent
+    # verification, even though the storyboard renders only the subsection
+    # subset established above.
+    for fig in all_figures:
         name=fig["filename"]
         src=work/name
         if not src.is_file() or src.stat().st_size<1000:
@@ -603,8 +780,11 @@ def render_source_deck(source: Path, work: Path, stage: Path,
     # outside its physical page.  The later HP science gate repeats this check
     # independently; running it here prevents a misleading staged receipt.
     verify_text_within_slide_bounds(stage/"slides.pdf")
-    rendered=verify_rendered_pdf_source_figures(stage)
-    if rendered.get("status")!="SOURCE_CAPTION_PNG_LATEX_RENDERED_PDF_CHAIN_VERIFIED":
+    rendered=verify_rendered_pdf_source_figures(
+        stage,required_figures=[figure["filename"] for figure in figures])
+    if rendered.get("status") not in (
+            "SOURCE_CAPTION_PNG_LATEX_RENDERED_PDF_CHAIN_VERIFIED",
+            "NO_REQUIRED_SOURCE_FIGURES"):
         raise RuntimeError("Original figure chain missing in rendered PDF")
     if verify_figure_crops(stage)["status"]!=original["status"]:
         raise RuntimeError("Independent source figure crop verification disagrees")

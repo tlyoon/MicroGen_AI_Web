@@ -5,9 +5,11 @@ import inspect
 import json
 import shutil
 
+import fitz
 import pytest
 
 from selenium_pipeline import hp_long_horizon_source_recovery_v1 as recovery
+from selenium_pipeline import source_pdf_safe_excerpt_deck_v1 as source_deck
 
 
 def _reserved_stage(tmp_path,monkeypatch):
@@ -19,6 +21,7 @@ def _reserved_stage(tmp_path,monkeypatch):
     source=b"%PDF-immutable-section-7.4-source-evidence"
     (section/"source.pdf").write_bytes(source)
     (work/"source.pdf").write_bytes(source)
+    (stage/"source.pdf").write_bytes(source)
     for name,data in (
         ("slides.tex",b"source-bound exact latex"),
         ("slides.pdf",b"%PDF-source-bound exact rendered deck"),
@@ -38,7 +41,11 @@ def _reserved_stage(tmp_path,monkeypatch):
         "slide_pdf_sha256":recovery.sha(stage/"slides.pdf"),
         "slide_tex_sha256":recovery.sha(stage/"slides.tex"),
         "new_gemini_slide_requests":0,
+        "source_figure_count":1,
+        "figure_ids":["7.7"],
+        "source_equation_count":1,
         "original_equations":[{
+            "id":"7.7","page":1,"clip_bbox":[1,1,20,20],
             "filename":"Equation 7.7.png",
             "sha256":recovery.sha(stage/"Equation 7.7.png"),
             "source_sha256":recovery.sha(section/"source.pdf"),
@@ -54,10 +61,15 @@ def _reserved_stage(tmp_path,monkeypatch):
     monkeypatch.setattr(recovery,"science_and_visual_gate",lambda *_:dict(gate))
     monkeypatch.setattr(recovery,"verify_figure_crops",lambda folder:{
         "status":"ALL_PRINTED_SOURCE_FIGURE_CROPS_VERIFIED"})
-    monkeypatch.setattr(recovery,"verify_rendered_pdf_source_figures",lambda folder:{
+    monkeypatch.setattr(recovery,"verify_rendered_pdf_source_figures",lambda folder,**_:{
         "status":"SOURCE_CAPTION_PNG_LATEX_RENDERED_PDF_CHAIN_VERIFIED"})
+    monkeypatch.setattr(recovery,"scoped_source_figure_captions",lambda *_:[
+        {"id":"7.7","filename":"Figure 7.7.png"}])
+    monkeypatch.setattr(recovery,"verify_source_equation_crops",lambda *_:{
+        "status":"ORIGINAL_PDF_EQUATION_CROPS_VERIFIED"})
 
-    def handoff(work_folder,section_folder,*,verify_rendered=True):
+    def handoff(work_folder,section_folder,*,verify_rendered=True,
+                required_figures=None):
         published={}
         for name in ("Figure 7.7.png","source_figure_chain_v1.json"):
             original=work_folder/name
@@ -117,6 +129,29 @@ def test_reserved_7_4_stage_is_published_without_replay_or_completion(
     assert attempt["reserved"] is True
 
 
+def test_next_subsection_figure_fault_preserves_reservation_and_gate(
+        tmp_path,monkeypatch):
+    section,_,stage,_,attempt=_reserved_stage(tmp_path,monkeypatch)
+    proof_path=stage/"source_excerpt_deck_verification_v1.json"
+    proof=json.loads(proof_path.read_text())
+    # Reproduce the saved 7.4 candidate: its global source-PDF inventory
+    # admitted Figure 7.13 even though that caption is below the printed 7.5
+    # heading.  Hash consistency alone must never authorize publication.
+    proof["figure_ids"]=["7.7","7.13"]
+    proof["source_figure_count"]=2
+    proof_path.write_text(json.dumps(proof))
+
+    with pytest.raises(ValueError,match="cross printed subsection boundary"):
+        recovery.reconcile_reserved_stage_publication(
+            stage,section/"source.pdf","7.4",attempt)
+
+    assert not (section/"slides.pdf").exists()
+    assert not (section/"source_excerpt_lecture_provenance_v1.json").exists()
+    assert not (section/".microgen_completion.json").exists()
+    assert attempt["status"]=="RECOVERY_RESERVED_NO_REPLAY"
+    assert attempt["reserved"] is True
+
+
 def test_changed_work_deck_fault_injection_preserves_original_gate(
         tmp_path,monkeypatch):
     section,_,stage,_,attempt=_reserved_stage(tmp_path,monkeypatch)
@@ -167,3 +202,60 @@ def test_reserved_stage_uses_creating_commit_after_main_advances(
     assert reserved.name=="stage_7_4_aaaaaaaaaaaa_1ab553f88d96"
     assert current.name=="stage_7_4_aaaaaaaaaaaa_bbbbbbbbbbbb"
     assert reserved!=current
+
+
+def test_source_figure_scope_stops_at_next_printed_subsection(tmp_path):
+    source=tmp_path/"source.pdf"
+    document=fitz.open()
+    page=document.new_page(width=612,height=792)
+    page.insert_text((72,90),"7.4 Work Done by a Varying Force",
+                     fontname="hebo",fontsize=16)
+    page.insert_text((72,210),"Figure 7.12 In-section spring figure.",
+                     fontname="hebo",fontsize=10)
+    page.insert_text((72,360),
+                     "7.5 Kinetic Energy and the Work-Kinetic Energy Theorem",
+                     fontname="hebo",fontsize=16)
+    page.insert_text((72,470),"Figure 7.13 Next-section motion figure.",
+                     fontname="hebo",fontsize=10)
+    document.save(source)
+    document.close()
+
+    all_rows=source_deck.printed_source_captions(source)
+    scoped=source_deck.scoped_source_figure_captions(
+        source,"7.4",all_rows)
+
+    assert [row["id"] for row in all_rows]==["7.12","7.13"]
+    assert [row["id"] for row in scoped]==["7.12"]
+
+
+def test_equation_crop_uses_source_glyph_extent_and_rejects_edge_cut(
+        tmp_path):
+    source=tmp_path/"source.pdf"
+    document=fitz.open()
+    page=document.new_page(width=612,height=792)
+    page.insert_text((72,90),"7.4 Work Done by a Varying Force",
+                     fontname="hebo",fontsize=16)
+    page.insert_text((72,210),
+                     "W = integral of the varying force over displacement",
+                     fontsize=12)
+    page.insert_text((480,210),"(7.7)",fontsize=12)
+    document.save(source)
+    document.close()
+
+    rows=source_deck.original_equation_regions(source,"7.4")
+    assert len(rows)==1
+    assert rows[0]["clip_bbox"][0]<72
+    stage=tmp_path/"stage"
+    stage.mkdir()
+    evidence=source_deck.render_source_equations(source,stage,rows)
+    assert source_deck.verify_source_equation_crops(
+        source,stage,evidence)["crop_boundaries_clear"] is True
+
+    clipped=dict(rows[0])
+    clipped["clip_bbox"]=list(clipped["clip_bbox"])
+    clipped["clip_bbox"][0]=80
+    clipped_stage=tmp_path/"clipped"
+    clipped_stage.mkdir()
+    with pytest.raises(ValueError,match="touches crop boundary"):
+        source_deck.render_source_equations(
+            source,clipped_stage,[clipped])
