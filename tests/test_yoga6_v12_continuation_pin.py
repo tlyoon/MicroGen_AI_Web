@@ -34,3 +34,16 @@ def test_task_guard_is_fail_closed_for_changed_source():
     assert "CONTINUATION_PROMPT_CHANGED" in body
     assert "INTEGRATION_PACKAGE_CHANGED" in body
     assert "WRONG_OWNER" in body
+
+
+def test_sha_pinned_files_are_not_crlf_transformed_by_windows_git():
+    """Preserve the exact checked-out LF bytes on the GitHub Windows runner."""
+    attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8")
+    pinned = (
+        "scripts/Invoke-Yoga6LongHorizonCodexAutoV8.ps1",
+        "scripts/Run-Yoga6LongHorizonV8-Guard.ps1",
+        "scripts/Run-Yoga6LongHorizonV10-Guard.ps1",
+        "tests/test_yoga6_v12_continuation_pin.py",
+    )
+    rules = {line.strip() for line in attributes.splitlines()}
+    assert all(path + " -text" in rules for path in pinned)

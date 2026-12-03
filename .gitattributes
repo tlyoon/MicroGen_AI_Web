@@ -24,3 +24,8 @@ selenium_pipeline/development_academic_handoff_v6.py -text
 selenium_pipeline/development_continuity_executor_v71.py -text
 selenium_pipeline/development_continuity_recovery_registry_v71.json -text
 scripts/Invoke-Yoga6LongHorizonDEVV7.ps1 -text
+
+scripts/Invoke-Yoga6LongHorizonCodexAutoV8.ps1 -text
+scripts/Run-Yoga6LongHorizonV8-Guard.ps1 -text
+scripts/Run-Yoga6LongHorizonV10-Guard.ps1 -text
+tests/test_yoga6_v12_continuation_pin.py -text
