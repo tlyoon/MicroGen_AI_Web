@@ -28,6 +28,11 @@ import sys
 import time
 import uuid
 from typing import Any
+from .hp_engineering_source_evidence_v1 import (
+    DIRECTORY as PRIVATE_SOURCE_EVIDENCE_DIR,
+    stage_source_evidence,
+    verify_and_clear_source_evidence,
+)
 
 ROOT=Path(r"G:\My Drive\Serway\Serway_1_7")
 CAM=ROOT/".microgen_ch17_latest_hp_campaign_20261201"
@@ -275,6 +280,13 @@ Immutable source PDF path (READ ONLY): {task['source_path']}
 Original attempt receipt (READ ONLY): {task['old_receipt_path']}
 Repository main baseline: {base_sha}
 Isolated writable Git worktree: {worktree}
+SOURCE EVIDENCE ALREADY STAGED INSIDE YOUR ALLOWED SANDBOX: {worktree/PRIVATE_SOURCE_EVIDENCE_DIR}
+CRITICAL: Google Drive G: is inaccessible inside your Windows sandbox. Inspect
+LOCAL source.pdf, work_diagnostic and staged_candidate_diagnostic from the
+staged source evidence directory above. These are byte-for-byte copies
+SHA-pinned to the authoritative source; the original G: path is only an
+IDENTITY REFERENCE, never access/edit it directly. Any agent modification
+of staged evidence invalidates this repair and will be rejected.
 Recent protected CI failure evidence, if any: {ci_fail[:2500]}
 
 Deliver one GENERIC scientifically correct, reusable fix with targeted
@@ -324,6 +336,8 @@ def codex_once(current:dict,state:dict,*,ci_failure:str="")->bool:
     worktree=Path(current["worktree"])
     if not worktree.is_dir():
         raise RuntimeError("Missing isolated repair workspace")
+    if not (worktree/PRIVATE_SOURCE_EVIDENCE_DIR/"source.pdf").is_file():
+        raise RuntimeError("No SHA-pinned original textbook evidence in isolated Codex sandbox")
     if current.get("codex_reservation") and current["phase"]=="CODEX_RUNNING":
         raise RuntimeError("Previous Codex request outcome is unknown; do not repeat")
     token=str(uuid.uuid4())
@@ -389,6 +403,13 @@ def changed_files(worktree:Path)->list[str]:
 
 def run_local_tests(current:dict)->list[str]:
     worktree=Path(current["worktree"])
+    # The untrusted coding agent may NOT tamper with the original source
+    # snapshot even inside its disposable worktree. Validate byte hashes
+    # and remove temporary PDF/debug copies before inspecting code edits.
+    evidence=verify_and_clear_source_evidence(worktree,current["task"])
+    emit("SOURCE_EVIDENCE_UNMODIFIED_AND_REMOVED",key=current["key"],
+         sha=evidence["original_source_sha256"],
+         exhibits=evidence["evidence_files_sha_verified"])
     names=changed_files(worktree)
     if not names:raise RuntimeError("Codex produced no source/test improvement")
     # Sanity and source-bound regression gates. Protected Windows+Linux
@@ -502,6 +523,10 @@ def monitor_pr(current:dict,state:dict):
             emit("CI_FAILURE_WAIT_LAUNCH_BUDGET",key=current["key"])
             return
         current["ci_repairs"]=prior+1
+        # Old evidence was deleted after trusted local tests. Recreate an
+        # immutable snapshot for the bounded CI-fix session in the same
+        # isolated worktree, never grant drive access to the agent.
+        stage_source_evidence(Path(current["worktree"]),current["task"],JOBS,CAM)
         current["phase"]="CI_FIX_READY"
         save(state)
         if codex_once(current,state,ci_failure=ci_logs(current)):
@@ -591,6 +616,9 @@ def execute_tick(*,dry_run:bool=False)->dict:
          actual_failure=target["last_failure"],base=base[:12])
     try:
         ensure_worktree(current)
+        evidence=stage_source_evidence(Path(current["worktree"]),current["task"],JOBS,CAM)
+        emit("EXACT_ORIGINAL_PDF_SNAPSHOT_STAGED_FOR_CODEX",key=current["key"],
+             staged_dir=str(evidence))
         current["phase"]="CODEX_READY"
         save(state)
         if not codex_once(current,state):

@@ -38,3 +38,11 @@ Run one guarded engineering cycle: python -X utf8 -m selenium_pipeline.hp_unatte
 This mechanism genuinely launches a bounded coding agent if the installed Codex login, access, connection and quota are available. It cannot guarantee that an arbitrary scientific or provider blocker has a correct automated repair. Unknown provider outcomes, impossible original source crops, lost connectivity, and CI requiring human approval remain visible quarantined failures, not successful completions. No repeated manual prompts should be necessary for the safe classes that its tested coding agent can handle.
 
 The initial deployment must itself pass GitHub's protected Windows/Linux CI and merge to main. The scheduled launcher refuses to run unmerged code. Check the code branch, CI status, durable engineering events and actual verified MP4 receipts when assessing progress.
+
+
+## Windows coding sandbox access to original source PDFs
+The coding agent's Windows workspace-write sandbox may not allow it to open the user's mapped G: drive directly. The supervisor therefore creates a one-use private exhibit folder named .hp_source_evidence_v1 INSIDE the isolated current-main code worktree BEFORE a coding session starts. It includes an exact SHA-verified copy of the original subchapter PDF, at most a few permitted failed-slide artifacts and a sanitized prior error summary. It never copies API tokens or original provider/session claims.
+
+The exhibit folder is explicitly UNVERIFIED debug evidence other than its exact source-PDF bytes; Codex must not modify it. Before any code/test/PR acceptance, the independent supervisor checks the complete file list and every staged exhibit SHA, refuses tampered evidence, deletes the temporary source copy from the coding worktree, and only then scans source/tests changes. No coding agent is granted write access to the user's actual Drive PDF/figure directories. No temporary textbook or candidate PDF may be committed to GitHub.
+
+The helper is version controlled as selenium_pipeline/hp_engineering_source_evidence_v1.py and has independent mutation/no-copy/no-token regression tests. This protects source fidelity while enabling actual offline debugging of previously blocked sections such as 5.7.
