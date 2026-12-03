@@ -105,6 +105,61 @@ def test_safety_refusal_remains_a_separate_terminal_class(tmp_path):
     assert observed["found"] is False
 
 
+@pytest.mark.skipif(__import__("sys").platform != "win32", reason="PowerShell Windows native test")
+def test_native_provider_safety_stop_survives_log_rotation_and_restart(tmp_path):
+    import hashlib
+
+    original_log = tmp_path / "initial.log"
+    original_log.write_text("ERROR: This content was flagged for possible cybersecurity risk\n", encoding="utf-8")
+    refusal_sha = hashlib.sha256(original_log.read_bytes()).hexdigest().upper()
+    (tmp_path / "initial.txt").write_text("EXIT=0\n", encoding="utf-8")
+    driver = tmp_path / "safety-stop.ps1"
+    text = SCRIPT.read_text(encoding="utf-8")
+    start = text.index("function Stamp")
+    end = text.index("\ntry {", start)
+    driver.write_text(r"""
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+$root=$PSScriptRoot
+$repo=$root
+$prompt=$PSCommandPath
+$statePath=Join-Path $root 'ledger.json'
+$initial=Join-Path $root 'initial.txt'
+$initialLog=Join-Path $root 'initial.log'
+$integrator=$PSCommandPath
+# Keep the isolated CI test independent of optional PowerShell cmdlet autoload.
+# This is test-fixture-only; real SHA256 byte hashing is still performed.
+function Get-FileHash {
+    param([Parameter(Mandatory)][string]$LiteralPath, [string]$Algorithm='SHA256')
+    if($Algorithm -cne 'SHA256'){throw 'Unsupported hash algorithm in test fixture'}
+    $hasher=[Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes=[IO.File]::ReadAllBytes($LiteralPath)
+        $digest=[BitConverter]::ToString($hasher.ComputeHash($bytes)).Replace('-','')
+        return [pscustomobject]@{Hash=$digest}
+    } finally { $hasher.Dispose() }
+}
+$integratorHash=(Get-FileHash -LiteralPath $integrator).Hash
+$integrationState=$statePath
+$python='Invoke-OfflineIntegrationProbe'
+$Mode='Run'
+$maxTotal=64
+$OwnerConfirmedReset=$false
+function Get-CimInstance {}
+function Invoke-OfflineIntegrationProbe { [Console]::WriteLine('SOURCE_DISPATCH_REACHED'); exit 0 }
+""" + text[start:end] + "\nInvoke-ContinuationCycle\n", encoding="utf-8")
+    argv = ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", str(driver)]
+    first = subprocess.run(argv, capture_output=True, text=True, timeout=30)
+    assert first.returncode == 2, (first.stdout, first.stderr)
+    original_log.write_text("A subsequent log rotation contains no refusal.\n", encoding="utf-8")
+    second = subprocess.run(argv, capture_output=True, text=True, timeout=30)
+    assert second.returncode == 2, (second.stdout, second.stderr)
+    assert "SOURCE_DISPATCH_REACHED" not in second.stdout
+    state = json.loads((tmp_path / "ledger.json").read_text(encoding="utf-8"))
+    assert state["safety_stop"]["log_sha256"] == refusal_sha
+    assert state["safety_stop"]["launches"] == state["launches"] == 0
+
+
 def test_native_runner_checks_protected_mainline_branch_before_model_or_quota():
     text = SCRIPT.read_text(encoding="utf-8")
     assert text.count("--mode continue --repo") == 1

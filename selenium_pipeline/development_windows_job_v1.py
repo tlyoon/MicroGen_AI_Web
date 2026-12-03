@@ -3,6 +3,7 @@
 import ctypes
 from ctypes import wintypes
 import subprocess
+import time
 
 
 class _BasicLimit(ctypes.Structure):
@@ -23,7 +24,7 @@ class _ExtendedLimit(ctypes.Structure):
                 ("memory", ctypes.c_size_t * 4)]
 
 
-def run(command, *, cwd, env, stdout, stderr, timeout):
+def run(command, *, cwd, env, stdout, stderr, timeout, heartbeat=None):
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
     kernel.CreateJobObjectW.restype = wintypes.HANDLE
@@ -54,7 +55,19 @@ def run(command, *, cwd, env, stdout, stderr, timeout):
             raise ctypes.WinError(ctypes.get_last_error())
         if resume(int(process._handle)):
             raise RuntimeError("Could not resume the isolated DEV worker")
-        return process.wait(timeout=timeout)
+        if heartbeat is None:
+            return process.wait(timeout=timeout)
+        deadline = time.monotonic() + timeout
+        while True:
+            heartbeat(process.pid)
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise subprocess.TimeoutExpired(command, timeout)
+            try:
+                return process.wait(timeout=min(left, 15))
+            except subprocess.TimeoutExpired:
+                if time.monotonic() >= deadline:
+                    raise subprocess.TimeoutExpired(command, timeout) from None
     finally:
         kernel.CloseHandle(job)
         if process is not None:
