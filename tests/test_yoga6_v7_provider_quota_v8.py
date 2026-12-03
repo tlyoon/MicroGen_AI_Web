@@ -127,6 +127,18 @@ $statePath=Join-Path $root 'ledger.json'
 $initial=Join-Path $root 'initial.txt'
 $initialLog=Join-Path $root 'initial.log'
 $integrator=$PSCommandPath
+# Keep the isolated CI test independent of optional PowerShell cmdlet autoload.
+# This is test-fixture-only; real SHA256 byte hashing is still performed.
+function Get-FileHash {
+    param([Parameter(Mandatory)][string]$LiteralPath, [string]$Algorithm='SHA256')
+    if($Algorithm -cne 'SHA256'){throw 'Unsupported hash algorithm in test fixture'}
+    $hasher=[Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes=[IO.File]::ReadAllBytes($LiteralPath)
+        $digest=[BitConverter]::ToString($hasher.ComputeHash($bytes)).Replace('-','')
+        return [pscustomobject]@{Hash=$digest}
+    } finally { $hasher.Dispose() }
+}
 $integratorHash=(Get-FileHash -LiteralPath $integrator).Hash
 $integrationState=$statePath
 $python='Invoke-OfflineIntegrationProbe'

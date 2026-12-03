@@ -2438,6 +2438,34 @@
       "environment": "Yoga6 Windows Python 3.12, exact-source provider-free proof",
       "retry_policy": "Keep original admission, quarantine uncertain dispatch, hold stale exact-head claims, and advance independent work. Require original Codex authorization and durable backoff for a resumption. Escalate identical blockers.",
       "enabled": true
+    },
+    {
+      "id": "YOGA6_V11_EXACT_HEAD_WINDOWS_CI_FAILURE_20261203",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_V11_EXACT_HEAD_WINDOWS_CI_FAILURE",
+      "mechanism": "RESERVE_ISOLATED_CI_REPAIR_AND_ATTEST_FAST_FORWARD",
+      "classification": "REQUIRED_WINDOWS_CI_FAILED_WHILE_ORIGINAL_DRAFT_AWAITED_PROTECTED_MERGE",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Exact owner SID and source package pins, original COMPLETE record and Windows evidence, protected main, and a fresh attributable failure in the latest exact-head workflow attempt.",
+      "verification_test": "tests/test_yoga6_v7_ci_followup.py",
+      "last_verified_date": "2026-12-03",
+      "environment": "Physical Yoga6 Windows using native Git, PowerShell, and an isolated bare remote with recorded-shape GitHub API responses.",
+      "retry_policy": "Reserve isolated work and Windows tests. Charge combined launch counters. Allow one authoring launch per task and two follow-ups per PR. Hold uncertain outcomes. The owner invokes the fast-forward update and protected merge separately.",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V11_WINDOWS_QA_RECEIPT_INTERRUPTED_20261203",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_V11_WINDOWS_QA_RECEIPT_INTERRUPTED",
+      "mechanism": "RECONCILE_NATIVE_WINDOWS_QA_AND_RESUME_EXACT_SOURCE",
+      "classification": "PYTEST_EXIT_WITNESS_SURVIVES_WRAPPER_OR_CONTROLLER_INTERRUPTION",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Pin the checkout, full source manifest, executable, test paths and local QA lease. A passing receipt requires native pytest exit zero and terminal output. The historical QA2 exception requires the exact owner-pinned original evidence packet.",
+      "verification_test": "tests/test_yoga6_v7_windows_qa.py",
+      "last_verified_date": "2026-12-03",
+      "environment": "Physical Yoga6 Windows, Python 3.12, native kill-on-close Windows Job Object",
+      "retry_policy": "Reuse an attested native result. Retry one contained offline infrastructure interruption. Hold source drift, exhausted infrastructure errors and uncertain model requests independently.",
+      "enabled": true
     }
   ]
 }

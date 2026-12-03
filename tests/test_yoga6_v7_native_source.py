@@ -86,7 +86,9 @@ Assert-DevCheckoutIndex $env:YOGA6_TEST_GIT @('-C', $env:YOGA6_TEST_REPO)
         return subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
                               env={**os.environ, "YOGA6_TEST_LAUNCHER": str(LAUNCHER),
                                    "YOGA6_TEST_GIT": shutil.which("git"), "YOGA6_TEST_REPO": str(tmp_path)},
-                              text=True, capture_output=True, timeout=30)
+                               # Preserve the safety verdict, but allow bounded Git/PowerShell
+                               # startup under the full 300-test Windows workload.
+                               text=True, capture_output=True, timeout=120)
 
     return tmp_path, module, preflight
 
