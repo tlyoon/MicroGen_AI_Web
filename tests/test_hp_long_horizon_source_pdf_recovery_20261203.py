@@ -166,3 +166,34 @@ def test_original_source_equation_pixels_were_not_rewritten(tmp_path):
             pix=doc[item["page"]-1].get_pixmap(
                 matrix=fitz.Matrix(2,2),clip=clip,alpha=False)
             assert hashlib.sha256(pix.samples).hexdigest()==item["pdf_pixel_witness_sha256"]
+
+
+
+def test_overlapping_pdf_page_excludes_previous_and_following_sections(tmp_path):
+    doc=fitz.open()
+    pg=doc.new_page(width=612,height=792)
+    pg.insert_text((40,35),"2.1 Position, Velocity, and Speed of a Particle 21")
+    pg.insert_text((40,95),
+        "The preceding subsection gives unrelated material that is not part of this lecture.")
+    pg.insert_text((40,170),"2.1 Position, Velocity, and Speed of a Particle")
+    pg.insert_text((40,230),
+        "The displacement of a particle is a change of position over a time interval.")
+    pg.insert_text((40,505),"2.2 Instantaneous Velocity and Speed")
+    pg.insert_text((40,553),
+        "The following subsection must never be silently included in this lesson.")
+    path=tmp_path/"overlap.pdf"
+    doc.save(path);doc.close()
+    pieces=deck.scoped_page_text(path,"2.1")
+    assert len(pieces)==1
+    assert "displacement of a particle" in pieces[0]
+    assert "preceding subsection" not in pieces[0]
+    assert "following subsection" not in pieces[0]
+
+
+def test_missing_original_section_heading_fails_closed(tmp_path):
+    doc=fitz.open()
+    pg=doc.new_page()
+    pg.insert_text((40,70),"2.1 Position, Velocity, and Speed of a Particle")
+    path=tmp_path/"wrong_title.pdf";doc.save(path);doc.close()
+    with pytest.raises(ValueError,match="section title|not identifiable"):
+        deck.scoped_page_text(path,"3.4")

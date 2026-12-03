@@ -93,26 +93,53 @@ def figure_ids(figures: list[dict]) -> list[str]:
 
 
 def scoped_page_text(source: Path, key: str) -> list[str]:
-    """Respect section start/next-section boundaries when exact headings exist."""
+    """Reject source text outside the actual printed subsection boundaries.
+
+    Source PDFs frequently begin or end with overlapping material from
+    *another* subsection. An enclosing page header may repeat the target
+    title while the actual subsection begins much later on that page.
+    Selecting the LAST exact matching heading on the first eligible page
+    avoids silently teaching the preceding topic as current course content.
+    """
     pages=[]
+    title=_subject_name(source,key)
+    normalized_title=re.sub(r"\W+","",title.lower())
     nxt=".".join([key.split(".")[0],str(int(key.split(".")[1])+1)])
+    started=False
+    ended=False
     with fitz.open(source) as doc:
         for p in doc:
             raw=p.get_text("text",sort=False)
-            # Remove recurring printed page headers before reading prose.
             raw=re.sub(r"(?m)^\s*\d{1,3}\s+Chapter\s+\d+[^\n]{0,110}\n","",raw)
+            # Exclude the repeated running header's numeric page number.
             raw=re.sub(r"(?m)^\s*[\u2009\u00a0\t]*"+re.escape(key)+r"\s+[^\n]{8,105}\s+\d{1,3}\s*$","",raw)
-            # Full copyright notices are not lecture content.
             cut=re.search(r"Copyright\s+\d{4}\s+Cengage",raw,flags=re.I)
             if cut:raw=raw[:cut.start()]
-            # Next subsection's printed title is a strong boundary, but
-            # example/equation references inside prose are not.
-            next_heading=re.search(
-                rf"(?m)^\s*[\u2009\u00a0\u2007]*{re.escape(nxt)}"
-                rf"[\s\u2009]+[A-Z][a-zA-Z].{{3,90}}$",
+            if ended:
+                pages.append("")
+                continue
+            if not started:
+                candidates=[]
+                for heading in re.finditer(
+                    rf"(?m)^[^\S\n]*{re.escape(key)}[^\S\n]+[A-Z][^\n]{{6,130}}",raw):
+                    actual=re.sub(r"\W+","",clean_source_text(heading.group()).lower())
+                    if normalized_title and normalized_title in actual:
+                        candidates.append(heading)
+                if not candidates:
+                    pages.append("")
+                    continue
+                raw=raw[candidates[-1].start():]
+                started=True
+            # Recognize a *line heading*, not an in-prose Eq. 2.2 reference.
+            following=re.search(
+                rf"(?m)^[^\S\n]*{re.escape(nxt)}[^\S\n]+[A-Z][^\n]{{5,110}}$",
                 raw)
-            if next_heading:raw=raw[:next_heading.start()]
+            if following:
+                raw=raw[:following.start()]
+                ended=True
             pages.append(raw)
+    if not started:
+        raise ValueError(f"Original subsection {key} boundary not identifiable")
     return pages
 
 

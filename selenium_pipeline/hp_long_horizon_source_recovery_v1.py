@@ -41,17 +41,20 @@ REPORT=CAM/"hp_long_horizon_source_recovery_v1_history.jsonl"
 ARTIFACTS=CAM/"source_bound_auto_recovery_v1"
 POLICY={
  "2.1":("position","displacement","distance","average velocity","average speed"),
- "2.8":("gravity","free","fall"),
+ "2.8":("free","fall","gravity"),
+ "2.9":("kinematic","calculus"),
+ "3.1":("coordinate","position"),
  "3.4":("component","vector","unit"),
  "5.2":("inertia","first law"),
  "5.4":("force","acceleration","mass"),
+ "5.5":("gravitational","weight"),
  "5.6":("third law","force"),
- "5.7":("force","model"),
- "6.3":("friction",),
- "6.4":("force",),
- "7.3":("work","energy"),
- "7.4":("energy",),
- "7.9":("power","energy"),
+ "5.7":("newton","second law"),
+ "6.3":("accelerated","frame"),
+ "6.4":("resistive","force"),
+ "7.3":("scalar product","vector"),
+ "7.4":("varying force","work"),
+ "7.9":("energy","equilibrium"),
 }
 
 def utc():return dt.datetime.now(dt.timezone.utc).isoformat()
