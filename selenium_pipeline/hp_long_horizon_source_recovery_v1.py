@@ -31,6 +31,7 @@ from .runner import valid,slide_pages,completed_lecture
 from .hp_source_figure_handoff_repair_v1 import (
     reconcile_source_figure_handoff,confirmed_presend_manifest_failure,
 )
+from .hp_saved_narration_guard_v1 import verify_rejected_saved_narration
 
 ROOT=Path(r"G:\My Drive\Serway\Serway_1_7")
 CAM=ROOT/".microgen_ch17_latest_hp_campaign_20261201"
@@ -236,15 +237,18 @@ def promote_candidate(stage:Path,source:Path,key:str,science:dict):
  persistent_write(source.parent/"source_excerpt_lecture_provenance_v1.json",provenance)
  return provenance
 
-def _run_worker(key:str,job:dict,entry:dict):
+def _run_worker(key:str,job:dict,entry:dict,*,start_stage:str="narration"):
+ if start_stage not in ("narration","script_qa"):
+  raise ValueError("Unsupported HP source-bound stage resume")
  log=CAM/"logs"/("latest_"+key.replace(".","_")+"_autonomous_source_video_v1.log")
  commands=[str(PY),"-X","utf8","-u","-m","selenium_pipeline",
   "--source-root",str(ROOT),"--subchapter",key,
-  "--from-stage","narration","--through-stage","video",
+  "--from-stage",start_stage,"--through-stage","video",
   "--communication-mode","selenium",
   "--tts-model","gemini-3.8-flash-lite-tts",
   "--tts-qa-model","gemini-3.8-flash","--tts-qa-threshold","99"]
  entry["command"]=commands
+ entry["from_stage"]=start_stage
  entry["status"]="WORKER_RESERVED_NO_REPEAT"
  persistent_write(STATUS,entry)
  env=os.environ.copy()
@@ -269,6 +273,98 @@ def _run_worker(key:str,job:dict,entry:dict):
  persistent_write(STATUS,entry)
  note("PRODUCTION_ATTEMPT_TERMINATED",key,status)
  return status
+
+def resume_complete_saved_narration_after_qa_rejection(
+        previous:dict,jobs:dict)->bool:
+ """Recover the completed, already-submitted narration response without
+ any new Gemini narration Send. Continue at stock SCRIPT_QA, not NARRATION.
+ Every attempt has a durable one-time reservation before moving files.
+ """
+ if previous.get("status")!="EXITED_1" or previous.get("worker_exit_code")!=1:
+  return False
+ key=previous.get("subchapter")
+ if not key or key not in jobs:return False
+ job=jobs[key]
+ src=ROOT/key.split(".")[0]/key/"source.pdf"
+ folder=src.parent
+ work=folder/".microgen_work"
+ prior_log=CAM/"logs"/("latest_"+key.replace(".","_")+"_autonomous_source_video_v1.log")
+ resume=ARTIFACTS/("saved_gemini_narration_no_replay_"+key.replace(".","_")+".json")
+ if resume.exists() or not (work/"script.rejected_selenium_attempt_1.txt").is_file():
+  return False
+ if not _allowed(key,job):
+  return False
+ if worker_alive():
+  note("SAVED_NARRATION_RECOVERY_WAIT_SINGLE_WORKER",key)
+  return False
+ # Preserve the historical slide request claim rather than issuing a new
+ # slides-generation request; this is a NARRATION saved-response recovery.
+ old_claim=previous_claims(job["source_sha256"])
+ if len(old_claim)!=1 or old_claim[0].get("model") not in ("neon","hydrogen"):
+  return False
+ if old_claim[0].get("status") not in ("SEND_MAY_HAVE_OCCURRED","RESPONSE_CAPTURED"):
+  return False
+ evidence=verify_rejected_saved_narration(
+   source=src,work=work,section=folder,prior_log=prior_log,
+   prior_status=previous["status"],
+   prior_worker_exit=previous.get("worker_exit_code"),
+   expected_source_sha256=job["source_sha256"])
+ if not evidence:return False
+ if worker_alive():
+  note("SAVED_NARRATION_RECOVERY_RACE_AVOIDED",key)
+  return False
+ ARTIFACTS.mkdir(parents=True,exist_ok=True)
+ entry={
+   "subchapter":key,
+   "status":"SAVED_GEMINI_NARRATION_RESERVED_NO_REPLAY",
+   "reserved":True,
+   "at_utc":utc(),
+   "source_sha256":job["source_sha256"],
+   "code_sha":cmdgit("rev-parse","HEAD",timeout=10),
+   "prior_worker_failed_narration_after_saved_response":True,
+   "prior_original_gemini_slide_claim_preserved":True,
+   "original_slide_send_replays":0,
+   "original_narration_send_replays":0,
+   "start_from_script_qa_only":True,
+   "saved_original_gemini_response":evidence,
+ }
+ # Both the current controller and all related HP work use the same shared
+ # Windows file lock; the durable O_EXCL reservation additionally protects
+ # a crash or Task Scheduler relaunch with uncertain provider outcomes.
+ try:
+  fd=os.open(str(resume),os.O_CREAT|os.O_EXCL|os.O_WRONLY)
+ except FileExistsError:return False
+ with os.fdopen(fd,"w",encoding="utf8") as stream:
+  json.dump(entry,stream,indent=2)
+  stream.flush()
+  os.fsync(stream.fileno())
+ try:
+  original=Path(evidence["candidate"])
+  pending=work/".script.txt.saved_gemini_no_replay_pending"
+  if pending.exists() or (work/"script.txt").exists():
+   raise RuntimeError("Existing narration emerged after reservation")
+  shutil.copy2(original,pending)
+  if sha(pending)!=evidence["script_sha256"]:
+   raise RuntimeError("Saved Gemini narration changed during handoff")
+  os.replace(pending,work/"script.txt")
+  persistent_write(work/"source_bound_saved_gemini_narration_v1.json",{
+    **evidence,
+    "candidate_preserved":True,
+    "new_Gemini_narration_sends":0,
+    "entrypoint":"hp_long_horizon_source_recovery_v1",
+    "requested_first_stage":"script_qa",
+    "at_utc":utc(),
+  })
+  note("SAVED_COMPLETE_GEMINI_NARRATION_REUSED_WITH_ZERO_NEW_SENDS",
+       key,evidence["script_sha256"])
+  _run_worker(key,job,entry,start_stage="script_qa")
+ except Exception as ex:
+  entry["status"]="SAVED_NARRATION_RECOVERY_QUARANTINED_NO_REPEAT"
+  entry["error"]=type(ex).__name__+": "+str(ex)[:300]
+  persistent_write(STATUS,entry)
+  note("SAVED_NARRATION_RESUME_BLOCKED",key,entry["error"])
+ return True
+
 
 def resume_verified_presend_source_figure_handoff(previous:dict,jobs:dict)->bool:
  """Resume only an old failed graphics preflight with proof no Gemini Send.
@@ -356,6 +452,10 @@ def tick(prepare_only:bool=False):
    note("UNFINISHED_CLAIM_QUARANTINED",previous.get("subchapter",""),
         "previous process may have submitted a request; scan remaining jobs")
   jobs=_jobs_by_key()
+  if not prepare_only and resume_complete_saved_narration_after_qa_rejection(previous,jobs):
+   # Use the exact previously captured Gemini script. TTS/MP4 are still
+   # subject to all stock QA gates. NEVER submit another narration Send.
+   return
   if not prepare_only and resume_verified_presend_source_figure_handoff(previous,jobs):
    # A proven pre-Send local failure has been repaired and exactly one
    # original-source lecture run has been launched. Skip all other work.
