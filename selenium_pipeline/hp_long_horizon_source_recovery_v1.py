@@ -450,6 +450,248 @@ def reconcile_reserved_stage_publication(
    "delivery_status":"STAGED_ONLY_NOT_COMPLETED"}
 
 
+def _source_only_stage_assets(stage:Path,proof:dict,
+                              expected_source:str)->list[str]:
+ """Return a verified local stage's publishable, provider-free assets."""
+ stage=Path(stage)
+ assets=["slides.tex","slides.pdf"]
+ equations=proof.get("original_equations")
+ if not isinstance(equations,list):
+  raise ValueError("Invalid source-only stage equation inventory")
+ for equation in equations:
+  name=equation.get("filename")
+  if (not isinstance(name,str) or Path(name).name!=name
+       or not name.lower().endswith(".png")
+       or equation.get("source_sha256")!=expected_source):
+   raise ValueError("Unsafe source-only stage equation identity")
+  assets.append(name)
+ if len(assets)!=len(set(assets)):
+  raise ValueError("Duplicate source-only stage publication asset")
+ expected={
+   "slides.tex":proof.get("slide_tex_sha256"),
+   "slides.pdf":proof.get("slide_pdf_sha256"),
+ }
+ expected.update({row["filename"]:row.get("sha256") for row in equations})
+ for name in assets:
+  path=stage/name
+  digest=expected.get(name)
+  if (not path.is_file() or path.is_symlink()
+       or not isinstance(digest,str) or len(digest)!=64
+       or sha(path)!=digest):
+   raise ValueError("Source-only stage asset SHA mismatch: "+name)
+ return assets
+
+
+def _rebuildable_reserved_stage(stage:Path,source:Path,key:str,
+                                attempt:dict)->tuple[dict,list[str]]:
+ """Authenticate an old local stage without accepting its old science gate.
+
+ A later source-bound algorithm may correctly reject the old storyboard.  It
+ is safe to rebuild that *local* zero-provider stage only when every old byte
+ and the immutable source still match the reservation.  Provider outcome and
+ narration authorization are deliberately outside this helper.
+ """
+ stage,source=Path(stage),Path(source)
+ work=source.parent/".microgen_work"
+ if (attempt.get("reserved") is not True
+       or attempt.get("status") not in (
+          "RECOVERY_RESERVED_NO_REPLAY","BLOCKED_PUBLISH_AFTER_RESERVATION")
+       or attempt.get("subchapter")!=key):
+  raise ValueError("No rebuildable reserved no-replay stage receipt")
+ expected=attempt.get("source_sha256")
+ if (not isinstance(expected,str) or len(expected)!=64
+       or sha(source)!=expected):
+  raise ValueError("Reserved rebuild source identity mismatch")
+ proof_path=stage/"source_excerpt_deck_verification_v1.json"
+ if not proof_path.is_file() or proof_path.is_symlink():
+  raise ValueError("Reserved rebuild stage proof absent")
+ proof=json.loads(proof_path.read_text(encoding="utf8"))
+ equations=proof.get("original_equations")
+ if (proof.get("status")!="ORIGINAL_PDF_EXCERPT_DECK_STAGED_VERIFIED"
+       or proof.get("delivery_status")!="STAGED_ONLY_NOT_COMPLETED"
+       or proof.get("subchapter")!=key
+       or proof.get("source_sha256")!=expected
+       or proof.get("new_gemini_slide_requests")!=0
+       or proof.get("slides")!=18
+       or proof.get("original_source_figure_chain")!="PASS"
+       or proof.get("rendered_original_source_figure_chain")!="PASS"
+       or not isinstance(equations,list)
+       or proof.get("source_equation_count")!=len(equations)
+       or not candidate_current(stage,key,expected)):
+  raise ValueError("Reserved rebuild candidate identity is stale")
+ staged_source=stage/"source.pdf"
+ if (not staged_source.is_file() or staged_source.is_symlink()
+       or sha(staged_source)!=expected
+       or not (work/"source.pdf").is_file()
+       or (work/"source.pdf").is_symlink()
+       or sha(work/"source.pdf")!=expected):
+  raise ValueError("Reserved rebuild original PDF identity mismatch")
+ required=_proof_required_figures(proof)
+ if verify_figure_crops(stage)["status"] not in (
+       "ALL_PRINTED_SOURCE_FIGURE_CROPS_VERIFIED","NO_PRINTED_FIGURES"):
+  raise ValueError("Reserved rebuild source crops are unverified")
+ if verify_rendered_pdf_source_figures(
+       stage,required_figures=required)["status"] not in (
+       "SOURCE_CAPTION_PNG_LATEX_RENDERED_PDF_CHAIN_VERIFIED",
+       "NO_REQUIRED_SOURCE_FIGURES"):
+  raise ValueError("Reserved rebuild rendered source figures are unverified")
+ assets=_source_only_stage_assets(stage,proof,expected)
+ # A saved or attempted narration is tied to the old deck.  Without an
+ # independent provider log proving no Send, this path must never touch it.
+ protected=("script.txt","gemini_narration_transport_attempts.json")
+ if any((folder/name).exists() or (folder/name).is_symlink()
+        for folder in (work,source.parent) for name in protected):
+  raise ValueError("Reserved rebuild blocked by narration/provider evidence")
+ completion=source.parent/".microgen_completion.json"
+ if completion.exists() or completion.is_symlink():
+  raise ValueError("Reserved rebuild cannot alter a completed lecture")
+ return proof,assets
+
+
+def _preflight_repaired_stage_targets(source:Path,stage:Path,
+                                      proof:dict,assets:list[str])->None:
+ """Never mutate work when published/user output conflicts with repair."""
+ source,stage=Path(source),Path(stage)
+ section=source.parent
+ for name in assets:
+  target=section/name
+  if target.exists() or target.is_symlink():
+   if (target.is_symlink() or not target.is_file()
+         or sha(target)!=sha(stage/name)):
+    raise RuntimeError("Never overwrite mismatched repaired artifact: "+name)
+ provenance=section/"source_excerpt_lecture_provenance_v1.json"
+ if provenance.exists() or provenance.is_symlink():
+  if provenance.is_symlink() or not provenance.is_file():
+   raise RuntimeError("Unsafe repaired source deck provenance")
+  existing=json.loads(provenance.read_text(encoding="utf8"))
+  expected={
+    "method":"ORIGINAL_PDF_EXCERPT_DECK_ZERO_GEMINI_SLIDE_SENDS",
+    "source_sha256":proof["source_sha256"],
+    "subchapter":proof["subchapter"],
+    "slides_pdf_sha256":proof["slide_pdf_sha256"],
+    "slides_tex_sha256":proof["slide_tex_sha256"],
+    "new_slide_requests":0,
+  }
+  for field,value in expected.items():
+   if existing.get(field)!=value:
+    raise RuntimeError("Existing repaired provenance mismatch: "+field)
+
+
+def _replace_invalid_reserved_work_stage(
+        old_stage:Path,new_stage:Path,source:Path,
+        old_assets:list[str],new_assets:list[str])->None:
+ """Crash-resumably replace only bytes authenticated to old/new stages."""
+ old_stage,new_stage=Path(old_stage),Path(new_stage)
+ work=Path(source).parent/".microgen_work"
+ if set(old_assets)!=set(new_assets):
+  raise ValueError("Source-only rebuild changed publication asset inventory")
+ pending=[]
+ for name in new_assets:
+  working=work/name
+  if not working.is_file() or working.is_symlink():
+   raise ValueError("Reserved work asset absent or unsafe: "+name)
+  digest=sha(working)
+  old_digest,new_digest=sha(old_stage/name),sha(new_stage/name)
+  if digest not in (old_digest,new_digest):
+   raise ValueError("Reserved work contains unknown bytes: "+name)
+  if digest==new_digest:
+   continue
+  temp=working.with_name("."+working.name+".reserved_source_rebuild_pending")
+  if temp.exists() or temp.is_symlink():
+   if temp.is_symlink() or not temp.is_file() or sha(temp)!=new_digest:
+    raise RuntimeError("Unreconciled reserved source rebuild: "+name)
+  else:
+   shutil.copy2(new_stage/name,temp)
+   if sha(temp)!=new_digest:
+    raise RuntimeError("Reserved source rebuild copy changed: "+name)
+  pending.append((name,temp,new_digest))
+ # Every replacement has been prepared and verified before the first swap.
+ # A crash between swaps leaves only an old/new mixture, which the next tick
+ # recognizes and finishes; no third-party or unknown bytes are accepted.
+ for name,temp,new_digest in pending:
+  os.replace(temp,work/name)
+  if sha(work/name)!=new_digest:
+   raise RuntimeError("Reserved source rebuild handoff changed: "+name)
+ for name in new_assets:
+  if sha(work/name)!=sha(new_stage/name):
+   raise RuntimeError("Reserved source rebuild is incomplete: "+name)
+
+
+def reconcile_reserved_stage_with_source_rebuild(
+        reserved_stage:Path,source:Path,key:str,attempt:dict,
+        current_code_sha:str,*,required_concepts:tuple[str,...]|list[str])->dict:
+ """Reconcile a reserved claim, rebuilding only a rejected local PDF stage.
+
+ The provider reservation is never reset and no narration/model worker is
+ called.  A stage that still satisfies today's full source/science gate is
+ published byte-for-byte through the ordinary reconciler.  Only a currently
+ rejected but otherwise authenticated zero-Send stage may be superseded by a
+ new immutable source-only stage bound to the current code SHA.
+ """
+ reserved_stage,source=Path(reserved_stage),Path(source)
+ expected=attempt.get("source_sha256")
+ creating_code=attempt.get("code_sha")
+ if reserved_stage!=candidate_stage_path(key,expected,creating_code):
+  raise ValueError("Reserved stage path does not match creating receipt")
+ current_stage=candidate_stage_path(key,expected,current_code_sha)
+ if current_stage==reserved_stage:
+  return reconcile_reserved_stage_publication(
+      reserved_stage,source,key,attempt)
+
+ old_proof,old_assets=_rebuildable_reserved_stage(
+     reserved_stage,source,key,attempt)
+ try:
+  validate_source_bound_stage(
+      reserved_stage,source,key,old_proof)
+  science_and_visual_gate(reserved_stage,key)
+ except ValueError as old_gate_error:
+  # Rebuilding is authorized only because the present source/science gate
+  # rejected the old local bytes.  Do not catch publication, I/O, provider,
+  # or destination conflicts and reinterpret them as permission to rebuild.
+  old_gate_failure=type(old_gate_error).__name__+": "+str(old_gate_error)[:300]
+ else:
+  return reconcile_reserved_stage_publication(
+      reserved_stage,source,key,attempt)
+
+ current_proof_path=current_stage/"source_excerpt_deck_verification_v1.json"
+ if current_proof_path.is_symlink():
+  raise RuntimeError("Current repaired reserved stage proof is unsafe")
+ if not candidate_current(current_stage,key,expected):
+  if current_stage.exists() or current_stage.is_symlink():
+   raise RuntimeError("Current repaired reserved stage exists but is invalid")
+  proof=render_source_deck(
+      source,source.parent/".microgen_work",current_stage,key,expected,
+      required_concepts=required_concepts)
+  persistent_write(
+      current_proof_path,proof)
+ else:
+  proof=json.loads(current_proof_path.read_text(encoding="utf8"))
+ if (proof.get("status")!="ORIGINAL_PDF_EXCERPT_DECK_STAGED_VERIFIED"
+       or proof.get("delivery_status")!="STAGED_ONLY_NOT_COMPLETED"
+       or proof.get("new_gemini_slide_requests")!=0
+       or proof.get("source_sha256")!=expected
+       or proof.get("subchapter")!=key):
+  raise ValueError("Repaired reserved stage is not zero-Send and staged-only")
+ validate_source_bound_stage(current_stage,source,key,proof)
+ science=science_and_visual_gate(current_stage,key)
+ if science.get("full_lecture_production")!="NOT_STARTED":
+  raise ValueError("Repaired reserved stage passed an invalid completion gate")
+ new_assets=_source_only_stage_assets(current_stage,proof,expected)
+ _preflight_repaired_stage_targets(source,current_stage,proof,new_assets)
+ _replace_invalid_reserved_work_stage(
+     reserved_stage,current_stage,source,old_assets,new_assets)
+ result=reconcile_reserved_stage_publication(
+     current_stage,source,key,attempt)
+ return {
+   **result,
+   "status":"RESERVED_SOURCE_STAGE_REBUILT_AND_RECONCILED_NO_PROVIDER_REPLAY",
+   "local_source_stage_rebuilt":True,
+   "superseded_stage":reserved_stage.name,
+   "reconciled_stage":current_stage.name,
+   "superseded_stage_gate_error":old_gate_failure,
+ }
+
+
 def _run_worker(key:str,job:dict,entry:dict,*,start_stage:str="narration"):
  if start_stage not in ("narration","script_qa"):
   raise ValueError("Unsupported HP source-bound stage resume")
@@ -709,8 +951,9 @@ def tick(prepare_only:bool=False):
      if ((work/"slides.tex").is_file() and (work/"slides.pdf").is_file()
            and candidate_current(reserved_stage,key,job["source_sha256"])):
       try:
-       reconciled=reconcile_reserved_stage_publication(
-         reserved_stage,src,key,attempt)
+       reconciled=reconcile_reserved_stage_with_source_rebuild(
+         reserved_stage,src,key,attempt,head,
+         required_concepts=POLICY[key])
        persistent_write(ARTIFACTS/(
          "provider_claim_stage_reconciliation_"+key.replace(".","_")+".json"),
          {**reconciled,"reconciled_at_utc":utc(),"code_sha":head})
