@@ -33,6 +33,7 @@ def _reserved_stage(tmp_path,monkeypatch):
     ledger={"source_sha256":recovery.sha(section/"source.pdf"),
             "figures":[{"filename":"Figure 7.7.png"}]}
     (work/"source_figure_chain_v1.json").write_text(json.dumps(ledger))
+    (stage/"source_figure_chain_v1.json").write_text(json.dumps(ledger))
     proof={
         "status":"ORIGINAL_PDF_EXCERPT_DECK_STAGED_VERIFIED",
         "delivery_status":"STAGED_ONLY_NOT_COMPLETED",
@@ -44,6 +45,9 @@ def _reserved_stage(tmp_path,monkeypatch):
         "source_figure_count":1,
         "figure_ids":["7.7"],
         "source_equation_count":1,
+        "slides":18,
+        "original_source_figure_chain":"PASS",
+        "rendered_original_source_figure_chain":"PASS",
         "original_equations":[{
             "id":"7.7","page":1,"clip_bbox":[1,1,20,20],
             "filename":"Equation 7.7.png",
@@ -86,6 +90,37 @@ def _reserved_stage(tmp_path,monkeypatch):
                 "published":published}
     monkeypatch.setattr(recovery,"reconcile_source_figure_handoff",handoff)
     return section,work,stage,proof,attempt
+
+
+def _claim_bound_stage(tmp_path,monkeypatch):
+    section,work,stage,proof,attempt=_reserved_stage(tmp_path,monkeypatch)
+    monkeypatch.setattr(recovery,"ARTIFACTS",tmp_path/"campaign")
+    reserved=recovery.candidate_stage_path(
+        "7.4",proof["source_sha256"],attempt["code_sha"])
+    stage.rename(reserved)
+    return section,work,reserved,proof,attempt
+
+
+def _source_only_repaired_renderer(old_stage,*,keep_cross_boundary=False):
+    def render(source,work,stage,key,expected_source_sha256,**_):
+        stage.mkdir(parents=True)
+        for name in ("source.pdf","source_figure_chain_v1.json",
+                     "Equation 7.7.png"):
+            shutil.copy2(old_stage/name,stage/name)
+        (stage/"slides.tex").write_bytes(b"corrected scoped source-only latex")
+        (stage/"slides.pdf").write_bytes(
+            b"%PDF-corrected scoped source-only rendered deck")
+        old=json.loads((old_stage/
+            "source_excerpt_deck_verification_v1.json").read_text())
+        proof={**old,
+            "figure_ids":(["7.7","7.13"] if keep_cross_boundary
+                          else ["7.7"]),
+            "source_figure_count":(2 if keep_cross_boundary else 1),
+            "slide_tex_sha256":recovery.sha(stage/"slides.tex"),
+            "slide_pdf_sha256":recovery.sha(stage/"slides.pdf"),
+        }
+        return proof
+    return render
 
 
 def test_reserved_7_4_stage_is_published_without_replay_or_completion(
@@ -152,6 +187,123 @@ def test_next_subsection_figure_fault_preserves_reservation_and_gate(
     assert attempt["reserved"] is True
 
 
+def test_cross_subsection_reserved_stage_rebuilds_locally_without_replay(
+        tmp_path,monkeypatch):
+    section,work,stage,_,attempt=_claim_bound_stage(tmp_path,monkeypatch)
+    path=stage/"source_excerpt_deck_verification_v1.json"
+    old=json.loads(path.read_text())
+    old["figure_ids"]=["7.7","7.13"]
+    old["source_figure_count"]=2
+    path.write_text(json.dumps(old))
+    old_deck_sha=recovery.sha(stage/"slides.pdf")
+    monkeypatch.setattr(recovery,"render_source_deck",
+        _source_only_repaired_renderer(stage))
+    monkeypatch.setattr(recovery,"_run_worker",lambda *a,**k:
+        pytest.fail("source-only stage repair must not start narration"))
+    current_code="b"*40
+
+    result=recovery.reconcile_reserved_stage_with_source_rebuild(
+        stage,section/"source.pdf","7.4",attempt,current_code,
+        required_concepts=("varying force","work"))
+
+    current=recovery.candidate_stage_path(
+        "7.4",attempt["source_sha256"],current_code)
+    assert result["status"]==(
+        "RESERVED_SOURCE_STAGE_REBUILT_AND_RECONCILED_NO_PROVIDER_REPLAY")
+    assert result["local_source_stage_rebuilt"] is True
+    assert result["provider_outcome"]=="UNKNOWN_PRESERVED"
+    assert result["provider_submission_replay_authorized"] is False
+    assert result["narration_started_by_reconciliation"] is False
+    assert result["completion_authorized"] is False
+    assert result["delivery_status"]=="STAGED_ONLY_NOT_COMPLETED"
+    assert recovery.sha(stage/"slides.pdf")==old_deck_sha
+    assert recovery.sha(work/"slides.pdf")==recovery.sha(current/"slides.pdf")
+    assert recovery.sha(section/"slides.pdf")==recovery.sha(current/"slides.pdf")
+    assert recovery.sha(section/"slides.pdf")!=old_deck_sha
+    assert not (section/"script.txt").exists()
+    assert not (section/"gemini_narration_transport_attempts.json").exists()
+    assert not (section/".microgen_completion.json").exists()
+    assert attempt["status"]=="RECOVERY_RESERVED_NO_REPLAY"
+    assert attempt["reserved"] is True
+
+    # A scheduler restart consumes the same current-code stage and receipt;
+    # it neither rebuilds again nor turns the preserved claim into a Send.
+    assert recovery.reconcile_reserved_stage_with_source_rebuild(
+        stage,section/"source.pdf","7.4",attempt,current_code,
+        required_concepts=("varying force","work"))==result
+
+
+def test_currently_valid_reserved_stage_is_published_without_rebuild(
+        tmp_path,monkeypatch):
+    section,_,stage,proof,attempt=_claim_bound_stage(tmp_path,monkeypatch)
+    monkeypatch.setattr(recovery,"render_source_deck",lambda *a,**k:
+        pytest.fail("a currently valid reserved stage must not be rebuilt"))
+    current_code="e"*40
+
+    result=recovery.reconcile_reserved_stage_with_source_rebuild(
+        stage,section/"source.pdf","7.4",attempt,current_code,
+        required_concepts=("varying force","work"))
+
+    assert result["status"]==(
+        "RESERVED_STAGE_PUBLICATION_RECONCILED_NO_PROVIDER_REPLAY")
+    assert recovery.sha(section/"slides.pdf")==proof["slide_pdf_sha256"]
+    assert not recovery.candidate_stage_path(
+        "7.4",attempt["source_sha256"],current_code).exists()
+    assert result["completion_authorized"] is False
+    assert attempt["status"]=="RECOVERY_RESERVED_NO_REPLAY"
+
+
+def test_rebuilt_stage_cross_boundary_fault_keeps_old_work_and_gate(
+        tmp_path,monkeypatch):
+    section,work,stage,_,attempt=_claim_bound_stage(tmp_path,monkeypatch)
+    path=stage/"source_excerpt_deck_verification_v1.json"
+    old=json.loads(path.read_text())
+    old["figure_ids"]=["7.7","7.13"]
+    old["source_figure_count"]=2
+    path.write_text(json.dumps(old))
+    old_work_sha=recovery.sha(work/"slides.pdf")
+    monkeypatch.setattr(recovery,"render_source_deck",
+        _source_only_repaired_renderer(stage,keep_cross_boundary=True))
+    monkeypatch.setattr(recovery,"_run_worker",lambda *a,**k:
+        pytest.fail("failed rebuilt stage must not start narration"))
+
+    with pytest.raises(ValueError,match="cross printed subsection boundary"):
+        recovery.reconcile_reserved_stage_with_source_rebuild(
+            stage,section/"source.pdf","7.4",attempt,"c"*40,
+            required_concepts=("varying force","work"))
+
+    assert recovery.sha(work/"slides.pdf")==old_work_sha
+    assert not (section/"slides.pdf").exists()
+    assert not (section/"source_excerpt_lecture_provenance_v1.json").exists()
+    assert not (section/".microgen_completion.json").exists()
+    assert attempt["status"]=="RECOVERY_RESERVED_NO_REPLAY"
+    assert attempt["reserved"] is True
+
+
+def test_reserved_narration_evidence_blocks_even_source_only_rebuild(
+        tmp_path,monkeypatch):
+    section,work,stage,_,attempt=_claim_bound_stage(tmp_path,monkeypatch)
+    path=stage/"source_excerpt_deck_verification_v1.json"
+    old=json.loads(path.read_text())
+    old["figure_ids"]=["7.7","7.13"]
+    old["source_figure_count"]=2
+    path.write_text(json.dumps(old))
+    (work/"gemini_narration_transport_attempts.json").write_text(
+        json.dumps({"status":"SEND_MAY_HAVE_OCCURRED"}))
+    monkeypatch.setattr(recovery,"render_source_deck",lambda *a,**k:
+        pytest.fail("narration evidence must block local deck replacement"))
+
+    with pytest.raises(ValueError,match="narration/provider evidence"):
+        recovery.reconcile_reserved_stage_with_source_rebuild(
+            stage,section/"source.pdf","7.4",attempt,"d"*40,
+            required_concepts=("varying force","work"))
+
+    assert not (section/"slides.pdf").exists()
+    assert not (section/".microgen_completion.json").exists()
+    assert attempt["status"]=="RECOVERY_RESERVED_NO_REPLAY"
+    assert attempt["reserved"] is True
+
+
 def test_changed_work_deck_fault_injection_preserves_original_gate(
         tmp_path,monkeypatch):
     section,_,stage,_,attempt=_reserved_stage(tmp_path,monkeypatch)
@@ -184,11 +336,15 @@ def test_non_staged_delivery_claim_cannot_use_reconciliation(
 
 def test_controller_routes_reserved_work_only_to_stage_reconciliation():
     body=inspect.getsource(recovery.tick)
-    assert "reconcile_reserved_stage_publication" in body
+    assert "reconcile_reserved_stage_with_source_rebuild" in body
     assert "reserved_code=attempt.get" in body
     function=inspect.getsource(recovery.reconcile_reserved_stage_publication)
     assert "_run_worker" not in function
     assert '"completion_authorized":False' in function
+    rebuild=inspect.getsource(
+        recovery.reconcile_reserved_stage_with_source_rebuild)
+    assert "_run_worker" not in rebuild
+    assert "render_source_deck" in rebuild
 
 
 def test_reserved_stage_uses_creating_commit_after_main_advances(
