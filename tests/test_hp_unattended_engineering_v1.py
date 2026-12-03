@@ -210,3 +210,93 @@ def test_full_completion_needs_46_verified():
     assert engine.MAX_SESSIONS_PER_ISSUE>=2
     assert engine.MAX_CODEX_SESSIONS_PER_DAY<=10
     assert "pdf" not in engine.NO_EDIT
+
+
+
+def _hp_snapshot_of_46(tmp_path,monkeypatch,*,explicit_count=9):
+    """The real HP current campaign has 27 verified, transient 9-12
+    explicitly blocked, and ten additional exhausted source-figure failures.
+    The durable 46-job manifest, not the transient presentation list,
+    is the independent completeness anchor.
+    """
+    source=tmp_path/"Serway"
+    cam=source/"campaign"
+    cam.mkdir(parents=True)
+    manifest=source/"jobs.json"
+    keys=[f"{1+i//10}.{1+i%10}" for i in range(46)]
+    verified=keys[:27]
+    pending=keys[27:]
+    explicit=pending[:9]
+    original_figure=pending[9:]
+    assert len(original_figure)==10
+    rows=[{"key":key,"reason":"PRIOR_GEMINI_CLAIM_EXISTS"}
+          for key in explicit[:explicit_count]]
+    checkpoint={
+      "schema_version":1,
+      "verified_keys":{k:{"verified":True} for k in verified},
+      "quarantined_or_blocked":rows,
+      "crop_attempts":{k:{"real_sha":{"status":"BLOCKED",
+          "exception":"SOURCE_FIGURE_LOCAL_RECOVERY_BOUNDED_TWO_ATTEMPTS_EXHAUSTED"}}
+          for k in original_figure},
+      "remaining_unfinished":len(pending),
+    }
+    (cam/"campaign_latest_checkpoint_v1.json").write_text(json.dumps(checkpoint))
+    manifest.write_text(json.dumps({"jobs":{
+      k:{"status":"VIDEO_VERIFIED" if k in verified else "BLOCKED_SOURCE",
+         "source_sha256":"a"*64}
+      for k in keys}}),encoding="utf8")
+    monkeypatch.setattr(engine,"CAM",cam)
+    monkeypatch.setattr(engine,"JOBS",manifest)
+    return cam,manifest,verified,explicit,original_figure
+
+
+@pytest.mark.parametrize("listed",[9,3,0])
+def test_authoritative_46_job_reconstruction_handles_transient_blocked_list(
+        tmp_path,monkeypatch,listed):
+    cam,manifest,verified,claimed,cropped=_hp_snapshot_of_46(
+        tmp_path,monkeypatch,explicit_count=listed)
+    count,remaining=engine.verified_and_blocked()
+    assert count==27
+    assert len(remaining)==19
+    assert set(r["key"] for r in remaining)==set(claimed+cropped)
+    bykey={r["key"]:r["reason"] for r in remaining}
+    assert all(bykey[k]=="SOURCE_REPAIR_ATTEMPTED_THIS_COMMIT"
+               for k in cropped)
+    assert all(bykey[k]=="PRIOR_GEMINI_CLAIM_EXISTS"
+               for k in claimed[:listed])
+    assert all(bykey[k]=="UNCLASSIFIED_UNFINISHED"
+               for k in claimed[listed:])
+
+
+def test_verified_and_jobs_manifest_completion_disagreement_fails_closed(
+        tmp_path,monkeypatch):
+    cam,manifest,verified,claimed,cropped=_hp_snapshot_of_46(
+        tmp_path,monkeypatch)
+    jobs=json.loads(manifest.read_text())
+    jobs["jobs"][verified[0]]["status"]="BLOCKED_SOURCE"
+    manifest.write_text(json.dumps(jobs))
+    with pytest.raises(ValueError,match="completion receipts disagree"):
+        engine.verified_and_blocked()
+
+
+def test_missing_authoritative_source_job_never_becomes_invented_completion(
+        tmp_path,monkeypatch):
+    cam,manifest,verified,claimed,cropped=_hp_snapshot_of_46(
+        tmp_path,monkeypatch)
+    jobs=json.loads(manifest.read_text())
+    del jobs["jobs"][cropped[-1]]
+    manifest.write_text(json.dumps(jobs))
+    with pytest.raises(ValueError,match="exactly 46"):
+        engine.verified_and_blocked()
+
+
+def test_original_crop_error_provenance_not_replaced_with_gemini_claim(
+        tmp_path,monkeypatch):
+    cam,manifest,verified,claimed,cropped=_hp_snapshot_of_46(
+        tmp_path,monkeypatch,explicit_count=0)
+    count,remaining=engine.verified_and_blocked()
+    assert count==27
+    source_fail=[x for x in remaining if x["key"] in cropped]
+    assert len(source_fail)==10
+    assert all(x["reason"]=="SOURCE_REPAIR_ATTEMPTED_THIS_COMMIT"
+               for x in source_fail)
