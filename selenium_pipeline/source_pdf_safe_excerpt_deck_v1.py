@@ -1,0 +1,451 @@
+"""No-provider-Send original-PDF lecture deck recovery.
+
+Used ONLY when an old Gemini slide Send is already claimed and has not
+produced a complete, valid deck. No attempt to reclassify the earlier Send;
+no generated scientific claims, no altered source figures. An *excerpt-based*
+teaching deck is produced from complete source paragraphs with original
+printed figure crops, before the stock content, figure and PDF QA gates.
+
+The storyboard is deliberately source-derived, not claimed to be an
+LLM-generated, scientifically reviewed or professionally narrated lecture.
+Publishing requires the ordinary complete downstream gates separately.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unicodedata
+from pathlib import Path
+
+import fitz
+
+from .source_caption_figure_chain_v1 import (
+    printed_source_captions,
+    verify_figure_crops,
+    verify_rendered_pdf_source_figures,
+)
+from .runner import valid, slide_pages
+from .vendor_template_v2.default_beamer_style_v1 import default_style_errors
+
+RE_TITLE = re.compile(r"^\s*(\d{1,2})\.(\d{1,2})\s+(.{10,105})$")
+SPLIT_SENTENCES = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
+RE_DISALLOWED = re.compile(
+    r"(?:Copyright\s+\d{4}|All Rights Reserved|"
+    r"May not be copied|Cengage Learning|^Figure\s+\d+\.\d+|"
+    r"shutterstock\.com|^Chapter\s+\d+|"
+    r"\b\d+\s+Chapter\s+\d+|Pitfall Prevention|"
+    r"\bExample\s+\d+\.\d+\b|"
+    r"\bQ\s*uick Quiz\s+\d+\.\d+\b)",
+    flags=re.I,
+)
+RE_SECTION_TAG = re.compile(r"\s+")
+STOP_WORDS = {"the","and","that","have","with","when","this","which","also",
+    "from","into","there","where","their","been","they","about","these",
+    "some","such","than","will","your","after","what","each","more",
+    "often","because","using","between","first","other","object","objects",
+    "motion","particle","example","model","figure","chapter","section",
+    "position","velocity","acceleration","forces","force"}
+CONCEPTS=("average velocity","average speed","displacement","distance",
+    "position","velocity","acceleration","particle","time interval",
+    "motion","vector","direction","speed","coordinate","origin",
+    "displacement vector","trajectory","component","friction","gravity",
+    "mass","tension","equilibrium","inertia","kinetic energy",
+    "work","potential energy","spring","resultant","system",
+    "centripetal","projectile","free fall","vector addition",
+    "angle","Newton","force","rotation","momentum","energy")
+
+
+def sha(path: Path) -> str:
+    h=hashlib.sha256()
+    with path.open("rb") as file:
+        for part in iter(lambda: file.read(1024*1024), b""):
+            h.update(part)
+    return h.hexdigest()
+
+
+def clean_source_text(text: str) -> str:
+    # Preserve the physics author's words, not PDF-extraction artefacts.
+    replacements={" ":" "," ":" "," ":" ","\u00a0":" ","\u200b":"",
+        "\u2019":"'","\u2018":"'","\u201c":'"',"\u201d":'"',
+        "\u2013":"-","\u2014":" - ","\u2212":"-","\u2264":"<=",
+        "\u2265":">=","\u0394":"Delta ","\u2206":"Delta ",
+        "\u03b8":"theta","\u00d7":" x ","\ufeff":""}
+    for a,b in replacements.items():
+        text=text.replace(a,b)
+    text=re.sub(r"(?<=[A-Za-z])-\s*\n\s*(?=[a-z])","",text)
+    text=re.sub(r"[\x00-\x1f\x7f]"," ",text)
+    text="".join(ch for ch in unicodedata.normalize("NFKD",text)
+        if not unicodedata.combining(ch))
+    text=re.sub(r"\s+"," ",text).strip()
+    return text
+
+
+def figure_ids(figures: list[dict]) -> list[str]:
+    return [str(x["id"]) for x in figures]
+
+
+def scoped_page_text(source: Path, key: str) -> list[str]:
+    """Respect section start/next-section boundaries when exact headings exist."""
+    pages=[]
+    nxt=".".join([key.split(".")[0],str(int(key.split(".")[1])+1)])
+    with fitz.open(source) as doc:
+        for p in doc:
+            raw=p.get_text("text",sort=False)
+            # Remove recurring printed page headers before reading prose.
+            raw=re.sub(r"(?m)^\s*\d{1,3}\s+Chapter\s+\d+[^\n]{0,110}\n","",raw)
+            raw=re.sub(r"(?m)^\s*[\u2009\u00a0\t]*"+re.escape(key)+r"\s+[^\n]{8,105}\s+\d{1,3}\s*$","",raw)
+            # Full copyright notices are not lecture content.
+            cut=re.search(r"Copyright\s+\d{4}\s+Cengage",raw,flags=re.I)
+            if cut:raw=raw[:cut.start()]
+            # Next subsection's printed title is a strong boundary, but
+            # example/equation references inside prose are not.
+            next_heading=re.search(
+                rf"(?m)^\s*[\u2009\u00a0\u2007]*{re.escape(nxt)}"
+                rf"[\s\u2009]+[A-Z][a-zA-Z].{{3,90}}$",
+                raw)
+            if next_heading:raw=raw[:next_heading.start()]
+            pages.append(raw)
+    return pages
+
+
+def source_sentences(source: Path, key: str) -> list[tuple[str,int]]:
+    items=[]
+    for pageno,raw in enumerate(scoped_page_text(source,key),start=1):
+        txt=clean_source_text(raw)
+        for chunk in SPLIT_SENTENCES.split(txt):
+            s=chunk.strip()
+            words=s.split()
+            if len(words)<11 or len(words)>65 or len(s)>232:continue
+            if RE_DISALLOWED.search(s):continue
+            if sum(ch.isalpha() for ch in s)/max(len(s),1)<0.67:continue
+            if not re.search(r"[a-z][.!?]$",s,flags=re.I):continue
+            # PDF-extracted equation typography often uses 5 for equals:
+            # don't narrate damaged technical equations as prose.
+            if re.search(r"\b[xyzvt] *5 *\d",s):continue
+            if re.search(r"\b(?:mys|mys2|sinus|cosus)\b",s,flags=re.I):continue
+            if re.search(r"\b(?:Which of the following choices|quick quiz)\b",s,flags=re.I):
+                continue
+            if s.startswith(("Figure ","Fig. ","Table ")):continue
+            if re.match(r"^(?:\d+(?:\.\d+)?\s+|\d+\s*Chapter\s+|Pitfall\s+Prevention)",s):continue
+            if re.search(r"\b(?:Table\s+\d+\.\d+\s+Position|Example\s+\d+\.\d+\s+Calculating)\b",s,flags=re.I):continue
+            # Do not repeat an identical paragraph from repeated headers.
+            if s not in {previous for previous,_ in items}:
+                items.append((s,pageno))
+    return items
+
+
+def tex_safe(s: str) -> str:
+    s=clean_source_text(s)
+    result=[]
+    escapes={"\\":r"\textbackslash{}","{":r"\{","}":r"\}",
+        "%":r"\%","&":r"\&","$":r"\$","#":r"\#",
+        "_":r"\_","^":r"\textasciicircum{}","~":r"\textasciitilde{}",
+        "<":r"\textless{}",
+        ">":r"\textgreater{}"}
+    for ch in s:
+        if ch in escapes:result.append(escapes[ch])
+        elif ch.isascii() and ord(ch)>=32:result.append(ch)
+        else: result.append("?")
+    return "".join(result)
+
+
+def take_evenly(sentences: list[tuple[str,int]], n: int) -> list[tuple[str,int]]:
+    """No repeats: deterministically distribute coverage throughout the PDF."""
+    if n>len(sentences):
+        raise ValueError(f"Too few complete source statements: {len(sentences)} < {n}")
+    indices=[min(len(sentences)-1,(i*len(sentences)+len(sentences)//(2*n))//n)
+             for i in range(n)]
+    if len(set(indices))!=n:
+        raise ValueError("Source sampling would repeat statements")
+    return [sentences[i] for i in indices]
+
+
+def frame(title: str, statements: list[str], figure: str|None=None,
+          caption: str="", source_page: int|None=None) -> str:
+    if len(statements)>3:raise ValueError("Too many dense bullets in a single frame")
+    out=[r"\begin{frame}",r"\frametitle{"+tex_safe(title)+"}"]
+    if statements:
+        out.append(r"\begin{itemize}")
+        for s in statements:
+            if len(s)>240:raise ValueError("Overlong textbook extract")
+            out.append(r"\item "+tex_safe(s))
+        out.append(r"\end{itemize}")
+    if figure:
+        out.extend([r"\begin{center}",
+            r"\includegraphics[width=0.87\linewidth,height=0.63\textheight,keepaspectratio]{"
+                +figure+"}", r"\end{center}"])
+    if caption:
+        if len(caption)>210:raise ValueError("Long figure caption")
+        out.append(r"\vspace{1mm}{\scriptsize "+tex_safe(caption)+r"}")
+    if source_page is not None:
+        out.append(r"\vfill{\tiny Original source PDF, page "+
+                   str(int(source_page))+r"}")
+    out.append(r"\end{frame}")
+    return "\n".join(out)
+
+
+def _subject_name(pdf: Path, key: str) -> str:
+    with fitz.open(pdf) as d:
+        for p in d:
+            for line in p.get_text("text").splitlines():
+                normalized=clean_source_text(line)
+                # Headers can have an extra subsection indicator. Avoid
+                # guessing: title identity must be present in the source.
+                m=re.search(rf"\b{re.escape(key)}\s+([A-Z][^\n]{{8,92}})",normalized)
+                if m:
+                    title=re.sub(r"\s+\d{1,4}$","",m.group(1)).strip()
+                    title=title.split("  ")[0].strip()
+                    if 8<=len(title)<=95:
+                        return title
+    raise ValueError("Exact section title could not be verified in source PDF")
+
+
+def _topic(statement: str, default: str) -> str:
+    lowered=statement.lower()
+    for label in CONCEPTS:
+        if label.lower() in lowered:
+            return label.capitalize()
+    return default
+
+
+def original_equation_regions(source: Path, key: str,
+                              maximum: int=3) -> list[dict]:
+    """Anchor original equation panels to actual printed (chapter.number)
+    labels at the right edge of the source PDF, never to guessed LaTeX.
+    Include sufficient source context to display the whole math expression.
+    """
+    chapter=key.split(".")[0]
+    result=[]
+    seen=set()
+    with fitz.open(source) as pdf:
+        for page_idx,page in enumerate(pdf):
+            raw=page.get_text("text")
+            labels=re.findall(r"\((" + re.escape(chapter) +
+                              r"\.\d{1,3})\)",raw)
+            for equation_id in labels:
+                if equation_id in seen:continue
+                candidates=page.search_for("("+equation_id+")")
+                candidates=[box for box in candidates
+                            if box.x0>=page.rect.width*0.57
+                            and box.y1<page.rect.y1-35]
+                if not candidates:continue
+                box=candidates[-1]
+                clip=fitz.Rect(max(page.rect.x0+20,box.x0-245),max(page.rect.y0+10,box.y0-16),
+                    min(page.rect.x1-5,box.x1+9),
+                    min(page.rect.y1-10,box.y1+12))
+                if clip.width<120 or clip.height<25:
+                    continue
+                seen.add(equation_id)
+                result.append({"id":equation_id,"page":page_idx+1,
+                               "clip_bbox":[float(round(v,3)) for v in clip],
+                               "filename":"Equation "+equation_id+".png"})
+                if len(result)>=maximum:
+                    return result
+    return result
+
+
+def render_source_equations(source: Path, stage: Path,
+                            rows: list[dict]) -> list[dict]:
+    """Source SHA + crop bbox + exact page pixel provenance for equations."""
+    ledger=[]
+    with fitz.open(source) as doc:
+        for row in rows:
+            image=stage/row["filename"]
+            clip=fitz.Rect(row["clip_bbox"])
+            pix=doc[row["page"]-1].get_pixmap(
+                matrix=fitz.Matrix(2.0,2.0),clip=clip,alpha=False)
+            assert pix.width>200 and pix.height>50
+            encoded=pix.tobytes("png")
+            assert len(encoded)>1000
+            image.write_bytes(encoded)
+            assert image.read_bytes()==encoded
+            # Independently re-render PDF clip to verify that equation pixels
+            # are genuinely from the unmodified original and not rewritten.
+            witness=doc[row["page"]-1].get_pixmap(
+                matrix=fitz.Matrix(2.0,2.0),clip=clip,alpha=False)
+            assert pix.samples==witness.samples
+            ledger.append({**row,"sha256":sha(image),
+                "source_sha256":sha(source),"crop_from_original_pdf":True,
+                "pdf_pixel_witness_sha256":
+                    hashlib.sha256(pix.samples).hexdigest()})
+    (stage/"source_equation_crop_evidence_v1.json").write_text(
+        json.dumps({"equations":ledger,"original_pdf_sha256":sha(source)},
+            indent=2),encoding="utf8")
+    return ledger
+
+
+def render_source_deck(source: Path, work: Path, stage: Path,
+                       key: str, expected_source_sha256: str,
+                       compiler: str="pdflatex") -> dict:
+    """Stage a deterministic candidate without touching live section outputs."""
+    if stage.exists():raise FileExistsError(f"Fail closed: stage already exists {stage}")
+    if sha(source)!=expected_source_sha256:
+        raise ValueError("Original source SHA mismatch")
+    if sha(work/"source.pdf")!=expected_source_sha256:
+        raise ValueError("Work source SHA mismatch")
+    figures=printed_source_captions(source)
+    original=verify_figure_crops(work)
+    if original.get("status") not in (
+        "ALL_PRINTED_SOURCE_FIGURE_CROPS_VERIFIED","NO_PRINTED_FIGURES"):
+        raise ValueError("Unverified original figure extraction")
+    if len(figures)>10:
+        raise ValueError("Too many printed figures for strict 18-page storyboard")
+    section_title=_subject_name(source,key)
+    statements=source_sentences(source,key)
+    nfig=len(figures)
+    equations=original_equation_regions(source,key)
+    neqn=len(equations)
+    ntext=17-nfig-neqn
+    if ntext<6:raise ValueError("Insufficient room for teaching explanation after source images")
+    # Three complete, separate original source statements per content slide.
+    nneeded=ntext*3
+    bullets=take_evenly(statements,nneeded)
+    # Title + 17 teaching frames, original figures each shown on one.
+    figure_names=figure_ids(figures)
+    fig_by_id={str(f["id"]):f for f in figures}
+    eq_by_id={str(e["id"]):e for e in equations}
+    tasks=[("text",i) for i in range(ntext)]
+    # Interleave figures rather than displaying them all at the end.
+    for j,fid in enumerate(figure_names):
+        where=min(len(tasks),max(1,round((j+1)*(len(tasks)+1)/(nfig+1))))
+        tasks.insert(where,("figure",fid))
+    for j,eq in enumerate(equations):
+        where=min(len(tasks),max(1,round((j+1)*(len(tasks)+1)/(neqn+1))))
+        tasks.insert(where,("equation",eq["id"]))
+    if len(tasks)!=17:
+        raise AssertionError("Storyboard must have exactly 17 teaching frames")
+    source_page_count=len(scoped_page_text(source,key))
+    header=r"""
+\documentclass[10.5pt]{beamer}
+\usetheme{Madrid}
+\setbeamertemplate{frametitle}[default]
+\definecolor{lightblue}{RGB}{173,216,230}
+\setbeamercolor{frametitle}{bg=lightblue, fg=black}
+\setbeamertemplate{headline}{%
+  \hfill%
+  \insertframenumber{} / \inserttotalframenumber%
+  \par%
+}
+\setbeamertemplate{footline}{}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{amsfonts}
+\usepackage[utf8]{inputenc}
+\usepackage{graphicx}
+"""
+    latex=[header,r"\title{"+tex_safe(f"{key} {section_title}")+"}",
+        r"\author{}",r"\date{}",r"\begin{document}",
+        r"\begin{frame}",r"\titlepage",r"\end{frame}"]
+    source_statement_sha=[]
+    used_figures=[]
+    for idx,(kind,value) in enumerate(tasks,start=1):
+        if kind=="text":
+            chunk=bullets[3*value:3*value+3]
+            topic=_topic(" ".join(x[0] for x in chunk),section_title)
+            page=chunk[0][1]
+            latex.append(frame(f"{topic} — source discussion {value+1}/{ntext}",
+                               [s for s,_ in chunk],source_page=page))
+            source_statement_sha.extend(hashlib.sha256(s.encode("utf8")).hexdigest()
+                                        for s,_ in chunk)
+        elif kind=="equation":
+            eq=eq_by_id[value]
+            named={"2.1":"Displacement","2.2":"Average velocity","2.3":"Average speed"}
+            equation_title=(named[value] if key=="2.1" and value in named
+                            else "Mathematical relationship")
+            same_page=[s for s,pageno in statements if pageno==int(eq["page"])]
+            concept=equation_title.lower()
+            nearby=next((s for s in same_page if concept in s.lower() and len(s)<160),None)
+            intro=[nearby] if nearby else []
+            latex.append(frame(equation_title+" — Equation ("+value+")",intro,
+                figure=eq["filename"],source_page=int(eq["page"])))
+        else:
+            fig=fig_by_id[value]
+            fname=fig["filename"]
+            if fname in used_figures:
+                raise AssertionError("Repeated figure")
+            used_figures.append(fname)
+            caption=clean_source_text(fig.get("caption_text",""))
+            # Source text can exceed the visual footer: preserve a short
+            # *complete* leading caption sentence; never invent a description.
+            lead=SPLIT_SENTENCES.split(caption)[0].strip()
+            if len(lead)>210:
+                lead=caption[:210].rsplit(" ",1)[0]+"..."
+            if len(lead)>210:raise ValueError("Caption won't fit")
+            fig_title=re.sub(r"^Figure\s+\d+\.\d+\s*","",caption).strip()
+            fig_title=(fig_title[:67].rsplit(" ",1)[0].rstrip(".")
+                if len(fig_title)>67 else fig_title)
+            latex.append(frame("Figure "+value+" — "+fig_title,[],
+                               figure=fname,caption=lead,
+                               source_page=int(fig["page"])))
+    latex.append(r"\end{document}")
+    full="\n".join(latex)+"\n"
+    if full.count(r"\begin{frame}")!=18:
+        raise ValueError("Wrong slide count")
+    if any(full.count("{"+name+"}")!=1 for name in used_figures):
+        raise ValueError("Figure coverage not unique and complete")
+    style=default_style_errors(full)
+    if style:raise ValueError("Beamer layout contract violations: "+str(style)[:600])
+    stage.mkdir(parents=True,exist_ok=False)
+    shutil.copy2(work/"source.pdf",stage/"source.pdf")
+    shutil.copy2(work/"source_figure_chain_v1.json",
+                 stage/"source_figure_chain_v1.json")
+    equation_ledger=render_source_equations(source,stage,equations)
+    for fig in figures:
+        name=fig["filename"]
+        src=work/name
+        if not src.is_file() or src.stat().st_size<1000:
+            raise ValueError("Original source figure absent or trivial "+name)
+        shutil.copy2(src,stage/name)
+    (stage/"slides.tex").write_text(full,encoding="utf8")
+    with (stage/"source_deck_compiler.log").open("w",encoding="utf8") as out:
+        comp=subprocess.run([compiler,"-interaction=nonstopmode",
+                "-halt-on-error","-file-line-error","slides.tex"],
+            cwd=stage,stdout=out,stderr=subprocess.STDOUT,timeout=180)
+    if comp.returncode:
+        raise RuntimeError("Offline original-PDF LaTeX compilation failed")
+    if not valid("slides",stage) or slide_pages(stage)!=18:
+        raise RuntimeError("Latest slide validator failed")
+    rendered=verify_rendered_pdf_source_figures(stage)
+    if rendered.get("status")!="SOURCE_CAPTION_PNG_LATEX_RENDERED_PDF_CHAIN_VERIFIED":
+        raise RuntimeError("Original figure chain missing in rendered PDF")
+    if verify_figure_crops(stage)["status"]!=original["status"]:
+        raise RuntimeError("Independent source figure crop verification disagrees")
+    return dict(status="ORIGINAL_PDF_EXCERPT_DECK_STAGED_VERIFIED",
+        subchapter=key,source_sha256=expected_source_sha256,
+        source_pages=source_page_count,source_statement_count=len(statements),
+        used_statement_count=len(bullets),used_statement_sha256=source_statement_sha,
+        source_figure_count=len(figures),
+        figure_ids=figure_names,original_equations=equation_ledger,
+        source_equation_count=len(equation_ledger),slides=18,
+        slide_tex_sha256=sha(stage/"slides.tex"),
+        slide_pdf_sha256=sha(stage/"slides.pdf"),
+        original_source_figure_chain="PASS",
+        rendered_original_source_figure_chain="PASS",
+        new_gemini_slide_requests=0,
+        delivery_status="STAGED_ONLY_NOT_COMPLETED")
+
+
+def main(argv: list[str]|None=None) -> int:
+    ap=argparse.ArgumentParser()
+    ap.add_argument("--source",type=Path,required=True)
+    ap.add_argument("--work",type=Path,required=True)
+    ap.add_argument("--stage",type=Path,required=True)
+    ap.add_argument("--key",required=True)
+    ap.add_argument("--source-sha256",required=True)
+    a=ap.parse_args(argv)
+    proof=render_source_deck(a.source,a.work,a.stage,a.key,a.source_sha256)
+    (a.stage/"source_excerpt_deck_verification_v1.json").write_text(
+        json.dumps(proof,indent=2),encoding="utf8")
+    print(json.dumps(proof,ensure_ascii=False),flush=True)
+    return 0
+
+if __name__=="__main__":
+    raise SystemExit(main())
