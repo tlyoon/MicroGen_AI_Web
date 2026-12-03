@@ -58,16 +58,20 @@ def _reserved_stage(tmp_path,monkeypatch):
         "status":"SOURCE_CAPTION_PNG_LATEX_RENDERED_PDF_CHAIN_VERIFIED"})
 
     def handoff(work_folder,section_folder,*,verify_rendered=True):
+        published={}
         for name in ("Figure 7.7.png","source_figure_chain_v1.json"):
             original=work_folder/name
             target=section_folder/name
             if target.exists():
                 if recovery.sha(target)!=recovery.sha(original):
                     raise ValueError("source figure mismatch")
+                published[name]="ALREADY_MATCHES"
             else:
                 shutil.copy2(original,target)
+                published[name]="PUBLISHED_EXACT_SHA"
         return {"status":"EXACT_ORIGINAL_SOURCE_FIGURE_HANDOFF_VERIFIED",
-                "rendered_pdf_verified":verify_rendered}
+                "rendered_pdf_verified":verify_rendered,
+                "published":published}
     monkeypatch.setattr(recovery,"reconcile_source_figure_handoff",handoff)
     return section,work,stage,proof,attempt
 
@@ -88,6 +92,12 @@ def test_reserved_7_4_stage_is_published_without_replay_or_completion(
     assert result["narration_started_by_reconciliation"] is False
     assert result["completion_authorized"] is False
     assert result["delivery_status"]=="STAGED_ONLY_NOT_COMPLETED"
+    # The durable reconciliation receipt must contain the final rendered
+    # figure proof, not the preliminary handoff that intentionally runs
+    # before the section slide PDF exists.
+    assert result["source_figure_handoff"]["rendered_pdf_verified"] is True
+    assert set(result["source_figure_handoff"]["published"].values())=={
+        "ALREADY_MATCHES"}
     for name in ("slides.tex","slides.pdf","Equation 7.7.png"):
         assert recovery.sha(section/name)==recovery.sha(stage/name)
     assert recovery.sha(section/"Figure 7.7.png")==recovery.sha(work/"Figure 7.7.png")
