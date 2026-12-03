@@ -23,7 +23,7 @@ $integrator=Join-Path $integrationRoot 'verified_git_integration_v1.py'
 $integrationTest=Join-Path $integrationRoot 'test_verified_git_integration_v1.py'
 $integrationState=Join-Path $integrationRoot 'verified_integration_receipts_v1.json'
 $integratorHash='BFBB95633B3D821F8AB2F8CD2746F35FB5F5E8356CD51FD929276B1F73D800C7'
-$integrationTestHash='1E9152ABEE98D6BE5C03D514E29BFC27BC3360D991ECD9F1BE17A024E5C3BC38'
+$integrationTestHash='2239F5E6848153B7B081ED5B8E7BF00507E9D29E9825DFE119962BE53D1B3A6E'
 $mutex=New-Object System.Threading.Mutex($false,'Local\MicroGen_AI_Web_Yoga6_Codex_LongHorizon_v7')
 $owns=$false
 function Stamp { Get-Date -Format o }
