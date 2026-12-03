@@ -186,6 +186,8 @@ def tex_safe(s: str) -> str:
 
 def take_evenly(sentences: list[tuple[str,int]], n: int) -> list[tuple[str,int]]:
     """No repeats: deterministically distribute coverage throughout the PDF."""
+    if n<1:
+        raise ValueError("Source sample size must be positive")
     if n>len(sentences):
         raise ValueError(f"Too few complete source statements: {len(sentences)} < {n}")
     indices=[min(len(sentences)-1,(i*len(sentences)+len(sentences)//(2*n))//n)
@@ -193,6 +195,86 @@ def take_evenly(sentences: list[tuple[str,int]], n: int) -> list[tuple[str,int]]
     if len(set(indices))!=n:
         raise ValueError("Source sampling would repeat statements")
     return [sentences[i] for i in indices]
+
+
+def take_evenly_with_concept_coverage(
+        sentences: list[tuple[str,int]], n: int,
+        required_concepts: tuple[str,...]|list[str], *,
+        visible_context: str="") -> list[tuple[str,int]]:
+    """Retain broad source coverage while including literal concept witnesses.
+
+    Uniform sampling can land on both sides of every source sentence that names
+    a required concept. Start with the existing deterministic sample, then make
+    the minimum number of local substitutions needed to include source-authored
+    witnesses. Concepts already visible in the source-derived title or caption
+    context do not consume another bullet. Missing source evidence fails closed;
+    this function never invents a synonym or rewrites a scientific statement.
+    """
+    sampled=take_evenly(sentences,n)
+    concepts=[]
+    seen=set()
+    for raw in required_concepts:
+        if not isinstance(raw,str) or not clean_source_text(raw):
+            raise ValueError("Required curriculum concepts must be nonempty text")
+        normalized=clean_source_text(raw).casefold()
+        if normalized not in seen:
+            concepts.append((raw,normalized))
+            seen.add(normalized)
+    if not concepts:
+        return sampled
+
+    # Reconstruct the exact indices used by take_evenly. Avoid list.index():
+    # callers may supply duplicate tuple values even though source_sentences()
+    # itself de-duplicates extracted statements.
+    selected={min(len(sentences)-1,
+                  (i*len(sentences)+len(sentences)//(2*n))//n)
+              for i in range(n)}
+    normalized_rows=[clean_source_text(text).casefold()
+                     for text,_ in sentences]
+    context=clean_source_text(visible_context).casefold()
+
+    def covered(indices:set[int], concept:str)->bool:
+        return concept in context or any(
+            concept in normalized_rows[index] for index in indices)
+
+    missing={concept for _,concept in concepts
+             if not covered(selected,concept)}
+    witnesses=set()
+    while missing:
+        candidates=[]
+        for index,text in enumerate(normalized_rows):
+            matches={concept for concept in missing if concept in text}
+            if matches:
+                candidates.append((len(matches),-index,index,matches))
+        if not candidates:
+            labels=[raw for raw,concept in concepts if concept in missing]
+            raise ValueError(
+                "Required curriculum concepts absent from eligible source "
+                "statements: "+",".join(labels))
+        _,_,index,matches=max(candidates)
+        witnesses.add(index)
+        missing-=matches
+
+    added=witnesses-selected
+    selected.update(witnesses)
+    # Replace nearby uniform samples so the source-wide distribution changes
+    # as little as possible. Never remove a statement if doing so would reopen
+    # any required concept gap.
+    while len(selected)>n:
+        removable=[]
+        for index in selected-witnesses:
+            trial=selected-{index}
+            if all(covered(trial,concept) for _,concept in concepts):
+                distance=min(abs(index-witness) for witness in added)
+                removable.append((distance,index))
+        if not removable:
+            raise ValueError("Required source concepts exceed lecture capacity")
+        _,victim=min(removable)
+        selected.remove(victim)
+    if len(selected)!=n or not all(
+            covered(selected,concept) for _,concept in concepts):
+        raise AssertionError("Concept-aware source sampling invariant failed")
+    return [sentences[index] for index in sorted(selected)]
 
 
 def frame(title: str, statements: list[str], figure: str|None=None,
@@ -320,7 +402,8 @@ def render_source_equations(source: Path, stage: Path,
 
 def render_source_deck(source: Path, work: Path, stage: Path,
                        key: str, expected_source_sha256: str,
-                       compiler: str="pdflatex") -> dict:
+                       compiler: str="pdflatex",
+                       required_concepts: tuple[str,...]|list[str]=()) -> dict:
     """Stage a deterministic candidate without touching live section outputs."""
     if stage.exists():raise FileExistsError(f"Fail closed: stage already exists {stage}")
     if sha(source)!=expected_source_sha256:
@@ -345,7 +428,12 @@ def render_source_deck(source: Path, work: Path, stage: Path,
     # text legible and makes short sections eligible without fabricating
     # or repeating the author's words. Do not pad sparse sources.
     nneeded=ntext*2
-    bullets=take_evenly(statements,nneeded)
+    visible_source_context=" ".join(
+        [section_title]+[clean_source_text(f.get("caption_text",""))
+                         for f in figures])
+    bullets=take_evenly_with_concept_coverage(
+        statements,nneeded,required_concepts,
+        visible_context=visible_source_context)
     # Title + 17 teaching frames, original figures each shown on one.
     figure_names=figure_ids(figures)
     fig_by_id={str(f["id"]):f for f in figures}
@@ -467,6 +555,9 @@ def render_source_deck(source: Path, work: Path, stage: Path,
         slide_pdf_sha256=sha(stage/"slides.pdf"),
         original_source_figure_chain="PASS",
         rendered_original_source_figure_chain="PASS",
+        required_curriculum_concepts=list(required_concepts),
+        source_concept_selection=("PASS" if required_concepts
+                                  else "NOT_REQUESTED"),
         new_gemini_slide_requests=0,
         delivery_status="STAGED_ONLY_NOT_COMPLETED")
 
@@ -478,8 +569,11 @@ def main(argv: list[str]|None=None) -> int:
     ap.add_argument("--stage",type=Path,required=True)
     ap.add_argument("--key",required=True)
     ap.add_argument("--source-sha256",required=True)
+    ap.add_argument("--required-concept",action="append",default=[])
     a=ap.parse_args(argv)
-    proof=render_source_deck(a.source,a.work,a.stage,a.key,a.source_sha256)
+    proof=render_source_deck(
+        a.source,a.work,a.stage,a.key,a.source_sha256,
+        required_concepts=a.required_concept)
     (a.stage/"source_excerpt_deck_verification_v1.json").write_text(
         json.dumps(proof,indent=2),encoding="utf8")
     print(json.dumps(proof,ensure_ascii=False),flush=True)

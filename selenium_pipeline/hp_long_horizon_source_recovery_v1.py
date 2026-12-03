@@ -498,7 +498,9 @@ def tick(prepare_only:bool=False):
      note("CANDIDATE_STAGING_PREVIOUSLY_FAILED",key,str(stage))
      continue
     try:
-     proof=render_source_deck(src,work,stage,key,job["source_sha256"])
+     proof=render_source_deck(
+       src,work,stage,key,job["source_sha256"],
+       required_concepts=POLICY[key])
      persistent_write(stage/"source_excerpt_deck_verification_v1.json",proof)
      note("NEW_SOURCE_EXCERPT_DECK_VERIFIED",key,proof["slide_pdf_sha256"])
     except Exception as ex:
