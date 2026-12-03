@@ -31,6 +31,7 @@ from typing import Any
 
 ROOT=Path(r"G:\My Drive\Serway\Serway_1_7")
 CAM=ROOT/".microgen_ch17_latest_hp_campaign_20261201"
+JOBS=ROOT/".microgen_ch1_7_coordination"/"autonomous_hp_full_pipeline_v2.json"
 REPO=Path(r"C:\Users\tlyoo\AppData\Local\Microvid\MicroGen_AI_Web_Serway_CH1_7_latest_56b3c82_20261201")
 PY=Path(r"C:\Users\tlyoo\miniforge3\envs\microgen_ai\python.exe")
 NODE=Path(r"C:\Program Files\nodejs\node.exe")
@@ -132,14 +133,52 @@ def check_hp_and_main()->str:
     return local
 
 def verified_and_blocked()->tuple[int,list[dict]]:
+    """Recover ALL 46 sections from authoritative jobs, not a transient queue.
+
+    The five-minute HP campaign only lists the blockers it is handling *in
+    this tick*; its quarantined_or_blocked list legitimately moves from 9
+    to 12 or 19 while selecting eligible/figure jobs. Treating that list
+    as exhaustive permanently stalled the first unattended Codex launch.
+    Reconstruct source-figure failures from the durable crop attempt ledger
+    and preserve every previous Gemini claim without inventing evidence.
+    """
     checkpoint=json.loads((CAM/"campaign_latest_checkpoint_v1.json").read_text("utf8"))
+    manifest=json.loads(JOBS.read_text(encoding="utf-8-sig"))
+    jobs=manifest.get("jobs",{})
+    if not isinstance(jobs,dict) or len(jobs)!=46:
+        raise ValueError("Expected exactly 46 authoritative source jobs")
     verified=checkpoint.get("verified_keys",{})
-    completed=len(verified) if isinstance(verified,dict) else len(verified or [])
-    blockers=checkpoint.get("quarantined_or_blocked",[])
-    if not isinstance(blockers,list):raise ValueError("Malformed campaign blockers")
-    if completed+len(blockers)!=46:
-        raise ValueError(f"Campaign reconciliation invalid {completed}+{len(blockers)} !=46")
-    return completed,blockers
+    if not isinstance(verified,(dict,list)):
+        raise ValueError("Malformed verified keys")
+    verified_set=set(verified)
+    if not verified_set.issubset(jobs):
+        raise ValueError("Verified section absent from authoritative manifest")
+    jobs_verified={k for k,j in jobs.items() if j.get("status")=="VIDEO_VERIFIED"}
+    if jobs_verified!=verified_set:
+        raise ValueError("Campaign and source-job completion receipts disagree; defer until reconciled")
+    incomplete=set(jobs)-verified_set
+    listed=checkpoint.get("quarantined_or_blocked",[])
+    if not isinstance(listed,list):raise ValueError("Malformed campaign blocker list")
+    explicit={}
+    for entry in listed:
+        if not isinstance(entry,dict):raise ValueError("Non-object blocker row")
+        key=entry.get("key")
+        if key in incomplete:explicit[key]=dict(entry)
+    crop=checkpoint.get("crop_attempts",{})
+    if not isinstance(crop,dict):raise ValueError("Malformed source-crop attempt ledger")
+    rows=[]
+    for key in sorted(incomplete,key=lambda k:tuple(int(n) for n in k.split("."))):
+        if key in explicit:
+            rows.append(explicit[key])
+        elif key in crop and isinstance(crop[key],dict):
+            # The section-specific immutable source-crop attempts already
+            # prove source figure verification failed; never assume success.
+            rows.append({"key":key,"reason":"SOURCE_REPAIR_ATTEMPTED_THIS_COMMIT"})
+        else:
+            rows.append({"key":key,"reason":"UNCLASSIFIED_UNFINISHED"})
+    if len(rows)+len(verified_set)!=46:
+        raise ValueError("Internal reconstructed source queue count differs from 46")
+    return len(verified_set),rows
 
 def derive_tasks(blockers:list[dict],campaign:Path=CAM)->list[dict]:
     """Deterministic classification from *real* failed proof/claim receipts."""
