@@ -28,6 +28,9 @@ from .source_caption_figure_chain_v1 import (
     verify_figure_crops,verify_rendered_pdf_source_figures,
 )
 from .runner import valid,slide_pages,completed_lecture
+from .hp_source_figure_handoff_repair_v1 import (
+    reconcile_source_figure_handoff,confirmed_presend_manifest_failure,
+)
 
 ROOT=Path(r"G:\My Drive\Serway\Serway_1_7")
 CAM=ROOT/".microgen_ch17_latest_hp_campaign_20261201"
@@ -206,13 +209,19 @@ def promote_candidate(stage:Path,source:Path,key:str,science:dict):
   for filename in ("slides.tex","slides.pdf",*equation_files):
    (work/filename).unlink(missing_ok=True)
   raise
- # Original PDF and figures unchanged; publish only validated slide pair.
+ # The renderer's first preflight audits SOURCE FIGURE MANIFEST in the
+ # published folder, not merely in .microgen_work. Publish exact original
+ # figure crop PNGs and verified manifest before the slide PDF. Never rewrite
+ # a present asset if its SHA differs; never bypass scientific/figure QA.
+ reconcile_source_figure_handoff(work,source.parent,verify_rendered=False)
  for filename in ("slides.tex","slides.pdf",*equation_files):
   tmp=source.parent/("."+filename+".source_auto_publish_pending")
   if tmp.exists():raise RuntimeError("Unreconciled earlier publication")
   shutil.copy2(work/filename,tmp)
   assert sha(tmp)==sha(work/filename)
   os.replace(tmp,source.parent/filename)
+ # Full second gate detects any final PDF handoff or source-photo mismatch.
+ reconcile_source_figure_handoff(work,source.parent,verify_rendered=True)
  provenance={
   "method":"ORIGINAL_PDF_EXCERPT_DECK_ZERO_GEMINI_SLIDE_SENDS",
   "source_sha256":proof["source_sha256"],
@@ -261,6 +270,63 @@ def _run_worker(key:str,job:dict,entry:dict):
  note("PRODUCTION_ATTEMPT_TERMINATED",key,status)
  return status
 
+def resume_verified_presend_source_figure_handoff(previous:dict,jobs:dict)->bool:
+ """Resume only an old failed graphics preflight with proof no Gemini Send.
+
+ Section receipt and prior global worker outcome jointly prove that the
+ protected earlier request never got as far as sending narration. The new
+ request is reserved DURABLY once and cannot be automatically repeated.
+ """
+ if previous.get("status") not in ("EXITED_1","EXITED_2"):return False
+ key=previous.get("subchapter")
+ if not key or key not in jobs:return False
+ job=jobs[key]
+ section=ROOT/key.split(".")[0]/key
+ source=section/"source.pdf"
+ work=section/".microgen_work"
+ if not _allowed(key,job):return False
+ receipt=ARTIFACTS/("attempt_"+key.replace(".","_")+".json")
+ resume=ARTIFACTS/("presend_manifest_handoff_resume_"+key.replace(".","_")+".json")
+ if resume.exists() or not receipt.is_file():return False
+ preceding=json.loads(receipt.read_text(encoding="utf8"))
+ if not preceding.get("reserved"):return False
+ original_log=CAM/"logs"/("latest_"+key.replace(".","_")+"_autonomous_source_video_v1.log")
+ if not confirmed_presend_manifest_failure(
+        original_log,work=work,lecture=section,
+        source_sha256=job["source_sha256"],
+        preceding_claims=previous_claims(job["source_sha256"]),
+        prior_worker_exit=previous.get("worker_exit_code"),
+        prior_subchapter=key,prior_source_receipt=preceding):
+  return False
+ if worker_alive():
+  note("PRE_SEND_FIGURE_RECOVERY_BUSY_AVOIDED",key);return False
+ # Reconcile immutable original diagram chain, and verify all displayed
+ # source figures in the published MP4 slide PDF. No provider is contacted.
+ evidence=reconcile_source_figure_handoff(work,section,verify_rendered=True)
+ if evidence["status"]!="EXACT_ORIGINAL_SOURCE_FIGURE_HANDOFF_VERIFIED":
+  raise ValueError("Source graphic handoff not verified")
+ if not valid("slides",section) or slide_pages(section)!=18:
+  raise RuntimeError("Published source grounded slide deck failed reader")
+ payload={
+   "subchapter":key,"status":"ONE_TIME_PRESEND_FIGURE_MANIFEST_RESUME_RESERVED",
+   "reserved":True,"old_worker_exit_code":previous["worker_exit_code"],
+   "old_worker_outcome":"FAILED_BEFORE_ANY_GEMINI_NARRATION_SEND",
+   "old_slide_send_claim_preserved":True,"new_slide_requests":0,
+   "source_sha256":job["source_sha256"],
+   "slides_pdf_sha256":sha(section/"slides.pdf"),
+   "source_figure_handoff_evidence":evidence,
+   "code_sha":cmdgit("rev-parse","HEAD",timeout=10),
+   "reserved_at_utc":utc(),
+ }
+ # If a prior untracked request arrives after reservation, the original
+ # one-time receipt prevents any further automatic replay.
+ persistent_write(resume,payload)
+ note("VERIFIED_OLD_PRE_SEND_MANIFEST_HANDOFF_REPAIRED",key,
+      "Original figure-ledger/source photos restored; once-only narration")
+ _run_worker(key,job,payload)
+ return True
+
+
 def tick(prepare_only:bool=False):
  CAM.mkdir(parents=True,exist_ok=True)
  REPORT.parent.mkdir(parents=True,exist_ok=True)
@@ -290,6 +356,10 @@ def tick(prepare_only:bool=False):
    note("UNFINISHED_CLAIM_QUARANTINED",previous.get("subchapter",""),
         "previous process may have submitted a request; scan remaining jobs")
   jobs=_jobs_by_key()
+  if not prepare_only and resume_verified_presend_source_figure_handoff(previous,jobs):
+   # A proven pre-Send local failure has been repaired and exactly one
+   # original-source lecture run has been launched. Skip all other work.
+   return
   for key,job in jobs.items():
    src=ROOT/key.split(".")[0]/key/"source.pdf"
    if src.is_file() and completed_lecture(src):continue
