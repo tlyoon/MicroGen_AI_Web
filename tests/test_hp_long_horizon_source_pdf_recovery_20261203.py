@@ -212,3 +212,22 @@ def test_staged_source_candidate_is_code_commit_bound():
 
 def test_global_campaign_lock_is_shared_by_both_hp_controllers():
     assert loop.LOCK.name=="latest_campaign_task.lock"
+
+
+
+def test_equation_crops_exclude_adjacent_subsection_formulas(tmp_path):
+    """A split textbook PDF may start with the previous subsection."""
+    d=fitz.open()
+    page=d.new_page(width=612,height=792)
+    page.insert_text((40,55),
+        "2.7 Analysis Model: Particle Under Constant Acceleration")
+    page.insert_text((410,120),"(2.16)",fontsize=10)
+    page.insert_text((40,235),"2.8 Freely Falling Objects")
+    page.insert_text((410,340),"(2.18)",fontsize=10)
+    page.insert_text((40,470),
+        "2.9 Kinematic Equations Derived from Calculus")
+    page.insert_text((410,545),"(2.20)",fontsize=10)
+    src=tmp_path/"overlap_formulas.pdf";d.save(src);d.close()
+    equations=deck.original_equation_regions(src,"2.8",maximum=8)
+    assert [item["id"] for item in equations]==["2.18"]
+    assert equations[0]["page"]==1

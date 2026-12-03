@@ -252,9 +252,15 @@ def original_equation_regions(source: Path, key: str,
     chapter=key.split(".")[0]
     result=[]
     seen=set()
+    scoped=scoped_page_text(source,key)
+    # The source PDF may carry several pages' *prior* subsection equations.
+    # Match labels ONLY in text proven to be inside the current subsection.
+    # Never import a previous section's equation just because the textbook
+    # numbers use the same chapter prefix.
     with fitz.open(source) as pdf:
         for page_idx,page in enumerate(pdf):
-            raw=page.get_text("text")
+            raw=scoped[page_idx]
+            if not raw.strip():continue
             labels=re.findall(r"\((" + re.escape(chapter) +
                               r"\.\d{1,3})\)",raw)
             for equation_id in labels:
