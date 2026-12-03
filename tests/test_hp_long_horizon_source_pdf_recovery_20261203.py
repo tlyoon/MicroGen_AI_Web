@@ -257,9 +257,13 @@ def test_staged_source_candidate_is_code_commit_bound():
     # If a figure/section-boundary algorithm is corrected, the next
     # reviewed GitHub main must construct a fresh source-grounded deck;
     # it may not silently reuse an older cached PDF from an earlier commit.
+    # A separately reserved no-replay receipt must retain the creating SHA so
+    # its already verified local publication can be reconciled without Send.
     import inspect
     source=inspect.getsource(loop.tick)
-    assert 'job["source_sha256"][:12]+"_"+head[:12]' in source
+    assert 'stage=candidate_stage_path(key,job["source_sha256"],head)' in source
+    assert 'reserved_code=attempt.get("code_sha")' in source
+    assert 'key,job["source_sha256"],reserved_code' in source
     assert '"CANDIDATE_STAGING_PREVIOUSLY_FAILED"' in source
 
 
