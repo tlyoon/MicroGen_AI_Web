@@ -86,6 +86,59 @@ def test_sampling_source_statements_never_duplicate():
         deck.take_evenly(src,36)
 
 
+def test_uniform_sample_gravity_gap_gets_literal_source_witness():
+    """Reproduce section 2.8's 32-of-55 gap without using private evidence."""
+    rows=[(f"Neutral source statement {i} describes measured motion clearly.",1)
+          for i in range(55)]
+    gravity=("A freely falling object is any object moving freely under the "
+             "influence of gravity alone, regardless of its initial motion.",2)
+    rows[16]=gravity
+    uniform=deck.take_evenly(rows,32)
+    assert all("gravity" not in text.lower() for text,_ in uniform)
+
+    repaired=deck.take_evenly_with_concept_coverage(
+        rows,32,("free","fall","gravity"),
+        visible_context="Freely Falling Objects")
+    assert gravity in repaired
+    assert len(repaired)==len(set(repaired))==32
+    assert repaired==sorted(repaired,key=rows.index)
+
+
+def test_concept_sampling_fails_closed_when_source_lacks_required_fact():
+    rows=[(f"Original source sentence {i} describes measured motion clearly.",1)
+          for i in range(35)]
+    with pytest.raises(ValueError,match="absent from eligible source.*gravity"):
+        deck.take_evenly_with_concept_coverage(
+            rows,20,("gravity",),visible_context="Freely Falling Objects")
+
+
+def test_original_curriculum_gate_still_blocks_missing_gravity(
+        tmp_path,monkeypatch):
+    stage=tmp_path/"candidate";stage.mkdir()
+    proof={"status":"ORIGINAL_PDF_EXCERPT_DECK_STAGED_VERIFIED",
+           "slides":18,"delivery_status":"STAGED_ONLY_NOT_COMPLETED",
+           "source_figure_count":0,"source_equation_count":0,
+           "used_statement_count":32}
+    (stage/"source_excerpt_deck_verification_v1.json").write_text(
+        json.dumps(proof))
+    pdf=fitz.open()
+    for page_number in range(18):
+        page=pdf.new_page(width=612,height=792)
+        page.insert_text((45,75),
+            "Freely falling objects have downward acceleration and measured "
+            f"motion on lecture page {page_number+1}.",fontsize=11)
+    pdf.save(stage/"slides.pdf");pdf.close()
+    monkeypatch.setattr(loop,"valid",lambda kind,folder: True)
+    monkeypatch.setattr(loop,"slide_pages",lambda folder: 18)
+    monkeypatch.setattr(loop,"verify_rendered_pdf_source_figures",lambda folder:{
+        "status":"SOURCE_CAPTION_PNG_LATEX_RENDERED_PDF_CHAIN_VERIFIED"})
+    monkeypatch.setattr(loop,"verify_figure_crops",lambda folder:{
+        "status":"NO_PRINTED_FIGURES"})
+
+    with pytest.raises(ValueError,match="Curriculum concepts missing gravity"):
+        loop.science_and_visual_gate(stage,"2.8")
+
+
 def test_exact_prior_claims_read_without_deletion(tmp_path,monkeypatch):
     p=tmp_path/"claims"/"ab";p.mkdir(parents=True)
     old={"source_sha256":"a"*64,"status":"SEND_MAY_HAVE_OCCURRED",
