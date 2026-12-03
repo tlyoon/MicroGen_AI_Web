@@ -16,7 +16,10 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
-import msvcrt
+try:
+    import msvcrt  # Windows-only; HP execution is separately host-locked.
+except ImportError:  # Keep pure classification tests importable on Linux CI.
+    msvcrt=None
 import os
 from pathlib import Path
 import re
@@ -563,6 +566,8 @@ def execute_tick(*,dry_run:bool=False)->dict:
         return {"verified":count,"status":"SAFE_START_FAILURE","key":key}
 
 def tick(*,dry_run:bool=False)->dict:
+    if msvcrt is None:
+        raise RuntimeError("HP native Windows OS lock unavailable: do not launch")
     ENGINE.mkdir(parents=True,exist_ok=True)
     with LOCK.open("a+b") as fh:
         fh.seek(0)
