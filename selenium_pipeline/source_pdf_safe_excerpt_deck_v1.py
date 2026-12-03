@@ -62,6 +62,14 @@ CONCEPTS=("average velocity","average speed","displacement","distance",
     "centripetal","projectile","free fall","vector addition",
     "angle","Newton","force","rotation","momentum","energy")
 
+# Captioned source figures may have both a two-line frame title and the
+# permitted three-line (<=210 character) printed-source caption.  Reserving
+# five percent of the text height keeps that caption inside a standard Beamer
+# page without clipping or altering the original-PDF crop.  Equation panels,
+# which have no visible caption, retain the larger limit.
+FIGURE_HEIGHT = r"0.63\textheight"
+CAPTIONED_FIGURE_HEIGHT = r"0.58\textheight"
+
 
 def sha(path: Path) -> str:
     h=hashlib.sha256()
@@ -277,6 +285,29 @@ def take_evenly_with_concept_coverage(
     return [sentences[index] for index in sorted(selected)]
 
 
+def verify_text_within_slide_bounds(pdf_path: Path) -> None:
+    """Apply the production HP text-bounds rule before accepting a stage.
+
+    This deliberately matches ``science_and_visual_gate``: it examines real
+    rendered PDF text blocks and keeps the small tolerance needed by Beamer's
+    headline counter.  It does not remove content, exempt captions, or replace
+    the later independent gate.
+    """
+    pdf_path=Path(pdf_path)
+    if not pdf_path.is_file():
+        raise ValueError("Rendered slide PDF unavailable for bounds verification")
+    with fitz.open(pdf_path) as document:
+        for index,page in enumerate(document):
+            rect=page.rect
+            blocks=[block for block in page.get_text("blocks")
+                    if len(block)>=7 and str(block[4]).strip()
+                    and block[6]==0]
+            for block in blocks:
+                x0,y0,x1,y1=block[:4]
+                if min(x0,y0)<-0.2 or x1>rect.x1+0.5 or y1>rect.y1+0.5:
+                    raise ValueError(f"Text outside slide on page {index+1}")
+
+
 def frame(title: str, statements: list[str], figure: str|None=None,
           caption: str="", source_page: int|None=None) -> str:
     if len(statements)>3:raise ValueError("Too many dense bullets in a single frame")
@@ -288,8 +319,10 @@ def frame(title: str, statements: list[str], figure: str|None=None,
             out.append(r"\item "+tex_safe(s))
         out.append(r"\end{itemize}")
     if figure:
+        figure_height=(CAPTIONED_FIGURE_HEIGHT if caption else FIGURE_HEIGHT)
         out.extend([r"\begin{center}",
-            r"\includegraphics[width=0.87\linewidth,height=0.63\textheight,keepaspectratio]{"
+            r"\includegraphics[width=0.87\linewidth,height="+figure_height
+                +r",keepaspectratio]{"
                 +figure+"}", r"\end{center}"])
     if caption:
         if len(caption)>210:raise ValueError("Long figure caption")
@@ -539,6 +572,10 @@ def render_source_deck(source: Path, work: Path, stage: Path,
         raise RuntimeError("Offline original-PDF LaTeX compilation failed")
     if not valid("slides",stage) or slide_pages(stage)!=18:
         raise RuntimeError("Latest slide validator failed")
+    # A compiled PDF is not a verified candidate while any visible text lies
+    # outside its physical page.  The later HP science gate repeats this check
+    # independently; running it here prevents a misleading staged receipt.
+    verify_text_within_slide_bounds(stage/"slides.pdf")
     rendered=verify_rendered_pdf_source_figures(stage)
     if rendered.get("status")!="SOURCE_CAPTION_PNG_LATEX_RENDERED_PDF_CHAIN_VERIFIED":
         raise RuntimeError("Original figure chain missing in rendered PDF")

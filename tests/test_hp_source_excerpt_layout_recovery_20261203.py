@@ -2,9 +2,16 @@
 from __future__ import annotations
 
 import inspect
+import shutil
+import subprocess
+
+import pymupdf
+import pytest
+from PIL import Image
 
 from selenium_pipeline.source_pdf_safe_excerpt_deck_v1 import (
-    frame,render_source_deck,take_evenly
+    CAPTIONED_FIGURE_HEIGHT,FIGURE_HEIGHT,frame,render_source_deck,take_evenly,
+    verify_text_within_slide_bounds,
 )
 
 
@@ -27,6 +34,67 @@ def test_source_page_annotation_cannot_create_a_visible_bounding_box():
     assert r"\includegraphics" in tex
     assert r"% Original source PDF, page 12" in tex
     assert r"\vfill" not in tex
+
+
+def _compile_caption_fault(tmp_path, body: str, name: str):
+    compiler=shutil.which("pdflatex")
+    if compiler is None:
+        pytest.skip("pdflatex is required for rendered Beamer bounds regression")
+    folder=tmp_path/name
+    folder.mkdir()
+    # Figure 5.16's original-PDF crop is tall (181 x 207 source points).  A
+    # neutral test raster with the same aspect ratio isolates layout from the
+    # protected publisher pixels while exercising identical TeX geometry.
+    Image.new("RGB",(181,207),"white").save(folder/"Figure 5.16.png")
+    tex=r"""
+\documentclass[10.5pt]{beamer}
+\usetheme{Madrid}
+\setbeamertemplate{frametitle}[default]
+\definecolor{lightblue}{RGB}{173,216,230}
+\setbeamercolor{frametitle}{bg=lightblue, fg=black}
+\setbeamertemplate{headline}{\hfill\insertframenumber{} / \inserttotalframenumber\par}
+\setbeamertemplate{footline}{}
+\usepackage[utf8]{inputenc}
+\usepackage{graphicx}
+\begin{document}
+"""+body+"\n"+r"\end{document}"+"\n"
+    (folder/"slides.tex").write_text(tex,encoding="utf8")
+    result=subprocess.run(
+        [compiler,"-interaction=nonstopmode","-halt-on-error",
+         "-file-line-error","slides.tex"],
+        cwd=folder,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+        text=True,timeout=90)
+    assert result.returncode==0,result.stdout[-2000:]
+    return folder/"slides.pdf"
+
+
+def test_page18_tall_figure_caption_fault_is_repaired_without_weakening_gate(tmp_path):
+    title=("Figure 5.16 - (Example 5.10) (a) Two objects connected by a "
+           "lightweight cord")
+    caption=("Figure 5.16 (Example 5.10) (a) Two objects connected by a "
+             "lightweight cord strung over a frictionless pulley. (b) The "
+             "free-body diagram for the ball. (c) The free-body diagram for "
+             "the block. (The incline is...")
+    repaired=frame(title,[],figure="Figure 5.16.png",caption=caption,
+                   source_page=9)
+    assert "height="+CAPTIONED_FIGURE_HEIGHT in repaired
+    assert "height="+FIGURE_HEIGHT not in repaired
+
+    # Fault injection recreates the failed candidate's former 0.63-height
+    # layout.  The original production bounds rule must still reject it.
+    legacy=repaired.replace("height="+CAPTIONED_FIGURE_HEIGHT,
+                            "height="+FIGURE_HEIGHT,1)
+    legacy_pdf=_compile_caption_fault(tmp_path,legacy,"legacy")
+    with pytest.raises(ValueError,match=r"Text outside slide on page 1"):
+        verify_text_within_slide_bounds(legacy_pdf)
+
+    repaired_pdf=_compile_caption_fault(tmp_path,repaired,"repaired")
+    verify_text_within_slide_bounds(repaired_pdf)
+    with pymupdf.open(repaired_pdf) as document:
+        image_rects=[rect for item in document[0].get_images(full=True)
+                     for rect in document[0].get_image_rects(item[0])]
+        assert len(image_rects)==1
+        assert document[0].rect.contains(image_rects[0])
 
 
 def test_two_complete_statements_per_frame_without_duplicates():
