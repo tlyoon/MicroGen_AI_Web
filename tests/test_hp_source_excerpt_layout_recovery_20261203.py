@@ -10,7 +10,8 @@ import pytest
 from PIL import Image
 
 from selenium_pipeline.source_pdf_safe_excerpt_deck_v1 import (
-    CAPTIONED_FIGURE_HEIGHT,FIGURE_HEIGHT,frame,render_source_deck,take_evenly,
+    CAPTIONED_FIGURE_HEIGHT,CAPTION_MAX_CHARS,FIGURE_HEIGHT,frame,
+    render_source_deck,source_caption_excerpt,take_evenly,
     verify_text_within_slide_bounds,
 )
 
@@ -34,6 +35,36 @@ def test_source_page_annotation_cannot_create_a_visible_bounding_box():
     assert r"\includegraphics" in tex
     assert r"% Original source PDF, page 12" in tex
     assert r"\vfill" not in tex
+
+
+def test_section_7_4_long_caption_reserves_ellipsis_inside_original_gate():
+    # Figure 7.9's cleaned original-PDF caption reproduces the failed recovery:
+    # the former word-boundary truncation selected 208 source characters and
+    # appended three more, then the unchanged 210-character frame gate halted.
+    caption=("Figure 7.9 The force exerted by a spring on a block varies with "
+             "the block's position x relative to the equilibrium position "
+             "x 5 0. (a) x is positive. (b) x is zero. (c) x is negative. "
+             "(d) Graph of Fs versus x for the block-spring system.")
+    legacy=caption[:CAPTION_MAX_CHARS].rsplit(" ",1)[0]+"..."
+    assert len(caption)==237
+    assert len(legacy)==211
+    with pytest.raises(ValueError,match="Long figure caption"):
+        frame("Figure 7.9 - Work done by a spring",[],
+              figure="Figure 7.9.png",caption=legacy,source_page=3)
+
+    repaired=source_caption_excerpt(caption)
+    assert len(repaired)<=CAPTION_MAX_CHARS
+    assert repaired.endswith("...")
+    assert caption.startswith(repaired[:-3])
+    tex=frame("Figure 7.9 - Work done by a spring",[],
+              figure="Figure 7.9.png",caption=repaired,source_page=3)
+    assert repaired in tex
+    assert "height="+CAPTIONED_FIGURE_HEIGHT in tex
+
+
+def test_complete_short_source_caption_is_not_rewritten():
+    caption="Figure 7.12 (Example 7.5) Determining the force constant k of a spring."
+    assert source_caption_excerpt(caption)==caption
 
 
 def _compile_caption_fault(tmp_path, body: str, name: str):
