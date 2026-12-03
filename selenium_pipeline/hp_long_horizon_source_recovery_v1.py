@@ -318,7 +318,11 @@ def tick(prepare_only:bool=False):
      # 30-minute blocker rule: don't waste scheduled ticks repeating a
      # known-failed local approach. Skip now, revisit on a newer code SHA.
      continue
-   stage=ARTIFACTS/("stage_"+key.replace(".","_")+"_"+job["source_sha256"][:12])
+   # Bind candidate to the EXACT verified source, current code commit and
+   # original extraction algorithm. An older staged deck must never be
+   # silently reused after its science/section-boundary logic was repaired.
+   stage=ARTIFACTS/("stage_"+key.replace(".","_")+"_"
+       +job["source_sha256"][:12]+"_"+head[:12])
    if not candidate_current(stage,key,job["source_sha256"]):
     if stage.exists():
      note("CANDIDATE_STAGING_PREVIOUSLY_FAILED",key,str(stage))

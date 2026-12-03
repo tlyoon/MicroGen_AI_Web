@@ -197,3 +197,18 @@ def test_missing_original_section_heading_fails_closed(tmp_path):
     path=tmp_path/"wrong_title.pdf";doc.save(path);doc.close()
     with pytest.raises(ValueError,match="section title|not identifiable"):
         deck.scoped_page_text(path,"3.4")
+
+
+
+def test_staged_source_candidate_is_code_commit_bound():
+    # If a figure/section-boundary algorithm is corrected, the next
+    # reviewed GitHub main must construct a fresh source-grounded deck;
+    # it may not silently reuse an older cached PDF from an earlier commit.
+    import inspect
+    source=inspect.getsource(loop.tick)
+    assert 'job["source_sha256"][:12]+"_"+head[:12]' in source
+    assert '"CANDIDATE_STAGING_PREVIOUSLY_FAILED"' in source
+
+
+def test_global_campaign_lock_is_shared_by_both_hp_controllers():
+    assert loop.LOCK.name=="latest_campaign_task.lock"
