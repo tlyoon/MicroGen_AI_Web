@@ -113,7 +113,13 @@ def must(args:list[str],**kwargs)->str:
     result=process(args,**kwargs)
     if result.returncode:
         raise RuntimeError(f"{args[0]} exited {result.returncode}: {result.stdout[-900:]}")
-    return result.stdout.strip()
+    # Preserve leading whitespace in machine-readable Git output. In
+    # 'git status --porcelain', the first two columns are status codes:
+    # ' M path.py' has a SIGNIFICANT leading space. General .strip()
+    # destroys that first column and silently truncates the filename
+    # ('selenium_pipeline' -> 'elenium_pipeline'), rejecting real repairs.
+    # Only trailing line terminators may be removed here.
+    return result.stdout.rstrip("\r\n")
 
 def git(*args,cwd:Path=REPO,timeout:int=65)->str:
     return must(["git","-C",str(cwd),*args],timeout=timeout)
