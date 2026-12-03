@@ -348,8 +348,7 @@ def reconcile_reserved_stage_publication(
   for field,value in provenance.items():
    if existing.get(field)!=value:
     raise RuntimeError("Existing source deck provenance mismatch: "+field)
- figure_evidence=reconcile_source_figure_handoff(
-   work,source.parent,verify_rendered=False)
+ reconcile_source_figure_handoff(work,source.parent,verify_rendered=False)
  for name in assets:
   target=source.parent/name
   if target.is_file():continue
@@ -372,7 +371,11 @@ def reconcile_reserved_stage_publication(
    "subchapter":key,"source_sha256":expected_source,
    "slides_pdf_sha256":proof["slide_pdf_sha256"],
    "slides_tex_sha256":proof["slide_tex_sha256"],
-   "source_figure_handoff":figure_evidence,
+   # Record the post-publication rendered-pixel proof. The preliminary
+   # handoff above deliberately runs without a rendered check because the
+   # section slides do not exist yet; returning it made a successful repair
+   # look incomplete to receipt consumers and changed across restarts.
+   "source_figure_handoff":final_figures,
    "provider_outcome":"UNKNOWN_PRESERVED",
    "provider_submission_replay_authorized":False,
    "narration_started_by_reconciliation":False,
