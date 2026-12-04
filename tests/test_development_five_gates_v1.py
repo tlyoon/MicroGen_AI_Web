@@ -278,3 +278,13 @@ class SafeLegacyPrAndCompactHandoffTests(unittest.TestCase):
         self.assertIn("473",text)
         self.assertIn("PR #725",text)
         self.assertNotIn("PR #1:",text)
+
+class RegisteredRecoveryIntegrityTests(unittest.TestCase):
+    def test_source_pinned_integrator_reflects_registered_repairs(self):
+        import hashlib
+        import re
+        raw=(ROOT/"selenium_pipeline/recovery_registry_v1.json").read_bytes()
+        registry_sha=hashlib.sha256(raw.replace(b"\r\n",b"\n")).hexdigest()
+        integrator=(ROOT/"scripts/verified_git_integration_v1.py").read_text("utf8")
+        self.assertIn('CI_REGISTRY_SHA = "'+registry_sha+'"', integrator)
+        self.assertEqual(len(re.findall(r"(?m)^CI_REGISTRY_SHA = ",integrator)),1)
