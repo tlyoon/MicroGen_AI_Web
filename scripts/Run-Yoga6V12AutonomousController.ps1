@@ -12,6 +12,19 @@ $state='C:\Users\User\AppData\Local\Microvid\MicroGen_AI_Web_Work_v3\VerifiedGit
 $repo='C:\Users\User\AppData\Local\BrilliantContentGenerator\runs\microgen-yoga6-work-v3-20261129\longhorizon-outcome-dev-v7-20261201'
 $python='C:\Users\User\miniforge3\python.exe'
 $log=Join-Path $root 'v12_autonomous_scheduler.log'
+# Repository-wide v7.1+ universal code-integration contract applies to Yoga6
+# as well as Dell/HP/other authorized Windows developer sessions.
+# Do not dispatch/merge/start a successor from an unverified policy checkout.
+if(!(Test-Path -LiteralPath (Join-Path $repo 'AGENTS.md') -PathType Leaf)){
+  throw 'UNIVERSAL_DEVELOPMENT_CONTRACT_MISSING'
+}
+Push-Location -LiteralPath $repo
+try {
+  $policyProof=@(& $python -B -m selenium_pipeline.development_universal_integration_contract_v1 --check --repo $repo 2>&1)
+  if($LASTEXITCODE -ne 0 -or ($policyProof -join '') -notmatch 'UNIVERSAL_CONTRACT_VERIFIED'){
+    throw 'UNIVERSAL_DEVELOPMENT_CONTRACT_UNVERIFIED'
+  }
+}finally {Pop-Location}
 foreach($pair in @(
   @($guard,'A3DBC05B9B12522AD859DEEFBF4F054B0DA33AC2A37BD591F85357BABB1F4BE6'),
   @($helper,'CCD03419AD63867944FA0264A4EA7AB784A2CF87A166611F035FBF6BC2AEEA75'),
