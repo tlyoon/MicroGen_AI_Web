@@ -22,8 +22,8 @@ $integrationRoot='C:\Users\User\AppData\Local\Microvid\MicroGen_AI_Web_Work_v3\V
 $integrator=Join-Path $integrationRoot 'verified_git_integration_v1.py'
 $integrationTest=Join-Path $integrationRoot 'test_verified_git_integration_v1.py'
 $integrationState=Join-Path $integrationRoot 'verified_integration_receipts_v1.json'
-$integratorHash='BFBB95633B3D821F8AB2F8CD2746F35FB5F5E8356CD51FD929276B1F73D800C7'
-$integrationTestHash='2239F5E6848153B7B081ED5B8E7BF00507E9D29E9825DFE119962BE53D1B3A6E'
+$integratorHash='01F124539735C66020EB66DB5F446DE4038D27F1B6A9421E6B042A899E1DE9F8'
+$integrationTestHash='6EB35BF1690EDCEA12C40ECAC168BD9A78F8FF9DB938D4ED9FD57B191EB45556'
 $mutex=New-Object System.Threading.Mutex($false,'Local\MicroGen_AI_Web_Yoga6_Codex_LongHorizon_v7')
 $owns=$false
 function Stamp { Get-Date -Format o }
@@ -70,6 +70,8 @@ function Read-State {
     if($j.PSObject.Properties.Name -contains 'owner_ci_14'){ $current.owner_ci_14=$j.owner_ci_14 }
     if($j.PSObject.Properties.Name -contains 'owner_ci_14_outcome'){ $current.owner_ci_14_outcome=$j.owner_ci_14_outcome }
     if($j.PSObject.Properties.Name -contains 'ci_author_history'){ $current.ci_author_history=@($j.ci_author_history) }
+    if($j.PSObject.Properties.Name -contains 'successor_history'){ $current.successor_history=@($j.successor_history) }
+    if($j.PSObject.Properties.Name -contains 'transport_history'){ $current.transport_history=@($j.transport_history) }
     return $current
 }
 function LogExit([string]$path) {
@@ -219,6 +221,23 @@ function Combined-LaunchBudget([hashtable]$ledger,[string]$today) {
     if($daily -gt $maxPerDay -or $lifetime -gt $maxTotal){throw 'Combined native and owner quota ledger corrupted'}
     return @{daily=$daily;lifetime=$lifetime}
 }
+function Test-SuccessorReservation([hashtable]$ledger,[string]$taskId,[string]$taskBranch) {
+    if($ledger.ContainsKey('successor_history')) {
+        $reserved=@($ledger.successor_history | Where-Object {$_.id -ceq $taskId -or $_.branch -ceq $taskBranch})
+        if($reserved.Count -gt 0){return $true}
+    }
+    # Existing host runs preceded successor IDs. A charge on this branch is
+    # still consumed even when its recorded outcome is uncertain.
+    for($number=1; $number -le $ledger.launches; $number++) {
+        $original=Join-Path $root ('auto_'+$number+'\launch_receipt.txt')
+        if(!(Test-Path -LiteralPath $original -PathType Leaf)){throw 'Original authoring reservation receipt missing'}
+        $lines=Get-Content -LiteralPath $original
+        if($lines -ccontains 'MODE=NEXT_VERIFIED_MILESTONE' -and $lines -ccontains ('SOURCE_BRANCH='+$taskBranch)) {
+            return $true
+        }
+    }
+    return $false
+}
 function Fingerprint {
     $names=@(& git -C $repo ls-files --modified --others --exclude-standard)
     if($LASTEXITCODE -ne 0){throw 'Git source listing failed'}
@@ -275,6 +294,33 @@ function ProviderBlock([string]$path) {
     # Never classify unknown refusal text or a different transcript as a fixture.
     return $true
 }
+function ConfirmedTransportTimeout([string]$log,[string]$receipt,[int]$number) {
+    # Classify only. Never replay an uncertain prior model request.
+    if(!(Test-Path -LiteralPath $log -PathType Leaf) -or
+       !(Test-Path -LiteralPath $receipt -PathType Leaf)){return $false}
+    $lines=@(Get-Content -LiteralPath $receipt -ErrorAction Stop)
+    foreach($needed in @('HOST=YOGA6',('RUN='+$number),'MODEL=gpt-6.2-sol','EXIT=1')) {
+        if(@($lines|Where-Object {$_ -ceq $needed}).Count -ne 1){return $false}
+    }
+    if(@($lines|Where-Object {$_ -match '^EXIT=-?[0-9]+$'}).Count -ne 1 -or
+       @($lines|Where-Object {$_ -match '^END='}).Count -ne 1){return $false}
+    $start=@($lines|Where-Object {$_ -match '^START='})
+    $end=@($lines|Where-Object {$_ -match '^END='})
+    if($start.Count -ne 1){return $false}
+    $startTime=[datetimeoffset]::MinValue
+    $endTime=[datetimeoffset]::MinValue
+    if(![datetimeoffset]::TryParse(($start[0] -split '=',2)[1],[ref]$startTime) -or
+       ![datetimeoffset]::TryParse(($end[0] -split '=',2)[1],[ref]$endTime) -or
+       $endTime -lt $startTime){return $false}
+    $tail=(@(Get-Content -LiteralPath $log -Tail 48 -ErrorAction Stop) -join [Environment]::NewLine)
+    if($tail -cnotmatch '(?m)^ERROR: Reconnecting[.][.][.] 5/5\r?$' -or
+       $tail -cnotmatch '(?m)^ERROR: workspace routing discovery timed out\r?$'){return $false}
+    if($tail -match '(?i)(cybersecurity risk|not permitted by OpenAI safety policies|daybreak access|you.ve hit your usage limit)'){
+        return $false
+    }
+    return $true
+}
+
 function QuotaReset([string]$log,[string]$receipt) {
     if(!(Test-Path -LiteralPath $log -PathType Leaf)){return $null}
     if(!(Test-Path -LiteralPath $receipt -PathType Leaf)){return $null}
@@ -340,6 +386,7 @@ function Invoke-ContinuationCycle {
         Refuse 'Owner reset permit only authorizes one manually initiated distinct session after original run 9'
     }
     $quota=$null
+    $transport=$false
     if($ledger.launches -gt 0){
         $previous=Join-Path $root ('auto_'+$ledger.launches+'\launch_receipt.txt')
         $previousLog=Join-Path $root ('auto_'+$ledger.launches+'\codex_output.log')
@@ -349,7 +396,30 @@ function Invoke-ContinuationCycle {
         $priorExit=LogExit $previous
         if($priorExit -ne 0) {
             $quota=QuotaReset $previousLog $previous
-            if($null -eq $quota){Refuse 'Previous Codex run failed for an unclassified reason; no automatic retry'}
+            if($null -eq $quota) {
+                if(!(ConfirmedTransportTimeout $previousLog $previous $ledger.launches)){
+                    Refuse 'Previous Codex run failed for an unclassified reason; no automatic retry'
+                }
+                $changes=@(& git -C $repo status --porcelain=v1 --untracked-files=all)
+                if($LASTEXITCODE -ne 0 -or $changes.Count -eq 0){
+                    Refuse 'Transport timeout has no preserved source requiring repair'
+                }
+                $logHash=(Get-FileHash -LiteralPath $previousLog -Algorithm SHA256).Hash
+                $receiptHash=(Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash
+                $transport=$true
+                if(!$ledger.ContainsKey('transport_history')){$ledger.transport_history=@()}
+                $old=@($ledger.transport_history|Where-Object {$_.launch -eq $ledger.launches})
+                if($old.Count -gt 1 -or ($old.Count -eq 1 -and
+                   ($old[0].log_sha256 -cne $logHash -or
+                    $old[0].receipt_sha256 -cne $receiptHash))){
+                    Refuse 'Original terminal transport evidence changed'
+                }
+                if($old.Count -eq 0 -and $Mode -eq 'Run'){
+                    $ledger.transport_history+=@{launch=$ledger.launches;classified='WORKSPACE_ROUTING_TIMEOUT';
+                        log_sha256=$logHash;receipt_sha256=$receiptHash;time=(Stamp)}
+                    Persist $ledger
+                }
+            }
         }
     }
     $ownerCISettled=$true
@@ -484,6 +554,7 @@ function Invoke-ContinuationCycle {
     $ciAuthor=$roll.status -eq 'CI_REPAIR_AUTHOR'
     $launchRepo=$repo
     $launchBranch=$branch
+    $successorId=''
     if($ciAuthor){
         $before=[string]$roll.token
         $launchRepo=[string]$roll.worktree
@@ -503,6 +574,24 @@ function Invoke-ContinuationCycle {
         $qaLog=''
         if($roll.PSObject.Properties.Name -contains 'test_log'){$qaLog=[string]$roll.test_log}
     }else{
+        if($roll.status -ne 'PENDING_SOURCE_TEST') {
+            if($roll.PSObject.Properties.Name -notcontains 'next_task'){
+                Write-Output (ConvertTo-Json $roll -Compress -Depth 8)
+                exit 0
+            }
+            $task=$roll.next_task
+            $successorId=[string]$task.id
+            $base=(& git -C $repo rev-parse HEAD|Out-String).Trim()
+            if($LASTEXITCODE -ne 0 -or $task.kind -cne 'AUTHOR_AFTER_VERIFIED_ROLLOVER' -or
+               $task.branch -cne $branch -or $successorId -cnotmatch '\A[0-9a-f]{64}\z' -or
+               $base -cnotmatch '\A[0-9a-f]{40}\z' -or $task.base -cne $base){
+                Refuse 'Verified successor authoring task or exact base changed'
+            }
+            if(Test-SuccessorReservation $ledger $successorId $branch){
+                Write-Output (ConvertTo-Json (Summary 'SUCCESSOR_ALREADY_RESERVED' $successorId) -Compress)
+                exit 0
+            }
+        }
         # Nothing is copied into the source tree while a Codex process is active.
         if(!(Test-Path -LiteralPath $integrator -PathType Leaf) -or
            !(Test-Path -LiteralPath $integrationTest -PathType Leaf) -or
@@ -585,11 +674,15 @@ function Invoke-ContinuationCycle {
         if(!$ledger.ContainsKey('ci_author_history')){$ledger.ci_author_history=@()}
         $ledger.ci_author_history+=@{token=$before;native_launch=$num;worktree=$launchRepo;branch=$launchBranch;time=(Stamp)}
     }
+    if($successorId){
+        if(!$ledger.ContainsKey('successor_history')){$ledger.successor_history=@()}
+        $ledger.successor_history+=@{id=$successorId;branch=$launchBranch;native_launch=$num;time=(Stamp)}
+    }
     Persist $ledger
     New-Item -ItemType Directory -Path $dir|Out-Null
     @('HOST=YOGA6',('RUN='+$num),'MODEL=gpt-6.2-sol','EFFORT=xhigh',('MODE='+$workMode),
       ('COMBINED_LIFETIME_CHARGED='+($budget.lifetime+1)),('COMBINED_LOCAL_DAY_CHARGED='+($budget.daily+1)),
-      ('SOURCE_FINGERPRINT='+$before),('SOURCE_BRANCH='+$launchBranch),
+      ('SOURCE_FINGERPRINT='+$before),('SOURCE_BRANCH='+$launchBranch),('SUCCESSOR_TASK_ID='+$successorId),
       ('INDEPENDENT_TEST_EXIT='+$code),('TEST_LOG='+$qaLog),('START='+(Stamp)))|
       Set-Content -LiteralPath $receipt -Encoding UTF8
     $text=Get-Content -Raw -LiteralPath $prompt -Encoding UTF8
@@ -601,6 +694,13 @@ function Invoke-ContinuationCycle {
         $text+=([Environment]::NewLine+'Repair only the verified Windows CI failure in this isolated worktree. '+
                  'Leave source edits uncommitted for independent Yoga6 testing. No GitHub writes or provider requests. '+
                  'GitHub evidence: '+(ConvertTo-Json $roll.failure -Compress -Depth 6))
+    }
+    if($transport){
+        $text+=([Environment]::NewLine+
+            'This is a DISTINCT recovery task after a confirmed Codex workspace-routing timeout. '+
+            'Do NOT replay the failed prompt or reissue its external operations. '+
+            'Preserve and inspect the previous session source diff and its failed tests. '+
+            'Repair only independently observed failures; do not commit, merge, or change provider budgets.')
     }
     $text+=([Environment]::NewLine+'Host test result: '+$workMode+
             '. Inspect local test log '+$qaLog+' as evidence; do not treat tests as academic acceptance.')
