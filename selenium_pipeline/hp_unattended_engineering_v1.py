@@ -46,7 +46,7 @@ WT_BASE=ENGINE/"worktrees"
 STATE=ENGINE/"state.json"
 LOG=ENGINE/"history.jsonl"
 LOCK=ENGINE/"supervisor.lock"
-MAX_CODEX_SESSIONS_PER_DAY=8
+MAX_CODEX_SESSIONS_PER_DAY=20  # User-authorized HP engineering launches / Malaysia calendar day
 MAX_CI_REPAIR_SESSIONS_PER_PR=2
 MAX_SESSIONS_PER_ISSUE=3
 CODEX_MAX_SECONDS=1100
@@ -64,8 +64,30 @@ REGRESSIONS=(
     "tests/test_hp_unattended_engineering_v1.py",
 )
 
+MALAYSIA_TIMEZONE=dt.timezone(dt.timedelta(hours=8))  # MYT has no daylight saving
+
 def now():return dt.datetime.now(dt.timezone.utc).isoformat()
-def local_day():return dt.datetime.now().date().isoformat()
+def local_day():
+    """Date of the HP engineering quota in Asia/Kuala_Lumpur, not UTC."""
+    return dt.datetime.now(MALAYSIA_TIMEZONE).date().isoformat()
+
+def attempt_local_day(row:dict)->str:
+    """Convert durable UTC attempt timestamps to the quota's MYT day.
+
+    Previous code compared raw UTC ISO date prefixes to local_day(), so
+    a repair at 04:00 MYT appeared to be from *yesterday*, permitting
+    repeated attempts for one section despite a nominal per-issue cap.
+    Preserve legacy timezone-naive date strings as local timestamps.
+    """
+    raw=str(row.get("created_at") or "")
+    if not raw:return local_day()  # Fail closed on legacy unknown attempt times
+    try:
+        when=dt.datetime.fromisoformat(raw.replace("Z","+00:00"))
+    except ValueError:
+        return local_day()  # Unknown historical attempt counts against today.
+    if when.tzinfo is None:
+        return when.date().isoformat()
+    return when.astimezone(MALAYSIA_TIMEZONE).date().isoformat()
 def emit(event:str,**details):
     ENGINE.mkdir(parents=True,exist_ok=True)
     row={"utc":now(),"event":event,**details}
@@ -247,20 +269,27 @@ def attempt_count(state:dict,key:str)->int:
         a.get("phase") not in ("MERGED_SUCCESS","PR_OPEN","CI_WAIT"))
 
 def select_task(tasks:list[dict],state:dict,base:str)->dict|None:
+    """Fair selection: untouched scientific blockers precede repeat attempts.
+
+    Consume the authorized 20-session budget across distinct outstanding
+    subchapters instead of repeatedly coding the same stale provider claim.
+    Enforce the per-issue limit using Malaysia local dates converted from
+    durable UTC receipts, even after successful merges change main SHA.
+    """
+    available=[]
     for item in tasks:
         key=item["key"]
-        # A single failed method must not monopolize all future cycles.
         history=[a for a in state.get("attempts",[]) if a.get("key")==key]
-        today=[a for a in history if str(a.get("created_at",""))[:10]==local_day()]
-        # Revisit blocked issues on subsequent days even if main did not
-        # change; a failed engineering approach must not become a permanent
-        # passive NO_ELIGIBLE state. Budgets prevent endless rapid retries.
+        today=[a for a in history if attempt_local_day(a)==local_day()]
         if len(today)>=MAX_SESSIONS_PER_ISSUE:continue
         if any(a.get("base_sha")==base for a in today):continue
         if any(a.get("phase") in ("PR_OPEN","CI_WAIT","CODEX_RUNNING") for a in history):continue
         if not item["source_exists"]:continue
-        return item
-    return None
+        available.append((len(today),int(item["priority"]),item))
+    if not available:
+        return None
+    return min(available,key=lambda r:(r[0],r[1],
+        tuple(map(int,r[2]["key"].split(".")))))[2]
 
 def launch_budget(state:dict)->bool:
     return state.setdefault("launches",{}).get(local_day(),0)<MAX_CODEX_SESSIONS_PER_DAY
@@ -365,8 +394,9 @@ def codex_once(current:dict,state:dict,*,ci_failure:str="")->bool:
     command=[str(NODE),str(CODEX_JS),"exec","-C",str(worktree),
              "-s","workspace-write","--color","never",
              "-o",str(answer),"-"]
-    emit("CODEX_REPAIR_SESSION_STARTED",key=current["key"],budget=state["launches"][local_day()],
-         issue=current["issue_id"])
+    emit("CODEX_REPAIR_SESSION_STARTED",key=current["key"],
+         budget_used=state["launches"][local_day()],
+         budget_limit=MAX_CODEX_SESSIONS_PER_DAY,issue=current["issue_id"])
     with outfile.open("w",encoding="utf8") as log:
         try:
             run=subprocess.run(command,cwd=worktree,input=prompt,
