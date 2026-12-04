@@ -26,9 +26,9 @@ try {
   }
 }finally {Pop-Location}
 foreach($pair in @(
-  @($guard,'3A0A59F32F9D1CA9F717DE5420EBEB462B19CF439F92B5772EE5FCD995C4C771'),
+  @($guard,'A617E2616FC777A8E02AB26259DCB353F3DA6128C26C31BD9CCDFFB4BA9E0977'),
   @($helper,'CCD03419AD63867944FA0264A4EA7AB784A2CF87A166611F035FBF6BC2AEEA75'),
-  @($integrator,'5723D79B57277FF18894E57FEA2645AB0D247AC4E0A2C8228C90CDCF11F85209')
+  @($integrator,'279A37BBF9A78C0F6F198C9DC6704DCC9E45366A8CCC994A4E1024877F25C013')
 )){
   if(!(Test-Path -LiteralPath $pair[0] -PathType Leaf) -or (Get-FileHash -LiteralPath $pair[0] -Algorithm SHA256).Hash -cne $pair[1]){
     throw 'OWNER_PINNED_V12_PACKAGE_CHANGED'
@@ -58,7 +58,14 @@ try{
   $continuation=@(& powershell.exe -NoProfile -NonInteractive -File $guard 2>&1)
   $continuationExit=$LASTEXITCODE
   Add-Content -LiteralPath $log -Value (('CONTINUATION rc='+$continuationExit+' ')+($continuation -join ' ')) -Encoding UTF8
+  # Evidence-only anti-Zeno analysis of the ORIGINAL native owner record.
+  # Repeated known transport holds stage a distinct engineering root cause;
+  # no model request, code promotion or protected GitHub bypass is permitted.
+  $zeno=@(& $python -B -m selenium_pipeline.development_zeno_governor_v1 --owner-observe --repo $repo --owner-ledger (Join-Path $root 'automatic_continuation_v1.json') --state-dir $root 2>&1)
+  $zenoExit=$LASTEXITCODE
+  Add-Content -LiteralPath $log -Value ('ZENO_GOVERNOR rc='+$zenoExit+' '+($zeno -join ' ')) -Encoding UTF8
   Write-Output (('MERGE='+($merge -join ' '))+' CONTINUATION='+($continuation -join ' '))
+  if($zenoExit -ne 0){throw 'ZENO_RECOVERY_EVIDENCE_HELD'}
   if($continuationExit -ne 0){exit $continuationExit}
 }finally{
   if($owned){$mutex.ReleaseMutex()}

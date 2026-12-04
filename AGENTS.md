@@ -45,6 +45,25 @@ development_repair_pr_gate_v2.py,
 development_global_task_claim_v1.py and
 tests/test_development_five_gates_v1.py.
 
+## Required root-cause recovery and anti-Zeno governor
+
+Repeated polling, Git commits, tests, PRs and successful scheduled runs do
+NOT count as objective advancement. Verify genuine academic G2/G3 progress
+from original independently accepted receipts and persistent high-water marks.
+At each real development controller cycle run the registered
+development_zeno_governor_v1 observer. Search historical verified recovery
+mechanisms before designing a new fix. A repair is reused successfully only
+when the registered, authorized handler returns independent verification
+evidence. When the same strategy fails, stage a distinct source-pinned
+root-cause reproducer and escalate to subsystem/architecture investigation.
+Never repeat uncertain provider/GitHub actions or assume model budgets.
+
+The governor is wired into the existing continuous code-promotion serve()
+loop and Yoga6 native controller. Its root-cause work items are engineering
+evidence, NOT model-send or merge authorization. The existing reviewed,
+source-bound job selector and protected Windows CI remain authoritative.
+A new ChatGPT Chrome conversation needs the explicit universal handoff.
+
 Preflight on every code-development startup: `python -m selenium_pipeline.development_universal_integration_contract_v1 --check --repo .`. Run `python -m unittest -v tests.test_universal_development_contract_v1` on Windows. GitHub branch protection remains the server-side release gate.
 
 ## Recovery registry / Yoga6 pin dependency invariant
