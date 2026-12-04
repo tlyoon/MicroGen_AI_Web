@@ -144,8 +144,9 @@ def test_sparse_source_must_not_be_padded_or_invented():
         take_evenly(source,12)
 
 
-def test_full_source_deck_requires_two_exact_statements_per_text_frame():
+def test_full_source_deck_requires_one_or_two_exact_statements_per_text_frame():
     definition=inspect.getsource(render_source_deck)
-    assert "nneeded=ntext*2" in definition
-    assert "bullets[2*value:2*value+2]" in definition
+    assert "nneeded=min(len(statements),ntext*2)" in definition
+    assert "partition_source_statements(bullets,ntext)" in definition
+    assert "chunk=text_frames[value]" in definition
     assert "used_statement_sha256" in definition

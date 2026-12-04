@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import inspect
+import hashlib
 import json
 import shutil
 
@@ -45,6 +46,9 @@ def _reserved_stage(tmp_path,monkeypatch):
         "source_figure_count":1,
         "figure_ids":["7.7"],
         "source_equation_count":1,
+        "used_statement_count":1,
+        "used_statement_sha256":[hashlib.sha256(
+            b"Reserved source statement.").hexdigest()],
         "slides":18,
         "original_source_figure_chain":"PASS",
         "rendered_original_source_figure_chain":"PASS",
@@ -69,6 +73,11 @@ def _reserved_stage(tmp_path,monkeypatch):
         "status":"SOURCE_CAPTION_PNG_LATEX_RENDERED_PDF_CHAIN_VERIFIED"})
     monkeypatch.setattr(recovery,"scoped_source_figure_captions",lambda *_:[
         {"id":"7.7","filename":"Figure 7.7.png"}])
+    monkeypatch.setattr(recovery,"source_sentences",lambda *_:[
+        ("Reserved source statement.",1)])
+    monkeypatch.setattr(recovery,"original_equation_regions",lambda *_:[{
+        "id":"7.7","page":1,"clip_bbox":[1,1,20,20],
+        "filename":"Equation 7.7.png"}])
     monkeypatch.setattr(recovery,"verify_source_equation_crops",lambda *_:{
         "status":"ORIGINAL_PDF_EQUATION_CROPS_VERIFIED"})
 
@@ -101,11 +110,14 @@ def _claim_bound_stage(tmp_path,monkeypatch):
     return section,work,reserved,proof,attempt
 
 
-def _source_only_repaired_renderer(old_stage,*,keep_cross_boundary=False):
+def _source_only_repaired_renderer(old_stage,*,keep_cross_boundary=False,
+                                   drop_equation=False):
     def render(source,work,stage,key,expected_source_sha256,**_):
         stage.mkdir(parents=True)
-        for name in ("source.pdf","source_figure_chain_v1.json",
-                     "Equation 7.7.png"):
+        names=["source.pdf","source_figure_chain_v1.json"]
+        if not drop_equation:
+            names.append("Equation 7.7.png")
+        for name in names:
             shutil.copy2(old_stage/name,stage/name)
         (stage/"slides.tex").write_bytes(b"corrected scoped source-only latex")
         (stage/"slides.pdf").write_bytes(
@@ -119,6 +131,9 @@ def _source_only_repaired_renderer(old_stage,*,keep_cross_boundary=False):
             "slide_tex_sha256":recovery.sha(stage/"slides.tex"),
             "slide_pdf_sha256":recovery.sha(stage/"slides.pdf"),
         }
+        if drop_equation:
+            proof["original_equations"]=[]
+            proof["source_equation_count"]=0
         return proof
     return render
 
@@ -382,6 +397,131 @@ def test_source_figure_scope_stops_at_next_printed_subsection(tmp_path):
 
     assert [row["id"] for row in all_rows]==["7.12","7.13"]
     assert [row["id"] for row in scoped]==["7.12"]
+
+
+def test_terminal_section_summary_contamination_keeps_reserved_gate_closed(
+        tmp_path):
+    """Reproduce 7.9: Summary has no numbered 7.10 boundary."""
+    source=tmp_path/"source.pdf"
+    document=fitz.open()
+    page=document.new_page(width=612,height=792)
+    in_scope=("Energy diagrams show how potential energy changes with the "
+              "position of a system member. Stable equilibrium returns a "
+              "displaced system toward its minimum potential energy "
+              "configuration when released.")
+    summary=("The scalar product chapter summary describes two vectors and "
+             "their distributive mathematical relationship in detail.")
+    page.insert_text((72,70),
+        "7.9 Energy Diagrams and Equilibrium of a System",fontsize=16)
+    page.insert_textbox(fitz.Rect(72,120,540,175),in_scope,fontsize=10)
+    page.insert_text((36,300),"Summary",fontsize=18)
+    page.insert_textbox(fitz.Rect(72,350,540,405),summary,fontsize=10)
+    page.insert_text((300,450),"A dot B = AB cos theta",fontsize=11)
+    page.insert_text((500,450),"(7.2)",fontsize=11)
+    document.save(source)
+    document.close()
+
+    scoped=source_deck.scoped_page_text(source,"7.9")
+    assert in_scope in source_deck.clean_source_text(scoped[0])
+    assert "Summary" not in scoped[0]
+    assert "scalar product" not in scoped[0]
+    assert source_deck.original_equation_regions(source,"7.9")==[]
+    assert source_deck.scoped_page_vertical_bounds(source,"7.9")[0][1]<301
+    eligible=source_deck.source_sentences(source,"7.9")
+    assert len(eligible)==1
+
+    stage=tmp_path/"reserved_stage"
+    stage.mkdir()
+    shutil.copy2(source,stage/"source.pdf")
+    stale_equation={"id":"7.2","page":1,
+        "clip_bbox":[275.0,430.0,550.0,475.0],
+        "filename":"Equation 7.2.png"}
+    proof={"source_sha256":recovery.sha(source),
+        "figure_ids":[],"source_figure_count":0,
+        "used_statement_count":2,
+        "used_statement_sha256":[
+            hashlib.sha256(eligible[0][0].encode("utf8")).hexdigest(),
+            hashlib.sha256(summary.encode("utf8")).hexdigest()],
+        "original_equations":[stale_equation],"source_equation_count":1}
+    attempt={"subchapter":"7.9","status":"RECOVERY_RESERVED_NO_REPLAY",
+             "reserved":True,"source_sha256":proof["source_sha256"]}
+
+    with pytest.raises(ValueError,
+                       match="statements cross printed subsection boundary"):
+        recovery.validate_source_bound_stage(stage,source,"7.9",proof)
+
+    # Even if a stale receipt omitted the contaminated Summary statement, its
+    # Summary equation crop is independently rejected by current PDF scope.
+    proof["used_statement_count"]=1
+    proof["used_statement_sha256"]=proof["used_statement_sha256"][:1]
+    with pytest.raises(ValueError,
+                       match="equations cross printed subsection boundary"):
+        recovery.validate_source_bound_stage(stage,source,"7.9",proof)
+
+    assert attempt["status"]=="RECOVERY_RESERVED_NO_REPLAY"
+    assert attempt["reserved"] is True
+
+
+def test_out_of_scope_equation_is_removed_only_from_authenticated_work(
+        tmp_path,monkeypatch):
+    section,work,stage,_,attempt=_claim_bound_stage(tmp_path,monkeypatch)
+    old_equation_sha=recovery.sha(stage/"Equation 7.7.png")
+    # Reproduce 7.9 after Summary scoping: the old reserved receipt contains
+    # an end-matter equation, while the rebuilt numbered subsection has none.
+    monkeypatch.setattr(recovery,"original_equation_regions",lambda *_:[])
+    monkeypatch.setattr(recovery,"render_source_deck",
+        _source_only_repaired_renderer(stage,drop_equation=True))
+    monkeypatch.setattr(recovery,"_run_worker",lambda *a,**k:
+        pytest.fail("equation-scope reconciliation must not start narration"))
+
+    result=recovery.reconcile_reserved_stage_with_source_rebuild(
+        stage,section/"source.pdf","7.4",attempt,"f"*40,
+        required_concepts=("varying force","work"))
+
+    assert result["status"]==(
+        "RESERVED_SOURCE_STAGE_REBUILT_AND_RECONCILED_NO_PROVIDER_REPLAY")
+    assert recovery.sha(stage/"Equation 7.7.png")==old_equation_sha
+    assert not (work/"Equation 7.7.png").exists()
+    assert not (section/"Equation 7.7.png").exists()
+    assert result["provider_submission_replay_authorized"] is False
+    assert result["completion_authorized"] is False
+    assert attempt["status"]=="RECOVERY_RESERVED_NO_REPLAY"
+    assert attempt["reserved"] is True
+
+
+def test_published_out_of_scope_equation_blocks_local_stage_rebuild(
+        tmp_path,monkeypatch):
+    section,work,stage,_,attempt=_claim_bound_stage(tmp_path,monkeypatch)
+    shutil.copy2(stage/"Equation 7.7.png",section/"Equation 7.7.png")
+    work_sha=recovery.sha(work/"Equation 7.7.png")
+    published_sha=recovery.sha(section/"Equation 7.7.png")
+    monkeypatch.setattr(recovery,"original_equation_regions",lambda *_:[])
+    monkeypatch.setattr(recovery,"render_source_deck",
+        _source_only_repaired_renderer(stage,drop_equation=True))
+
+    with pytest.raises(RuntimeError,
+                       match="Never remove published superseded artifact"):
+        recovery.reconcile_reserved_stage_with_source_rebuild(
+            stage,section/"source.pdf","7.4",attempt,"0"*40,
+            required_concepts=("varying force","work"))
+
+    assert recovery.sha(work/"Equation 7.7.png")==work_sha
+    assert recovery.sha(section/"Equation 7.7.png")==published_sha
+    assert not (section/"slides.pdf").exists()
+    assert not (section/".microgen_completion.json").exists()
+    assert attempt["status"]=="RECOVERY_RESERVED_NO_REPLAY"
+    assert attempt["reserved"] is True
+    assert not (tmp_path/".microgen_completion.json").exists()
+    assert not (tmp_path/"gemini_narration_transport_attempts.json").exists()
+
+
+def test_sparse_terminal_section_uses_each_literal_statement_once():
+    statements=[(f"Original source statement {index} explains energy clearly.",1)
+                for index in range(20)]
+    groups=source_deck.partition_source_statements(statements,14)
+    flattened=[row for group in groups for row in group]
+    assert flattened==statements
+    assert all(1<=len(group)<=2 for group in groups)
 
 
 def test_equation_crop_uses_source_glyph_extent_and_rejects_edge_cut(

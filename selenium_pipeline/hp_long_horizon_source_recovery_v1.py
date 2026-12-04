@@ -25,8 +25,8 @@ from pathlib import Path
 import psutil
 
 from .source_pdf_safe_excerpt_deck_v1 import (
-    render_source_deck,sha,scoped_source_figure_captions,
-    verify_source_equation_crops,
+    render_source_deck,sha,scoped_source_figure_captions,source_sentences,
+    original_equation_regions,verify_source_equation_crops,
 )
 from .source_caption_figure_chain_v1 import (
     verify_figure_crops,verify_rendered_pdf_source_figures,
@@ -135,10 +135,28 @@ def validate_source_bound_stage(
   raise ValueError(
       "Staged figures cross printed subsection boundary: expected "
       +repr(actual_ids)+", got "+repr(proof.get("figure_ids")))
+ used_hashes=proof.get("used_statement_sha256")
+ if (not isinstance(used_hashes,list)
+       or proof.get("used_statement_count")!=len(used_hashes)
+       or len(used_hashes)!=len(set(used_hashes))
+       or not all(isinstance(value,str)
+                  and re.fullmatch(r"[0-9a-f]{64}",value)
+                  for value in used_hashes)):
+  raise ValueError("Invalid subsection source statement proof inventory")
+ eligible_hashes={hashlib.sha256(text.encode("utf8")).hexdigest()
+                  for text,_ in source_sentences(source,key)}
+ if not set(used_hashes)<=eligible_hashes:
+  raise ValueError("Staged statements cross printed subsection boundary")
  equations=proof.get("original_equations")
  if (not isinstance(equations,list)
        or proof.get("source_equation_count")!=len(equations)):
   raise ValueError("Invalid subsection equation proof inventory")
+ expected_equations=original_equation_regions(source,key)
+ identity=lambda row:{field:row.get(field) for field in (
+     "id","page","clip_bbox","filename")}
+ if ([identity(row) for row in equations]
+       !=[identity(row) for row in expected_equations]):
+  raise ValueError("Staged equations cross printed subsection boundary")
  equation_evidence=verify_source_equation_crops(source,stage,equations)
  return {
    "status":"SOURCE_BOUND_STAGE_SCOPE_AND_CROPS_VERIFIED",
@@ -549,7 +567,8 @@ def _rebuildable_reserved_stage(stage:Path,source:Path,key:str,
 
 
 def _preflight_repaired_stage_targets(source:Path,stage:Path,
-                                      proof:dict,assets:list[str])->None:
+                                      proof:dict,assets:list[str],*,
+                                      superseded_assets:list[str]=())->None:
  """Never mutate work when published/user output conflicts with repair."""
  source,stage=Path(source),Path(stage)
  section=source.parent
@@ -558,7 +577,13 @@ def _preflight_repaired_stage_targets(source:Path,stage:Path,
   if target.exists() or target.is_symlink():
    if (target.is_symlink() or not target.is_file()
          or sha(target)!=sha(stage/name)):
-    raise RuntimeError("Never overwrite mismatched repaired artifact: "+name)
+     raise RuntimeError("Never overwrite mismatched repaired artifact: "+name)
+ for name in sorted(set(superseded_assets)-set(assets)):
+  target=section/name
+  if target.exists() or target.is_symlink():
+   # The local work cache is controller-owned, but a section-level artifact
+   # can be user/prior output.  Never delete it during stage reconciliation.
+   raise RuntimeError("Never remove published superseded artifact: "+name)
  provenance=section/"source_excerpt_lecture_provenance_v1.json"
  if provenance.exists() or provenance.is_symlink():
   if provenance.is_symlink() or not provenance.is_file():
@@ -583,17 +608,19 @@ def _replace_invalid_reserved_work_stage(
  """Crash-resumably replace only bytes authenticated to old/new stages."""
  old_stage,new_stage=Path(old_stage),Path(new_stage)
  work=Path(source).parent/".microgen_work"
- if set(old_assets)!=set(new_assets):
-  raise ValueError("Source-only rebuild changed publication asset inventory")
  pending=[]
  for name in new_assets:
   working=work/name
-  if not working.is_file() or working.is_symlink():
-   raise ValueError("Reserved work asset absent or unsafe: "+name)
-  digest=sha(working)
-  old_digest,new_digest=sha(old_stage/name),sha(new_stage/name)
+  old_digest=(sha(old_stage/name) if name in old_assets else None)
+  new_digest=sha(new_stage/name)
+  if working.exists() or working.is_symlink():
+   if not working.is_file() or working.is_symlink():
+    raise ValueError("Reserved work asset absent or unsafe: "+name)
+   digest=sha(working)
+  else:
+   digest=None
   if digest not in (old_digest,new_digest):
-   raise ValueError("Reserved work contains unknown bytes: "+name)
+    raise ValueError("Reserved work contains unknown bytes: "+name)
   if digest==new_digest:
    continue
   temp=working.with_name("."+working.name+".reserved_source_rebuild_pending")
@@ -615,6 +642,19 @@ def _replace_invalid_reserved_work_stage(
  for name in new_assets:
   if sha(work/name)!=sha(new_stage/name):
    raise RuntimeError("Reserved source rebuild is incomplete: "+name)
+ # Remove only controller-work bytes authenticated to the superseded stage.
+ # Their exact recovery copies remain in old_stage.  A crash between removals
+ # is resumable because already absent old-only assets are accepted next tick.
+ for name in sorted(set(old_assets)-set(new_assets)):
+  working=work/name
+  if not working.exists() and not working.is_symlink():
+   continue
+  if (not working.is_file() or working.is_symlink()
+        or sha(working)!=sha(old_stage/name)):
+   raise ValueError("Superseded work asset contains unknown bytes: "+name)
+  working.unlink()
+  if working.exists() or working.is_symlink():
+   raise RuntimeError("Superseded source asset removal is incomplete: "+name)
 
 
 def reconcile_reserved_stage_with_source_rebuild(
@@ -677,7 +717,8 @@ def reconcile_reserved_stage_with_source_rebuild(
  if science.get("full_lecture_production")!="NOT_STARTED":
   raise ValueError("Repaired reserved stage passed an invalid completion gate")
  new_assets=_source_only_stage_assets(current_stage,proof,expected)
- _preflight_repaired_stage_targets(source,current_stage,proof,new_assets)
+ _preflight_repaired_stage_targets(
+     source,current_stage,proof,new_assets,superseded_assets=old_assets)
  _replace_invalid_reserved_work_stage(
      reserved_stage,current_stage,source,old_assets,new_assets)
  result=reconcile_reserved_stage_publication(
