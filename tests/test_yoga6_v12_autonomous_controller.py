@@ -40,7 +40,7 @@ def test_ready_and_merge_gates_are_explicit():
 
 
 def setup_fake(monkeypatch, tmp_path, *, start="AWAITING_PROTECTED_MERGE", draft=True,
-               reject_merge=False, foreign=False):
+               reject_merge=False, foreign=False, live_head=SHA, rechecked_head=SHA):
     repo = tmp_path / "repo"
     repo.mkdir()
     ledger = tmp_path / "integration.json"
@@ -48,15 +48,20 @@ def setup_fake(monkeypatch, tmp_path, *, start="AWAITING_PROTECTED_MERGE", draft
         {"phase": "COMPLETE", "branch": BRANCH,
          "pr": "https://github.com/tlyoon/MicroGen_AI_Web/pull/707"}]}))
     flags = {"ready": not draft, "merged": False, "calls": []}
-    states = iter([start, "AWAITING_PROTECTED_MERGE", "ROLLED_OVER"])
+    states = iter([
+        {"status": start, "branch": BRANCH, "pr": 707, "head": SHA},
+        {"status": "AWAITING_PROTECTED_MERGE", "branch": BRANCH,
+         "pr": 707, "head": rechecked_head},
+        {"status": "ROLLED_OVER"},
+    ])
     def integrator(*_):
-        return {"status": next(states), "branch": BRANCH}
+        return next(states)
     def command(args, cwd):
         flags["calls"].append(tuple(args))
         if args[:3] == ["git", "branch", "--show-current"]:
             return BRANCH
         if args[:2] == ["gh", "api"]:
-            return json.dumps(pull(draft=not flags["ready"], merged=flags["merged"],
+            return json.dumps(pull(draft=not flags["ready"], merged=flags["merged"], head=live_head,
                                    repo="foreign/Other" if foreign else REPO))
         if args[:3] == ["gh", "pr", "ready"]:
             flags["ready"] = True
@@ -80,7 +85,8 @@ def test_auto_resume_requests_only_normal_protected_github_merge(monkeypatch, tm
     assert flags["merged"]
     gh = [call for call in flags["calls"] if call and call[0] == "gh"]
     assert any(call[:3] == ("gh", "pr", "ready") for call in gh)
-    assert any(call[:3] == ("gh", "pr", "merge") for call in gh)
+    merge, = [call for call in gh if call[:3] == ("gh", "pr", "merge")]
+    assert merge[merge.index("--match-head-commit") + 1] == SHA
     assert not any("--admin" in call or "--bypass" in call for call in gh)
 
 
@@ -97,3 +103,17 @@ def test_foreign_repository_fails_closed_before_any_github_write(monkeypatch, tm
         gate.cycle(repo, ledger, tmp_path / "integrator.py")
     assert not any(x[:3] in (("gh", "pr", "ready"), ("gh", "pr", "merge"))
                    for x in flags["calls"])
+
+
+def test_new_pr_head_cannot_inherit_green_windows_attempt(monkeypatch, tmp_path):
+    repo, ledger, flags = setup_fake(monkeypatch, tmp_path, live_head="b" * 40)
+    with pytest.raises(gate.Held, match="HEAD_CHANGED_SINCE_WINDOWS_CI"):
+        gate.cycle(repo, ledger, tmp_path / "integrator.py")
+    assert not any(x[:2] == ("gh", "pr") for x in flags["calls"])
+
+
+def test_recheck_must_attest_the_same_pr_head_before_merge(monkeypatch, tmp_path):
+    repo, ledger, flags = setup_fake(monkeypatch, tmp_path, draft=False, rechecked_head="b" * 40)
+    with pytest.raises(gate.Held, match="WINDOWS_CI_ATTESTATION_CHANGED"):
+        gate.cycle(repo, ledger, tmp_path / "integrator.py")
+    assert not any(x[:2] == ("gh", "pr") for x in flags["calls"])

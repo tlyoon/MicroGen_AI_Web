@@ -58,6 +58,16 @@ def action_for(status, branch, pr, number):
         return "NO_GITHUB_WRITE"
     return "MARK_READY" if pr.get("draft") is True else "REQUEST_AUTO_MERGE"
 
+
+def ci_identity(result):
+    identity = tuple(result.get(key) for key in ("branch", "pr", "head"))
+    branch, number, head = identity
+    need(isinstance(branch, str) and BRANCH.fullmatch(branch)
+         and type(number) is int and number > 0
+         and isinstance(head, str) and SHA.fullmatch(head), "WINDOWS_CI_IDENTITY_MISSING")
+    return identity
+
+
 def cycle(repo, state, script):
     observed = integrator_state(repo, state, script)
     if observed["status"] != "AWAITING_PROTECTED_MERGE":
@@ -74,7 +84,10 @@ def cycle(repo, state, script):
     current = command(["git", "branch", "--show-current"], repo)
     need(current == branch, "NOT_ON_RECORDED_BRANCH")
     number = int(match[1])
+    certified = ci_identity(observed)
+    need(certified[:2] == (branch, number), "WINDOWS_CI_ATTESTATION_CHANGED")
     pr, sha = server_pr(repo, number, branch)
+    need(sha == certified[2], "HEAD_CHANGED_SINCE_WINDOWS_CI")
     if pr.get("merged") is True:
         return {"status": integrator_state(repo, state, script)["status"],
                 "action": "RECONCILE_ONLY"}
@@ -89,13 +102,14 @@ def cycle(repo, state, script):
     second = integrator_state(repo, state, script)
     if second["status"] != "AWAITING_PROTECTED_MERGE":
         return {"status": second["status"], "action": "NO_GITHUB_MERGE"}
+    need(ci_identity(second) == certified, "WINDOWS_CI_ATTESTATION_CHANGED")
     pr, sha2 = server_pr(repo, number, branch)
     need(sha2 == sha and pr.get("state") == "open" and pr.get("draft") is False,
          "HEAD_CHANGED_BEFORE_PROTECTED_MERGE")
     try:
         # No --admin and no bypass. GitHub itself enforces review and CI.
         command(["gh", "pr", "merge", str(number), "--repo", EXPECTED,
-                 "--auto", "--squash"], repo)
+                 "--auto", "--squash", "--match-head-commit", sha], repo)
     except Held:
         return {"status": "PROTECTED_MERGE_PENDING", "action": "NO_OVERRIDE"}
     pr, final = server_pr(repo, number, branch)
