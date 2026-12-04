@@ -2536,6 +2536,20 @@
       "environment": "Physical Yoga6 Windows source owner and original offline code-promotion controller, independent simulated historical blocker replay and filesystem fault injection.",
       "retry_policy": "No uncertain model/remote replay, no fabricated academic progress. Known handlers require independent result proof. After repeated non-progress, stage a distinct source-pinned underlying cause/fault-injection task and escalate subsystem architecture.",
       "enabled": true
+    },
+    {
+      "id": "YOGA6_NATIVE_STDERR_PREMATURE_CONTROLLER_TERMINATION_20261204",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_WINDOWS_POWERSHELL_NATIVE_STDERR_ABORTS_BEFORE_RECEIPT",
+      "mechanism": "SCOPED_NATIVE_STDERR_CAPTURE_PRESERVE_EXIT_AND_DURABLE_LOG",
+      "classification": "REAL_SCHEDULED_V12_EXIT_ONE_WITH_UNLOGGED_CONTINUATION_OUTPUT",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Exact original Yoga6 scheduled controller source and SHA, real Windows PowerShell 5.1 isolated stderr reproduction, no model or GitHub replay.",
+      "verification_test": "tests/test_yoga6_native_stderr_v1.py::NativeStderrRecoveryTests::test_exact_helper_survives_native_child_stderr_under_stop",
+      "last_verified_date": "2026-12-04",
+      "environment": "Physical Yoga6 Windows PowerShell 5.1 scheduled controller and Windows-only CI tests",
+      "retry_policy": "Preserve original native child exit code and log stderr without swallowing nonzero failures; do not bypass owner, provider, CI or deployment checks.",
+      "enabled": true
     }
   ]
 }

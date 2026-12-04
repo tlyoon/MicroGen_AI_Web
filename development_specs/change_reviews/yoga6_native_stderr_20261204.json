@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Repair real native Yoga6 v12 task return-code 1 without continuation entry caused by PowerShell Stop treating redirected native stderr as terminating.",
+  "independent_test": "tests/test_yoga6_native_stderr_v1.py",
+  "recovery_registry_id": "YOGA6_NATIVE_STDERR_PREMATURE_CONTROLLER_TERMINATION_20261204",
+  "both_windows_ci_and_guarded_native_owner_cutover_required": true
+}
