@@ -158,6 +158,19 @@ class ZenoRecoveryGovernorTests(unittest.TestCase):
                     self.assertEqual(result["provider_sends"], 0)
                     self.assertFalse(result["progress_verified"])
                     self.assertIsNone(result["root_cause_work_item"])
+                newer = "d" * 40
+
+                def advanced_git(args, **kwargs):
+                    if "merge-base" in args:
+                        self.assertEqual(args[-3:], ["--is-ancestor", MAIN, newer])
+                        return subprocess.CompletedProcess(args, 0, "", "")
+                    output = newer if "rev-parse" in args else newer + "\trefs/heads/main"
+                    return subprocess.CompletedProcess(args, 0, output, "")
+
+                with patch("subprocess.run", side_effect=advanced_git):
+                    result = gov.owner_observation(state_dir=root, owner_ledger=ledger, repo=repo)
+                    self.assertEqual(result["dispatch_handoff"], name)
+                    self.assertIsNone(result["root_cause_work_item"])
                 hold.write_bytes(raw + b" ")
                 with self.assertRaisesRegex(gov.RecoveryAuditHold, "HANDOFF_CHANGED"):
                     gov.owner_observation(state_dir=root, owner_ledger=ledger, repo=repo)

@@ -85,7 +85,8 @@ def clean_run13(tmp_path, monkeypatch):
             raise m.Held("Missing original two independent Windows regression jobs")
         if sha == m.PR723_MERGE:
             return {"head": sha, "windows_run": case.ci[sha], "pr": 723, "feature_head": m.PR723_HEAD}
-        return {"head": sha, "windows_run": case.ci[sha]}
+        return {"head": sha, "windows_run": case.ci[sha], "pr": 733 if sha == m.PR733_MERGE else 734,
+                "feature_head": "e" * 40}
 
     monkeypatch.setattr(m, "git", git)
     monkeypatch.setattr(m, "certify_main_commit", certify)
@@ -155,6 +156,7 @@ def test_later_protected_main_keeps_old_reservation_and_requires_new_exact_ci(cl
     case.ci[later] = 900001
     result = case.attest()
     assert result["main_sha"] == later and result["main_windows_run"] == 900001
+    assert result["main_pr"] == 734 and result["main_pr_head"] == "e" * 40
     assert result["legacy_task_id"] == legacy
     assert case.checked[-1] == (m.PR733_MERGE, later)
 

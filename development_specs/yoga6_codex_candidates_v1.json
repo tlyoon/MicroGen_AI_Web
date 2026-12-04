@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "kind": "YOGA6_CODEX_CANDIDATES",
+  "candidates": [
+    {
+      "id": "codex-565eb16e376d1df87944b433e7fbe9cad25eb637282682d1",
+      "objective": "g3_caption_inventory_case_distinction_regression_v1",
+      "instruction": "Add a technical regression for case-distinct figure identifiers in the source PDF caption and PNG inventory, including missing and orphan IDs when only the case differs. Use synthetic identifier lists. Preserve the original QA and its false scientific and publication flags.",
+      "source": "selenium_pipeline/g3_pdf_caption_png_inventory_v1.py",
+      "source_sha256": "3b628ad6399b3999b9d043646c0fb8428daaaa544ca55a06d36a166710bc71c9",
+      "test": "tests/test_g3_pdf_caption_png_inventory_v1.py",
+      "test_sha256": "c2f952f9844743462da74f677eb236a497fb9659e1109cff335f30eae37de800",
+      "target": "tests/test_g3_caption_inventory_case_distinction_v1.py",
+      "requires": []
+    }
+  ]
+}
