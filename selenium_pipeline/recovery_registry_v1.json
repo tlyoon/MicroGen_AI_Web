@@ -2578,6 +2578,20 @@
       "environment": "Windows Yoga6 native integrator, temporary Git repositories and offline GitHub evidence fixtures",
       "retry_policy": "Reserve and verify the append-only admission under the journal lease. Hold on changed source, journal, protection, ancestry or CI. Preserve the original author task identity and never replay a model request.",
       "enabled": true
+    },
+    {
+      "id": "YOGA6_V13_CLEAN_SOURCE_PROTECTED_SETTLEMENT_20261204",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_V13_CLEAN_SOURCE_AFTER_PROTECTED_RECOVERY",
+      "mechanism": "CERTIFY_FAILED_TRANSPORT_SOURCE_SETTLEMENT_AND_HOLD_UNAUTHORIZED_DISPATCH",
+      "classification": "FAILED_ROUTING_CALL_WITH_CLEAN_SOURCE_AFTER_INDEPENDENT_PROTECTED_REPAIR",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Original run 13 terminal receipt and transcript, pinned PR723 recovery archive and cutover, intact owner journal and exact clean protected main with independently verified Windows CI.",
+      "verification_test": "tests/test_yoga6_v7_verified_git_integration.py::test_clean_run13_settlement_uses_independent_protected_evidence",
+      "last_verified_date": "2026-12-04",
+      "environment": "Windows Yoga6 native continuation and protected Git integration, offline fault injection",
+      "retry_policy": "Keep original exit 1 and the prior reservation. Require current source, a distinct eligible task, approved principal, budget and a unique global claim before dispatch. Persist a hold if unavailable. Never replay or infer a worker start from the governor.",
+      "enabled": true
     }
   ]
 }

@@ -2,8 +2,10 @@
 import hashlib
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from selenium_pipeline import development_zeno_governor_v1 as gov
 
@@ -128,6 +130,37 @@ class ZenoRecoveryGovernorTests(unittest.TestCase):
             self.assertIn("ARCHITECTURAL_ROOT_CAUSE_ESCALATION",statuses)
             self.assertEqual(statuses[-1],"ARCHITECTURAL_ROOT_CAUSE_ESCALATION")
             self.assertEqual(len(list((Path(d)/"development_root_cause_work_v1").glob("*.json"))),2)
+    def test_certified_native_dispatch_hold_does_not_stage_another_escalation(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            ledger = root / "automatic_continuation_v1.json"
+            reason = "Original rollover already charged. No distinct reviewed Yoga6 Codex task is authorized"
+            raw = json.dumps({"status": "HELD", "owner": "YOGA6", "reason": reason, "provider_sends": 0,
+                             "source_settlement": {"status": "CERTIFIED_RUN13_SOURCE_SETTLEMENT",
+                                                   "main_sha": MAIN, "historical_model_exit": 1}}).encode()
+            name = "transport_dispatch_hold_" + hashlib.sha256(raw).hexdigest() + ".json"
+            hold = root / name
+            hold.write_bytes(raw)
+            ledger.write_text(json.dumps({"launches": 13, "last": {
+                "state": "HELD", "note": reason, "settlement_handoff": name}}), encoding="utf8")
+
+            def git(args, **kwargs):
+                output = MAIN if "rev-parse" in args else MAIN + "\trefs/heads/main"
+                return subprocess.CompletedProcess(args, 0, output, "")
+
+            repo = Path(__file__).resolve().parents[1]
+            with patch("subprocess.run", side_effect=git):
+                for _ in range(8):
+                    result = gov.owner_observation(state_dir=root, owner_ledger=ledger, repo=repo)
+                    self.assertEqual(result["status"], "HELD")
+                    self.assertEqual(result["dispatch_handoff"], name)
+                    self.assertEqual(result["hold_reason"], reason)
+                    self.assertEqual(result["provider_sends"], 0)
+                    self.assertFalse(result["progress_verified"])
+                    self.assertIsNone(result["root_cause_work_item"])
+                hold.write_bytes(raw + b" ")
+                with self.assertRaisesRegex(gov.RecoveryAuditHold, "HANDOFF_CHANGED"):
+                    gov.owner_observation(state_dir=root, owner_ledger=ledger, repo=repo)
     def test_distinct_failure_resets_repeat_not_acceptance_high_water(self):
         with tempfile.TemporaryDirectory() as d:
             gov.observe(state_dir=d,summary=academic(21),main_sha=MAIN,

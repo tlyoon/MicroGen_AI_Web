@@ -140,6 +140,8 @@ def _append_event(root,state,event):
     state["last_event_hash"]=sha
 
 def _blocker(summary):
+    if summary.get("verified_dispatch_hold") is not None:
+        return "YOGA6_CERTIFIED_SOURCE_AWAITING_AUTHORIZED_DISPATCH"
     specified=summary.get("registered_blocker")
     if specified is not None:
         need(type(specified) is dict and
@@ -206,6 +208,9 @@ def decide(summary,state,*,known_lookup=lookup_mechanism):
     reason=_blocker(summary)
     count=state["repeat_count"]
     nonprogress=state["nonprogress_cycles"]
+    if reason == "YOGA6_CERTIFIED_SOURCE_AWAITING_AUTHORIZED_DISPATCH":
+        return {"status":"HELD", "blocker":reason,
+                "dispatch_handoff":summary["verified_dispatch_hold"]}
     if count<=1:
         return {"status":"CONTINUE_ORIGINAL_VERIFIED_STAGE",
                 "blocker":reason,"repeated":count}
@@ -370,6 +375,24 @@ def owner_observation(*,state_dir,owner_ledger,repo):
              "owner_launches":original["launches"],
              "original_owner_ledger_sha256":_hash(raw),
              "new_model_sends":0,"student_publication_authorized":False}
+    if last["state"] == "HELD" and "settlement_handoff" in last:
+        name = last["settlement_handoff"]
+        match = re.fullmatch(r"transport_dispatch_hold_([a-f0-9]{64})\.json", name)
+        need(match is not None, "INVALID_YOGA6_DISPATCH_HANDOFF_IDENTITY")
+        handoff = root / name
+        need(handoff.is_file() and not handoff.is_symlink() and handoff.stat().st_size < 10000,
+             "ORIGINAL_YOGA6_DISPATCH_HANDOFF_MISSING")
+        body = handoff.read_bytes()
+        need(_hash(body) == match[1], "ORIGINAL_YOGA6_DISPATCH_HANDOFF_CHANGED")
+        receipt = json.loads(body)
+        proof = receipt["source_settlement"]
+        need(receipt.get("status") == "HELD" and receipt.get("owner") == "YOGA6"
+             and receipt.get("reason") == note and receipt.get("provider_sends") == 0
+             and proof.get("status") == "CERTIFIED_RUN13_SOURCE_SETTLEMENT"
+             and proof.get("historical_model_exit") == 1
+             and proof.get("main_sha") == head,
+             "YOGA6_DISPATCH_HANDOFF_DOES_NOT_MATCH_LIVE_OWNER_HOLD")
+        summary["verified_dispatch_hold"] = name
     if "Transport timeout has no preserved source requiring repair" in note:
         summary["registered_blocker"]={
             "kind":"yoga6_dev_code_supervisor",
@@ -379,6 +402,9 @@ def owner_observation(*,state_dir,owner_ledger,repo):
         # attests that there is no preserved source eligible for its reuse.
         summary["known_repair_exhausted"]=True
     result=observe(state_dir=root,summary=summary,main_sha=head)
+    if "verified_dispatch_hold" in summary:
+        result["dispatch_handoff"] = summary["verified_dispatch_hold"]
+        result["hold_reason"] = note
     result["owner_ledger_sha256"]=_hash(raw)
     result["actual_owner_launches"]=original["launches"]
     return result

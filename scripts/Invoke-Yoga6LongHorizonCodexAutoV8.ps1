@@ -22,8 +22,8 @@ $integrationRoot='C:\Users\User\AppData\Local\Microvid\MicroGen_AI_Web_Work_v3\V
 $integrator=Join-Path $integrationRoot 'verified_git_integration_v1.py'
 $integrationTest=Join-Path $integrationRoot 'test_verified_git_integration_v1.py'
 $integrationState=Join-Path $integrationRoot 'verified_integration_receipts_v1.json'
-$integratorHash='472982488FB58CA8A02CD5C18A88BBAE4C22BB1317B8BBB3680D367F9F4F68AD'
-$integrationTestHash='D0D0C9F7ACAF8AAD2D26D84E16B7CF67F644AAFD6E6B6AD3D0375DB463117291'
+$integratorHash='788A6850431E3508A1F5BD6BBD5CE8056CD4D3E22F552D479FCCA670ECA4DD71'
+$integrationTestHash='027DA1632565C840E98CA8A8A0B228744E639CA3737FD71A88211F285452E2A9'
 $mutex=New-Object System.Threading.Mutex($false,'Local\MicroGen_AI_Web_Yoga6_Codex_LongHorizon_v7')
 $owns=$false
 function Stamp { Get-Date -Format o }
@@ -35,7 +35,7 @@ function Persist([object]$data) {
     [IO.File]::WriteAllText($tmp,(ConvertTo-Json $data -Depth 10)+[Environment]::NewLine,[Text.UTF8Encoding]::new($false))
     Move-Item -LiteralPath $tmp -Destination $statePath -Force
 }
-function Refuse([string]$reason,[string]$providerSafetyLog) {
+function Refuse([string]$reason,[string]$providerSafetyLog,[string]$settlementHandoff) {
     $s=Summary 'HELD' $reason
     if($Mode -eq 'Run') {
         $record=(Read-State)
@@ -45,6 +45,14 @@ function Refuse([string]$reason,[string]$providerSafetyLog) {
             catch { $digest=$null } # Preserve the stop even if the transcript became unreadable.
             $record.safety_stop=@{time=(Stamp);reason=$reason;launches=$record.launches;
                                   log=$providerSafetyLog;log_sha256=$digest}
+        }
+        if($settlementHandoff) {
+            $s | Add-Member -NotePropertyName settlement_handoff -NotePropertyValue $settlementHandoff
+            if($record.last.PSObject.Properties.Name -contains 'settlement_handoff' -and
+               $record.last.settlement_handoff -ceq $settlementHandoff){
+                $record.last | ConvertTo-Json -Compress
+                exit 2
+            }
         }
         $record.last=$s
         Persist $record
@@ -321,6 +329,66 @@ function ConfirmedTransportTimeout([string]$log,[string]$receipt,[int]$number) {
     return $true
 }
 
+function Write-TransportSettlementHold([object]$proof,[string]$reason) {
+    $payload=[ordered]@{schema_version=1;status='HELD';owner='YOGA6';reason=$reason;
+        source_settlement=$proof;provider_sends=0;
+        next_action='Select an independent task for the authorized principal from reviewed exact main. Verify budget and acquire a unique global claim before dispatch.'}
+    $bytes=[Text.Encoding]::UTF8.GetBytes((ConvertTo-Json $payload -Compress -Depth 8))
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try {$digest=[BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','').ToLowerInvariant()}
+    finally {$sha.Dispose()}
+    $name='transport_dispatch_hold_'+$digest+'.json'
+    if($Mode -eq 'Run') {
+        $path=Join-Path $root $name
+        if(!(Test-Path -LiteralPath $path)) {
+            $temp=$path+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
+            $stream=[IO.File]::Open($temp,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+            try {$stream.Write($bytes,0,$bytes.Length);$stream.Flush($true)}
+            finally {$stream.Dispose()}
+            [IO.File]::Move($temp,$path)
+        }
+        if(((Get-Item -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+           (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ine $digest){
+            Refuse 'Run 13 immutable settlement handoff changed'
+        }
+    }
+    Refuse $reason '' $name
+}
+
+function Resolve-CleanTransport([hashtable]$ledger,[bool]$ownerCISettled,[bool]$owner14Settled) {
+    if($ledger.launches -ne 13){Refuse 'Clean-source settlement is only registered for original run 13'}
+    if(!(Test-Path -LiteralPath $integrator -PathType Leaf) -or
+       (Get-FileHash -LiteralPath $integrator -Algorithm SHA256).Hash -cne $integratorHash) {
+        Refuse 'Pinned clean transport settlement verifier changed'
+    }
+    $raw=@(& $python -B -I $integrator --mode attest-clean-transport --repo $repo --state $integrationState --owner-root $root)
+    $code=$LASTEXITCODE
+    try {$proof=($raw -join [Environment]::NewLine)|ConvertFrom-Json -ErrorAction Stop}
+    catch {Refuse 'Clean transport settlement verifier returned unreadable evidence'}
+    if($code -ne 0){
+        if($proof.PSObject.Properties.Name -contains 'reason'){
+            Refuse ('Clean transport settlement held: '+[string]$proof.reason)
+        }
+        Refuse 'Clean transport settlement verifier failed without an evidenced reason'
+    }
+    if($proof.status -cne 'CERTIFIED_RUN13_SOURCE_SETTLEMENT' -or $proof.historical_model_exit -ne 1 -or
+       $proof.legacy_task_id -cnotmatch '\A[0-9a-f]{64}\z' -or $proof.main_sha -cnotmatch '\A[0-9a-f]{40}\z'){
+        Refuse 'Unverified clean transport settlement outcome'
+    }
+    if(!$ownerCISettled -or !$owner14Settled){
+        Write-TransportSettlementHold $proof 'Original independent owner model outcome pending, failed or uncertain'
+    }
+    $budget=Combined-LaunchBudget $ledger (Get-Date -Format yyyy-MM-dd)
+    if($budget.lifetime -ge $maxTotal){Write-TransportSettlementHold $proof 'Finite lifetime model launch budget exhausted'}
+    if($budget.daily -ge $maxPerDay){Write-TransportSettlementHold $proof 'Daily model launch budget exhausted'}
+    # The native rollover selector only emits the original PR700 author slot.
+    # The independently reviewed Selenium catalog belongs to a different runner.
+    if(Test-SuccessorReservation $ledger $proof.legacy_task_id $proof.branch){
+        Write-TransportSettlementHold $proof 'Original rollover already charged. No distinct reviewed Yoga6 Codex task is authorized'
+    }
+    Write-TransportSettlementHold $proof 'No distinct reviewed Yoga6 Codex task is authorized for this protected source'
+}
+
 function QuotaReset([string]$log,[string]$receipt) {
     if(!(Test-Path -LiteralPath $log -PathType Leaf)){return $null}
     if(!(Test-Path -LiteralPath $receipt -PathType Leaf)){return $null}
@@ -387,26 +455,50 @@ function Invoke-ContinuationCycle {
     }
     $quota=$null
     $transport=$false
+    $cleanTransport=$false
     if($ledger.launches -gt 0){
         $previous=Join-Path $root ('auto_'+$ledger.launches+'\launch_receipt.txt')
         $previousLog=Join-Path $root ('auto_'+$ledger.launches+'\codex_output.log')
         if(ProviderBlock $previousLog){
             Refuse 'Previous Codex run has an actual provider safety refusal; no further model launches' $previousLog
         }
-        $priorExit=LogExit $previous
+        try {$priorExit=LogExit $previous}catch{
+            if($ledger.launches -ne 13){throw}
+            Refuse $_.Exception.Message
+        }
+        # The certified cutover cannot fall back to a quota or dirty-source
+        # recovery if the original transcript/receipt is replaced or missing.
+        if($ledger.launches -eq 13) {
+            $archive=Join-Path (Split-Path -Parent $root) 'Session13_FailedTransport_Recovery_20261204\pr723_cutover_receipt.json'
+            $cutoverRecorded=(Test-Path -LiteralPath $archive) -or
+                ($ledger.last.PSObject.Properties.Name -contains 'settlement_handoff')
+            if(!$cutoverRecorded){
+                $priorPreference=$ErrorActionPreference
+                try {
+                    $ErrorActionPreference='Continue'
+                    $null=& git -C $repo merge-base --is-ancestor da975c0205cf75e692f5794ecb3743d6599d6eae HEAD 2>&1
+                    $cutoverRecorded=$LASTEXITCODE -eq 0
+                }finally {$ErrorActionPreference=$priorPreference}
+            }
+            if($cutoverRecorded -and ($priorExit -ne 1 -or !(ConfirmedTransportTimeout $previousLog $previous 13))){
+                Refuse 'Original run 13 transport outcome changed after its protected cutover'
+            }
+        }
         if($priorExit -ne 0) {
             $quota=QuotaReset $previousLog $previous
             if($null -eq $quota) {
                 if(!(ConfirmedTransportTimeout $previousLog $previous $ledger.launches)){
                     Refuse 'Previous Codex run failed for an unclassified reason; no automatic retry'
                 }
-                $changes=@(& git -C $repo status --porcelain=v1 --untracked-files=all)
-                if($LASTEXITCODE -ne 0 -or $changes.Count -eq 0){
-                    Refuse 'Transport timeout has no preserved source requiring repair'
-                }
+                $changes=@(& git -C $repo --no-optional-locks status --porcelain=v1 --untracked-files=all)
+                if($LASTEXITCODE -ne 0){Refuse 'Transport timeout source status unavailable'}
                 $logHash=(Get-FileHash -LiteralPath $previousLog -Algorithm SHA256).Hash
                 $receiptHash=(Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash
-                $transport=$true
+                $cleanTransport=$changes.Count -eq 0
+                if(!$cleanTransport -and $ledger.launches -eq 13 -and $cutoverRecorded){
+                    Refuse 'Run 13 cutover already recorded. Dirty source requires independent reconciliation'
+                }
+                $transport=!$cleanTransport
                 if(!$ledger.ContainsKey('transport_history')){$ledger.transport_history=@()}
                 $old=@($ledger.transport_history|Where-Object {$_.launch -eq $ledger.launches})
                 if($old.Count -gt 1 -or ($old.Count -eq 1 -and
@@ -414,7 +506,7 @@ function Invoke-ContinuationCycle {
                     $old[0].receipt_sha256 -cne $receiptHash))){
                     Refuse 'Original terminal transport evidence changed'
                 }
-                if($old.Count -eq 0 -and $Mode -eq 'Run'){
+                if($transport -and $old.Count -eq 0 -and $Mode -eq 'Run'){
                     $ledger.transport_history+=@{launch=$ledger.launches;classified='WORKSPACE_ROUTING_TIMEOUT';
                         log_sha256=$logHash;receipt_sha256=$receiptHash;time=(Stamp)}
                     Persist $ledger
@@ -433,6 +525,10 @@ function Invoke-ContinuationCycle {
     if((Test-Path -LiteralPath $owner14) -or $ledger.ContainsKey('owner_ci_14') -or
        ($ledger.launches -ge 12 -and $root -like '*\LongHorizonV7_20261201')) {
         $owner14Settled=Reconcile-OwnerSession14 $ledger $owner14
+    }
+    if($cleanTransport){
+        Resolve-CleanTransport $ledger $ownerCISettled $owner14Settled
+        return
     }
     if($Mode -eq 'Check'){
         $s=Summary 'READY_TO_ASSESS' ('Launches='+$ledger.launches)
