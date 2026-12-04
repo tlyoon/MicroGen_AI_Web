@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 from selenium_pipeline.recovery_registry import REGISTRY_PATH
@@ -21,6 +22,141 @@ def cmd(cwd, *args):
     p = subprocess.run(list(map(str, args)), cwd=cwd, text=True, capture_output=True)
     assert p.returncode == 0, (args, p.stdout, p.stderr)
     return p.stdout.strip()
+
+
+@pytest.fixture
+def clean_run13(tmp_path, monkeypatch):
+    owner = tmp_path / "LongHorizonV7_20261201"
+    archive = tmp_path / "Session13_FailedTransport_Recovery_20261204"
+    files = {
+        "pr723_cutover_receipt.json": b'{"status":"PR723_MERGED_YOGA6_NATIVE_CUTOVER"}',
+        "recovery_receipt.json": b'{"model_exit":1}',
+        "session13_uncommitted.patch": b"archived failed source patch",
+        "original_session_13/launch_receipt.txt": b"HOST=YOGA6\nRUN=13\nEXIT=1\n",
+        "original_session_13/codex_output.log": b"ERROR: workspace routing discovery timed out\n",
+    }
+    for name, data in files.items():
+        dest = archive / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+        if dest.parent.name == "original_session_13":
+            (owner / "auto_13").mkdir(parents=True, exist_ok=True)
+            (owner / "auto_13" / dest.name).write_bytes(data)
+    monkeypatch.setattr(m, "RUN13_EVIDENCE", {name: hashlib.sha256(data).hexdigest()
+                                             for name, data in files.items()})
+    branch = m.BRANCH_PREFIX + "12"
+    main = m.PR733_MERGE
+    parent = "b" * 40
+    run = 47302584081
+    legacy = "6423ac8f0d0dcf857178df628d35bc759b3247f618f1bbbcfa2ed2870933d84d"
+
+    def refresh(sha, ci_run):
+        return {"phase": "COMPLETE", "proof": {"base": sha, "base_windows_run": ci_run},
+                "verified_task": {"head": sha}}
+
+    state = {"version": 1, "records": [{"phase": "COMPLETE", "pr": m.PR700}],
+             "rollovers": [{"to": branch, "phase": "COMPLETE", "base_refreshes": [refresh(main, run)] * 10}]}
+    journal = tmp_path / "integration.json"
+    m.save(journal, state)
+    monkeypatch.setattr(m, "PR733_OWNER_JOURNAL", m.evidence_hash(state))
+    case = SimpleNamespace(owner=owner, archive=archive, journal=journal, state=state, main=main,
+                           repo=tmp_path, commits=[], dirty="", ancestor=True, live=None,
+                           ci={m.PR723_MERGE: m.PR723_RUN, main: run}, checked=[])
+    monkeypatch.setattr(m, "validate", lambda repo, name: case.main if name == branch else None)
+    monkeypatch.setattr(m, "active_branch", lambda state: state["rollovers"][-1]["to"])
+    monkeypatch.setattr(m, "ancestor", lambda *args: case.ancestor)
+    monkeypatch.setattr(m, "upstream", lambda repo, name: case.live or case.main)
+
+    def git(repo, *args):
+        if args[0] == "--no-optional-locks":
+            args = args[1:]
+        commands = {
+            "status": case.dirty, "rev-list": "\n".join(case.commits),
+            "rev-parse": parent if args[1].endswith("^") else case.main,
+            "branch": branch,
+        }
+        assert args[0] in commands, args
+        return SimpleNamespace(stdout=commands[args[0]])
+
+    def certify(repo, sha, tip, verify_ci, *, parent, fetch_missing):
+        assert fetch_missing is False and tip == case.main
+        case.checked.append((parent, sha))
+        if sha not in case.ci:
+            raise m.Held("Missing original two independent Windows regression jobs")
+        if sha == m.PR723_MERGE:
+            return {"head": sha, "windows_run": case.ci[sha], "pr": 723, "feature_head": m.PR723_HEAD}
+        return {"head": sha, "windows_run": case.ci[sha]}
+
+    monkeypatch.setattr(m, "git", git)
+    monkeypatch.setattr(m, "certify_main_commit", certify)
+    monkeypatch.setattr(m, "github_read", lambda repo, endpoint:
+                        {"name": "main", "commit": {"sha": case.live or case.main}, "protected": True})
+    monkeypatch.setattr(m, "verify_main_protection", lambda repo: None)
+    registry = SimpleNamespace(lookup_mechanism=lambda *args, **kwargs: m.CLEAN_TRANSPORT_MECHANISM)
+    monkeypatch.setattr(m, "_trusted_package_import", lambda repo:
+                        (registry, SimpleNamespace(_verified_merged_ci=object())))
+    monkeypatch.setattr(m, "ci_registry_policy", lambda registry: None)
+    monkeypatch.setattr(m, "successor_task", lambda *args: {"id": legacy})
+    case.attest = lambda: m.attest_clean_transport(case.repo, journal, owner)
+    case.refresh = refresh
+    return case
+
+
+def test_clean_run13_settlement_uses_independent_protected_evidence(clean_run13):
+    case = clean_run13
+    original_files = {path: path.read_bytes() for path in case.repo.rglob("*") if path.is_file()}
+    result = case.attest()
+    assert result["status"] == "CERTIFIED_RUN13_SOURCE_SETTLEMENT"
+    assert result["historical_model_exit"] == 1
+    assert result["main_sha"] == m.PR733_MERGE
+    assert result["recovery_windows_run"] == m.PR723_RUN
+    assert [sha for _, sha in case.checked] == [m.PR723_MERGE, m.PR733_MERGE]
+    assert {path: path.read_bytes() for path in case.repo.rglob("*") if path.is_file()} == original_files
+
+
+@pytest.mark.parametrize("fault", ["archive", "cutover", "patch", "both_logs", "live_receipt", "journal",
+                                   "diverged", "dirty", "missing_pr723_ci", "missing_current_ci", "remote_drift"])
+def test_clean_run13_settlement_rejects_altered_or_missing_evidence(clean_run13, fault):
+    case = clean_run13
+    if fault in {"archive", "cutover", "patch"}:
+        name = {"archive": "recovery_receipt.json", "cutover": "pr723_cutover_receipt.json",
+                "patch": "session13_uncommitted.patch"}[fault]
+        (case.archive / name).write_bytes(b"tampered")
+    elif fault == "both_logs":
+        for path in (case.archive / "original_session_13", case.owner / "auto_13"):
+            (path / "codex_output.log").write_bytes(b"same replacement in both copies")
+    elif fault == "live_receipt":
+        (case.owner / "auto_13" / "launch_receipt.txt").write_bytes(b"EXIT=0")
+    elif fault == "journal":
+        case.state["records"][0]["phase"] = "RESERVED"
+        m.save(case.journal, case.state)
+    elif fault == "diverged":
+        case.ancestor = False
+    elif fault == "dirty":
+        case.dirty = "?? unrelated.py"
+    elif fault == "remote_drift":
+        case.live = "d" * 40
+    else:
+        del case.ci[m.PR723_MERGE if fault == "missing_pr723_ci" else case.main]
+    with pytest.raises(m.Held):
+        case.attest()
+
+
+def test_later_protected_main_keeps_old_reservation_and_requires_new_exact_ci(clean_run13):
+    case = clean_run13
+    legacy = case.attest()["legacy_task_id"]
+    later = "a" * 40
+    case.main = later
+    case.commits = [later]
+    case.state["rollovers"][-1]["base_refreshes"].append(case.refresh(later, 900001))
+    m.save(case.journal, case.state)
+    with pytest.raises(m.Held, match="Missing original two independent Windows"):
+        case.attest()
+    case.ci[later] = 900001
+    result = case.attest()
+    assert result["main_sha"] == later and result["main_windows_run"] == 900001
+    assert result["legacy_task_id"] == legacy
+    assert case.checked[-1] == (m.PR733_MERGE, later)
 
 
 @pytest.fixture

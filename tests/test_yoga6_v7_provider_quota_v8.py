@@ -50,8 +50,11 @@ def invoke(tmp_path, message, *, start="2026-12-01T23:20:13.0023962+08:00", spli
         + "else{[pscustomobject]@{found=$true;safety=$safety;reset=$quota.retry_after.ToString('o');"
         + "sha=$quota.model_log_sha256;receipt_sha=$quota.model_receipt_sha256}|ConvertTo-Json -Compress}\n"
     )
+    # The extracted native controller can exceed Windows' command-line limit.
+    driver = tmp_path / "provider-quota.ps1"
+    driver.write_text(code, encoding="utf-8-sig")
     result = subprocess.run(
-        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", code],
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", str(driver)],
         capture_output=True, text=True, timeout=30,
     )
     return result

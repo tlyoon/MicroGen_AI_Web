@@ -101,3 +101,91 @@ def test_registry_rule_is_enabled_and_sha_pinned():
     assert rules[0]["enabled"] and "distinct" in rules[0]["retry_policy"].lower()
     sha=hashlib.sha256(REGISTRY.read_bytes().replace(b"\r\n",b"\n")).hexdigest()
     assert f'CI_REGISTRY_SHA = "{sha}"' in INTEGRATOR.read_text("utf8")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Requires native Windows PowerShell")
+@pytest.mark.parametrize("case, expected", [
+    ("reserved", "Original rollover already charged"),
+    ("daily", "Daily model launch budget exhausted"),
+    ("owner14", "Original independent owner model outcome pending"),
+    ("missing_ci", "Clean transport settlement held: Missing original two independent Windows"),
+    ("no_task", "No distinct reviewed Yoga6 Codex task is authorized"),
+])
+def test_native_clean_settlement_records_precise_hold_without_any_replay(tmp_path, case, expected):
+    owner = tmp_path / "LongHorizonV7_20261201"
+    owner.mkdir()
+    (owner / "codex_run_0729").mkdir()
+    (owner / "codex_run_0729" / "launch_receipt.txt").write_text("EXIT=0\n", encoding="utf8")
+    prompt = owner / "CODEX_V7_CONTINUE_PROMPT.txt"
+    prompt.write_text("guarded prompt", encoding="utf8")
+    for number in range(1, 14):
+        path = owner / f"auto_{number}"
+        path.mkdir()
+        text = ""
+        if number == 13:
+            text = ("HOST=YOGA6\nRUN=13\nMODEL=gpt-6.2-sol\n"
+                    "START=2026-12-03T23:55:35+08:00\nEXIT=1\nEND=2026-12-04T01:17:05+08:00\n")
+            if case != "no_task":
+                text += "MODE=NEXT_VERIFIED_MILESTONE\nSOURCE_BRANCH=work/yoga6-outcome-longhorizon-v12\n"
+            (path / "codex_output.log").write_text(LOG, encoding="utf8")
+        (path / "launch_receipt.txt").write_text(text, encoding="utf8")
+    originals = {path: path.read_bytes() for path in (owner / "auto_13").iterdir()}
+    state = owner / "automatic_continuation_v1.json"
+    state.write_text(json.dumps({"launches": 13, "day": "", "per_day": 0,
+                                 "last_fingerprint": "old", "last": {"state": "HELD"}}), encoding="utf8")
+    proof = {"status": "CERTIFIED_RUN13_SOURCE_SETTLEMENT", "historical_model_exit": 1,
+             "main_sha": "b" * 40, "legacy_task_id": "c" * 64,
+             "branch": "work/yoga6-outcome-longhorizon-v12"}
+    verifier = tmp_path / "fake_integrator.py"
+    response = proof if case != "missing_ci" else {
+        "status": "INTEGRATION_HELD", "reason": "Missing original two independent Windows regression jobs"}
+    verifier.write_text(f"import sys\nassert '--mode' in sys.argv and 'attest-clean-transport' in sys.argv\n"
+                        f"print({json.dumps(response)!r})\nraise SystemExit({2 if case == 'missing_ci' else 0})\n",
+                        encoding="utf8")
+    src = SCRIPT.read_text("utf8")
+    functions = src[src.index("function Stamp"):src.index("try {\n    try {$owns=")]
+
+    def ps_path(path):
+        return "'" + str(path).replace("'", "''") + "'"
+
+    harness = tmp_path / "invoke.ps1"
+    budget = ("$today=Get-Date -Format yyyy-MM-dd\n"
+              "$j=Get-Content -Raw $statePath | ConvertFrom-Json\n"
+              "$j.day=$today;$j.per_day=10;$j|ConvertTo-Json -Compress|Set-Content $statePath -Encoding UTF8\n"
+              if case == "daily" else "")
+    harness.write_text(
+        "$ErrorActionPreference='Stop'\nSet-StrictMode -Version Latest\n$Mode='Run'\n"
+        f"$root={ps_path(owner)}\n$repo={ps_path(tmp_path)}\n$prompt={ps_path(prompt)}\n"
+        f"$statePath={ps_path(state)}\n$integrator={ps_path(verifier)}\n"
+        f"$python={ps_path(sys.executable)}\n$integrationState='fixture'\n"
+        f"$integratorHash='{hashlib.sha256(verifier.read_bytes()).hexdigest().upper()}'\n"
+        "$maxTotal=64\n$maxPerDay=10\n$OwnerConfirmedReset=$false\n"
+        "$initial=Join-Path $root 'codex_run_0729/launch_receipt.txt'\n"
+        "$initialLog=Join-Path $root 'codex_run_0729/codex_output.log'\n"
+        "function Get-CimInstance {}\n"
+        "function git { if($args -contains 'status' -or $args -contains 'merge-base') {"
+        "$global:LASTEXITCODE=0;return};throw 'Unexpected Git operation' }\n"
+        "function ForbiddenModel {throw 'MODEL REPLAY ATTEMPT'}\n$runner='ForbiddenModel'\n"
+        + functions + "\nfunction Reconcile-OwnerCILaunch {return $true}\n"
+        + ("function Reconcile-OwnerSession14 {return $false}\n" if case == "owner14" else
+           "function Reconcile-OwnerSession14 {return $true}\n")
+        + budget + "Invoke-ContinuationCycle\nthrow 'Unexpected continuation'\n", encoding="utf8")
+
+    def run():
+        proc = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-File", str(harness)],
+                              capture_output=True, text=True, encoding="utf8", timeout=40)
+        assert proc.returncode == 2, (proc.stdout, proc.stderr)
+        last = json.loads(proc.stdout)
+        assert last["state"] == "HELD" and expected in last["note"]
+        return last
+
+    last = run()
+    assert not (owner / "auto_14").exists()
+    assert {path: path.read_bytes() for path in originals} == originals
+    assert json.loads(state.read_text(encoding="utf-8-sig"))["launches"] == 13
+    if case != "missing_ci":
+        handoff = owner / last["settlement_handoff"]
+        raw = handoff.read_bytes()
+        assert hashlib.sha256(raw).hexdigest() in handoff.name
+        assert json.loads(raw)["provider_sends"] == 0
+        assert run() == last

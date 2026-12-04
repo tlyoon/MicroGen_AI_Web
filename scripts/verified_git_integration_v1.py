@@ -38,7 +38,7 @@ EXTERNAL_SUCCESSOR_MECHANISM = "ATTEST_AND_JOURNAL_EXTERNAL_SUCCESSOR_FAST_FORWA
 TESTED_SOURCE_DRIFT = "YOGA6_V11_TESTED_SOURCE_INVENTORY_DRIFT"
 CI_RECOVERY = "YOGA6_V11_EXACT_HEAD_WINDOWS_CI_FAILURE"
 CI_RECOVERY_MECHANISM = "RESERVE_ISOLATED_CI_REPAIR_AND_ATTEST_FAST_FORWARD"
-CI_REGISTRY_SHA = "a807cbbec771fc0675155c958a6c9aa2de8fa2205986c5bc84d70a077a387b94"
+CI_REGISTRY_SHA = "97bf2e4a14cf1edafc35ca0949996f97b6a23b2870fc3c3b09ac1e434d4d01c5"
 CI_WORKFLOW = "microgen-reliability-tests.yml"
 CI_WORKFLOW_NAME = "MicroGen reliability regressions"
 CI_WORKFLOW_PATH = f".github/workflows/{CI_WORKFLOW}"
@@ -51,6 +51,22 @@ PR700_ORIGINAL = "586e50bb696571db398b1bcfdf137bdd1bfb0b33b57d6f849c91abc91a323b
 # Later refreshes may extend this checkpoint without rewriting its evidence.
 PR700_V12_REFRESH_COUNT = 9
 PR700_V12_JOURNAL = "7bb89ac2488e2bd0167d8840c977b2e86a6b47fd15346af00640feda4501ff79"
+CLEAN_TRANSPORT = "YOGA6_V13_CLEAN_SOURCE_AFTER_PROTECTED_RECOVERY"
+CLEAN_TRANSPORT_MECHANISM = "CERTIFY_FAILED_TRANSPORT_SOURCE_SETTLEMENT_AND_HOLD_UNAUTHORIZED_DISPATCH"
+PR723_HEAD = "b8d882801e6974d8eafd5bba41dd95031d874637"
+PR723_MERGE = "da975c0205cf75e692f5794ecb3743d6599d6eae"
+PR723_BASE = "9c8b79bc0c8b939521bb718974cd078547d29133"
+PR723_RUN = 47245306382
+PR733_MERGE = "b0a2346750244cf83d16073be4e62aeac6f38527"
+# Immutable owner journal through the externally admitted PRs 731–733.
+PR733_OWNER_JOURNAL = "9303deccfd9240caeaaa576c9ca9a51620b8a94004be7914bce8432df73ec5a4"
+RUN13_EVIDENCE = {
+    "pr723_cutover_receipt.json": "8938c34f194c42058410c2411c196552343a79446fecc771a97a6a752935004a",
+    "recovery_receipt.json": "602c935a01c6f2f82d0c509526aac722ad5579e0e5df9d6d894938e654028e84",
+    "session13_uncommitted.patch": "a2a74676d03afa22799776992bb475a1cb1757594ab62e4cda6aaa41847c286f",
+    "original_session_13/launch_receipt.txt": "d4396e1f71cd93eba60494d0b92e91c574fe75610281d8a8d1545be377af81dc",
+    "original_session_13/codex_output.log": "d12d5451e5569b75ef2aa20e684c4e5eefbf165dd3a232c9d6cf976a06b05f69",
+}
 PR700_FIX_SHA = "75aeb9cdc2de869f567b0376326d422b624deb5cb12bbb19ad1a615746f3364f"
 QA_JOB_SHA = "4f9cd41e2d4683abb84c3ea8b3140a9ea2e9fc18acf6231577ae5f44544287bc"
 QA_RECOVERY = "YOGA6_V11_WINDOWS_QA_RECEIPT_INTERRUPTED"
@@ -786,11 +802,11 @@ def attest_original(repo, original):
     verify_tree_files(repo, parent, tree, original["files"])
 
 
-def certify_merge(repo, pr_number, sha, feature, commit, tip, verify_ci):
+def certify_merge(repo, pr_number, sha, feature, commit, tip, verify_ci, *, local_feature=True):
     parents = git(repo, "rev-list", "--parents", "-n", "1", commit).stdout.split()
-    require(len(parents) == 2 and ancestor(repo, parents[1], sha)
+    require(len(parents) == 2 and (not local_feature or (ancestor(repo, parents[1], sha)
             and git(repo, "rev-parse", sha + "^{tree}").stdout
-            == git(repo, "rev-parse", commit + "^{tree}").stdout,
+            == git(repo, "rev-parse", commit + "^{tree}").stdout)),
             "Protected squash merge differs from the exact verified feature tree")
 
     def fetch(endpoint):
@@ -802,7 +818,7 @@ def certify_merge(repo, pr_number, sha, feature, commit, tip, verify_ci):
                      merged_sha=commit, branch=feature, fetch=fetch, observed_main_sha=tip)
 
 
-def certify_main_commit(repo, base, tip, verify_ci, *, parent=None):
+def certify_main_commit(repo, base, tip, verify_ci, *, parent=None, fetch_missing=True):
     pulls = github_read(repo, f"commits/{base}/pulls?per_page=100")
     require(isinstance(pulls, list) and len(pulls) < 100, "Incomplete protected main PR inventory")
     matches = [p for p in pulls if p.get("merge_commit_sha") == base and p.get("merged_at")]
@@ -820,9 +836,14 @@ def certify_main_commit(repo, base, tip, verify_ci, *, parent=None):
                 and pull["base"]["ref"] == "main" and pull["base"]["sha"] == parent
                 and pull["base"]["repo"]["full_name"] == EXPECTED_REPO,
                 "Protected main commit lacks its original exact-base PR")
-    if git(repo, "cat-file", "-e", sha + "^{commit}", allow_failure=True).returncode:
+    local_feature = git(repo, "cat-file", "-e", sha + "^{commit}", allow_failure=True).returncode == 0
+    if not local_feature and fetch_missing:
         git(repo, "fetch", "--no-tags", "--no-write-fetch-head", "github", f"refs/pull/{latest['number']}/head")
-    run = certify_merge(repo, latest["number"], sha, latest["head"]["ref"], base, tip, verify_ci)
+        local_feature = True
+    # The pinned CI verifier also compares the server's feature and squash
+    # trees and original parent, allowing a read-only check without a fetch.
+    options = {} if local_feature else {"local_feature": False}
+    run = certify_merge(repo, latest["number"], sha, latest["head"]["ref"], base, tip, verify_ci, **options)
     return {"head": base, "pr": latest["number"], "feature_head": sha, "windows_run": run}
 
 
@@ -947,6 +968,77 @@ def attest_v12_journal(state, roll):
         prefix = {**state, "rollovers": [*state["rollovers"][:-1], {**roll, "base_refreshes": refreshes}]}
         require(len(refreshes) == PR700_V12_REFRESH_COUNT and evidence_hash(prefix) == PR700_V12_JOURNAL,
                 "Original Yoga6 V12 integration journal checkpoint changed")
+
+
+def attest_clean_transport(repo, state_path, owner_root):
+    """Read the certified source outcome without completing or replaying run 13."""
+    archive = owner_root.parent / "Session13_FailedTransport_Recovery_20261204"
+    evidence = {archive / name: digest for name, digest in RUN13_EVIDENCE.items()}
+    for name in ("launch_receipt.txt", "codex_output.log"):
+        evidence[owner_root / "auto_13" / name] = RUN13_EVIDENCE[f"original_session_13/{name}"]
+    for path, digest in evidence.items():
+        require(path.is_file() and not path.is_symlink() and sha(path) == digest,
+                f"Original run 13 or PR723 archive evidence missing or changed: {path.name}")
+
+    branch = BRANCH_PREFIX + "12"
+    head = validate(repo, branch)
+    require(not git(repo, "--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=all").stdout,
+            "Run 13 settlement requires clean tracked and untracked source")
+    state = load(state_path)
+    require(active_branch(state) == branch and state.get("rollovers"),
+            "Run 13 settlement requires the original V12 owner journal")
+    roll = state["rollovers"][-1]
+    refreshes = roll.get("base_refreshes")
+    require(roll["phase"] == "COMPLETE" and roll["to"] == branch and isinstance(refreshes, list),
+            "Original V12 rollover and guarded refresh journal are not complete")
+    count = PR700_V12_REFRESH_COUNT + 1
+    original = {**state, "rollovers": [*state["rollovers"][:-1],
+                {**roll, "base_refreshes": refreshes[:count]}]}
+    require(len(refreshes) >= count and evidence_hash(original) == PR733_OWNER_JOURNAL,
+            "Original V12 journal through protected PR733 changed")
+    require(all(row["phase"] == "COMPLETE" for row in refreshes[count:]),
+            "Guarded owner refresh is still pending")
+    latest = refreshes[-1]
+    proof = [latest["proof"], *latest.get("advances", [])][-1]
+    require(head == latest["verified_task"]["head"] == proof["base"]
+            and ancestor(repo, PR723_MERGE, PR733_MERGE) and ancestor(repo, PR733_MERGE, head),
+            "Owner source is outside the exact guarded protected successor ancestry")
+    main = github_read(repo, "branches/main")
+    require(main["name"] == "main" and main["protected"] is True and main["commit"]["sha"] == head,
+            "Live protected main differs from the guarded owner source")
+    verify_main_protection(repo)
+    registry, bridge = _trusted_package_import(repo)
+    policy = ci_registry_policy(registry)
+    require(registry.lookup_mechanism(RECOVERY_KIND, CLEAN_TRANSPORT, path=policy) == CLEAN_TRANSPORT_MECHANISM,
+            "Clean run 13 transport settlement is absent from the owner-pinned registry")
+    verify_ci = bridge._verified_merged_ci
+    recovery = certify_main_commit(repo, PR723_MERGE, head, verify_ci, parent=PR723_BASE, fetch_missing=False)
+    require(recovery == {"head": PR723_MERGE, "pr": 723, "feature_head": PR723_HEAD,
+                         "windows_run": PR723_RUN},
+            "Original PR723 exact-head Windows CI run changed")
+    # Reuse the protected squash verifier for every later first-parent commit.
+    # An ancestor check alone admits direct pushes and unrelated feature commits.
+    commits = git(repo, "rev-list", "--first-parent", "--reverse", f"{PR733_MERGE}..{head}").stdout.splitlines()
+    parent = git(repo, "rev-parse", PR733_MERGE + "^").stdout.strip()
+    for commit in [PR733_MERGE, *commits]:
+        witness = certify_main_commit(repo, commit, head, verify_ci, parent=parent, fetch_missing=False)
+        parent = commit
+    require(parent == head and witness["windows_run"] == proof["base_windows_run"],
+            "Current protected main lacks its journaled exact Windows CI")
+    task = successor_task(repo, roll, latest["verified_task"], registry)
+    require(upstream(repo, "main") == head and load(state_path) == state
+            and git(repo, "rev-parse", "HEAD").stdout.strip() == head
+            and git(repo, "branch", "--show-current").stdout.strip() == branch
+            and not git(repo, "--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=all").stdout,
+            "Protected main, original journal or owner source changed during settlement")
+    return {"status": "CERTIFIED_RUN13_SOURCE_SETTLEMENT", "historical_launch": 13,
+            "historical_model_exit": 1, "branch": branch, "main_sha": head,
+            "recovery_pr": 723, "recovery_merge": PR723_MERGE, "recovery_windows_run": PR723_RUN,
+            "main_windows_run": witness["windows_run"], "journal_sha256": evidence_hash(state),
+            "archive_sha256": evidence_hash(RUN13_EVIDENCE),
+            "historical_log_sha256": RUN13_EVIDENCE["original_session_13/codex_output.log"],
+            "historical_receipt_sha256": RUN13_EVIDENCE["original_session_13/launch_receipt.txt"],
+            "legacy_task_id": task["id"]}
 
 
 def committed_registry_blob(repo, commit):
@@ -1695,7 +1787,8 @@ def main():
     a.add_argument("--repo", type=Path, required=True)
     a.add_argument("--state", type=Path, required=True)
     a.add_argument("--mode", choices=("resume", "admit", "continue", "publish-ci-fix", "qa",
-                                     "reconcile-owner-qa2"), required=True)
+                                      "reconcile-owner-qa2", "attest-clean-transport"), required=True)
+    a.add_argument("--owner-root", type=Path)
     a.add_argument("--ci-recovery", action="store_true")
     a.add_argument("--repair-repo", type=Path)
     a.add_argument("--test-log", type=Path)
@@ -1709,6 +1802,11 @@ def main():
     require(repo.is_dir(), "No trusted repository")
     require(not x.repair_repo or (x.mode == "continue" and x.ci_recovery),
             "An explicit repair worktree requires CI continuation mode")
+    if x.mode == "attest-clean-transport":
+        verify_ci_owner(repo)
+        require(x.owner_root and x.owner_root.is_dir(), "Original run 13 owner directory is required")
+        print(json.dumps(attest_clean_transport(repo, state_path, x.owner_root.resolve(strict=True))))
+        return
     if x.mode == "reconcile-owner-qa2":
         require(x.qa_evidence and x.qa_evidence.is_dir(), "Original owner QA2 evidence directory is required")
         print(json.dumps(reconcile_owner_qa2(x.qa_evidence.resolve(strict=True), state_path)))

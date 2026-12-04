@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Certify the archived Yoga6 run 13 protected source recovery and record the exact successor dispatch hold.",
+  "independent_test": "tests/test_yoga6_v7_verified_git_integration.py",
+  "recovery_registry_id": "YOGA6_V13_CLEAN_SOURCE_PROTECTED_SETTLEMENT_20261204",
+  "historical_reproduction": "Original native run 13 exited 1. The continuation reported no preserved source for repair after PR723 exact-head Windows CI and guarded cutover. PR725 failed its Windows workflow. The Yoga6 V12 journal already admitted protected PRs 731 through 733.",
+  "scope": "Preserve the original provider outcome and charge, independently reattest the current protected source, and hand off a durable hold when no distinct reviewed task can be dispatched by the native owner.",
+  "both_windows_ci_and_guarded_native_owner_cutover_required": true,
+  "provider_replay_allowed": false,
+  "student_publication_authorized": false
+}
