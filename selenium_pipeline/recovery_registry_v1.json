@@ -2592,6 +2592,20 @@
       "environment": "Windows Yoga6 native continuation and protected Git integration, offline fault injection",
       "retry_policy": "Keep original exit 1 and the prior reservation. Require current source, a distinct eligible task, approved principal, budget and a unique global claim before dispatch. Persist a hold if unavailable. Never replay or infer a worker start from the governor.",
       "enabled": true
+    },
+    {
+      "id": "YOGA6_REVIEWED_CODEX_NEXT_TASK_20261204",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_CERTIFIED_SOURCE_WITH_CONSUMED_LEGACY_SUCCESSOR",
+      "mechanism": "SELECT_REVIEWED_CODEX_TASK_AND_RESERVE_DISTINCT_GLOBAL_CLAIM",
+      "classification": "PROTECTED_SOURCE_SETTLED_WITHOUT_A_FRESH_CODEX_AUTHORIZATION",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Independently guarded Yoga6 protected main with exact-head Windows CI, read-only original run 13 and PR700 history, separately approved Codex source and test hashes, owner SID, finite budget, and a fresh atomic GitHub claim.",
+      "verification_test": "tests/test_development_yoga6_next_task_v1.py::test_competing_claims_and_restart_never_repeat_send",
+      "last_verified_date": "2026-12-04",
+      "environment": "Yoga6 native Windows owner, with offline unit, database, and Windows PowerShell transport fault injection.",
+      "retry_policy": "Deduplicate unchanged wait and QA evidence. Reconcile uncertain claims by read-back only. Never replay historical or uncertain requests, treat a candidate as approval, or infer academic acceptance from technical QA.",
+      "enabled": true
     }
   ]
 }

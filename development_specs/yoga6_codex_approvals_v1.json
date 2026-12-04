@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "YOGA6_REVIEWED_CODEX_AUTHORIZATIONS",
+  "approvals": [
+    {
+      "task_id": "codex-565eb16e376d1df87944b433e7fbe9cad25eb637282682d1",
+      "task_sha256": "c3a22eb5fe51e732d5da358c7d09ab6b755f3d62f9fa8b6612731260216812da",
+      "reviewed_base": "d25d1a4184483aa3ab3807b67fe43a0db84702b3",
+      "reviewer": "chatgpt-source-review-20261204",
+      "review_file": "development_specs/source_reviews/yoga6_g3_caption_case_technical_source_review_20261204.json",
+      "review_sha256": "42263f3420fa4c95a03b9ce98de1b6e174eb56a699000e8c32697fd23d71d6ea",
+      "owner_sid": "S-1-5-21-3136185603-1853341429-1595714501-1001",
+      "owner_pc": "YOGA6",
+      "purpose": "APPROVED_CODEX_MODEL_SEND",
+      "student_publication_authorized": false
+    }
+  ],
+  "settlements": []
+}

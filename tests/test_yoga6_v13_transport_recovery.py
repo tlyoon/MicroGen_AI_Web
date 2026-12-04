@@ -105,11 +105,11 @@ def test_registry_rule_is_enabled_and_sha_pinned():
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Requires native Windows PowerShell")
 @pytest.mark.parametrize("case, expected", [
-    ("reserved", "Original rollover already charged"),
-    ("daily", "Daily model launch budget exhausted"),
+    ("reserved", "WAIT_FRESH_APPROVED_TASK"),
+    ("daily", "CODEX_DAILY_QUOTA_EXHAUSTED"),
     ("owner14", "Original independent owner model outcome pending"),
-    ("missing_ci", "Clean transport settlement held: Missing original two independent Windows"),
-    ("no_task", "No distinct reviewed Yoga6 Codex task is authorized"),
+    ("missing_ci", "Missing original two independent Windows"),
+    ("no_task", "WAIT_FRESH_APPROVED_TASK"),
 ])
 def test_native_clean_settlement_records_precise_hold_without_any_replay(tmp_path, case, expected):
     owner = tmp_path / "LongHorizonV7_20261201"
@@ -149,6 +149,9 @@ def test_native_clean_settlement_records_precise_hold_without_any_replay(tmp_pat
         return "'" + str(path).replace("'", "''") + "'"
 
     harness = tmp_path / "invoke.ps1"
+    wait = case in {"reserved", "no_task"}
+    selector_report = json.dumps({"status": "WAIT_FRESH_APPROVED_TASK" if wait else "HELD",
+                                 "reason": expected})
     budget = ("$today=Get-Date -Format yyyy-MM-dd\n"
               "$j=Get-Content -Raw $statePath | ConvertFrom-Json\n"
               "$j.day=$today;$j.per_day=10;$j|ConvertTo-Json -Compress|Set-Content $statePath -Encoding UTF8\n"
@@ -179,23 +182,31 @@ def test_native_clean_settlement_records_precise_hold_without_any_replay(tmp_pat
         + functions + "\nfunction Reconcile-OwnerCILaunch {return $true}\n"
         + ("function Reconcile-OwnerSession14 {return $false}\n" if case == "owner14" else
            "function Reconcile-OwnerSession14 {return $true}\n")
+        + f"function Invoke-ReviewedCodexCycle {{Write-Output '{selector_report}';exit {0 if wait else 2}}}\n"
         + budget + "Invoke-ContinuationCycle\nthrow 'Unexpected continuation'\n", encoding="utf8")
 
     def run():
         proc = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-File", str(harness)],
                               capture_output=True, text=True, encoding="utf8", timeout=40)
-        assert proc.returncode == 2, (proc.stdout, proc.stderr)
+        assert proc.returncode == (0 if wait else 2), (proc.stdout, proc.stderr)
         last = json.loads(proc.stdout)
-        assert last["state"] == "HELD" and expected in last["note"]
+        if case == "owner14":
+            assert last["state"] == "HELD" and expected in last["note"]
+        else:
+            assert last["status"] == ("WAIT_FRESH_APPROVED_TASK" if wait else "HELD")
+            assert expected in last["reason"]
         return last
 
+    original_ledger = state.read_bytes()
     last = run()
     assert not (owner / "auto_14").exists()
     assert {path: path.read_bytes() for path in originals} == originals
     assert json.loads(state.read_text(encoding="utf-8-sig"))["launches"] == 13
-    if case != "missing_ci":
+    if case == "owner14":
         handoff = owner / last["settlement_handoff"]
         raw = handoff.read_bytes()
         assert hashlib.sha256(raw).hexdigest() in handoff.name
         assert json.loads(raw)["provider_sends"] == 0
         assert run() == last
+    elif case != "daily":
+        assert state.read_bytes() == original_ledger

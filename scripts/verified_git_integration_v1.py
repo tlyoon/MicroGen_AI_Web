@@ -38,7 +38,7 @@ EXTERNAL_SUCCESSOR_MECHANISM = "ATTEST_AND_JOURNAL_EXTERNAL_SUCCESSOR_FAST_FORWA
 TESTED_SOURCE_DRIFT = "YOGA6_V11_TESTED_SOURCE_INVENTORY_DRIFT"
 CI_RECOVERY = "YOGA6_V11_EXACT_HEAD_WINDOWS_CI_FAILURE"
 CI_RECOVERY_MECHANISM = "RESERVE_ISOLATED_CI_REPAIR_AND_ATTEST_FAST_FORWARD"
-CI_REGISTRY_SHA = "97bf2e4a14cf1edafc35ca0949996f97b6a23b2870fc3c3b09ac1e434d4d01c5"
+CI_REGISTRY_SHA = "31c6f53119a1e764ee3858fb6d69d7de94ad0e118c6d759c4e25cb8a88acb4cc"
 CI_WORKFLOW = "microgen-reliability-tests.yml"
 CI_WORKFLOW_NAME = "MicroGen reliability regressions"
 CI_WORKFLOW_PATH = f".github/workflows/{CI_WORKFLOW}"
@@ -1034,7 +1034,8 @@ def attest_clean_transport(repo, state_path, owner_root):
     return {"status": "CERTIFIED_RUN13_SOURCE_SETTLEMENT", "historical_launch": 13,
             "historical_model_exit": 1, "branch": branch, "main_sha": head,
             "recovery_pr": 723, "recovery_merge": PR723_MERGE, "recovery_windows_run": PR723_RUN,
-            "main_windows_run": witness["windows_run"], "journal_sha256": evidence_hash(state),
+            "main_windows_run": witness["windows_run"], "main_pr": witness["pr"],
+            "main_pr_head": witness["feature_head"], "journal_sha256": evidence_hash(state),
             "archive_sha256": evidence_hash(RUN13_EVIDENCE),
             "historical_log_sha256": RUN13_EVIDENCE["original_session_13/codex_output.log"],
             "historical_receipt_sha256": RUN13_EVIDENCE["original_session_13/launch_receipt.txt"],

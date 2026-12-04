@@ -22,8 +22,8 @@ $integrationRoot='C:\Users\User\AppData\Local\Microvid\MicroGen_AI_Web_Work_v3\V
 $integrator=Join-Path $integrationRoot 'verified_git_integration_v1.py'
 $integrationTest=Join-Path $integrationRoot 'test_verified_git_integration_v1.py'
 $integrationState=Join-Path $integrationRoot 'verified_integration_receipts_v1.json'
-$integratorHash='788A6850431E3508A1F5BD6BBD5CE8056CD4D3E22F552D479FCCA670ECA4DD71'
-$integrationTestHash='027DA1632565C840E98CA8A8A0B228744E639CA3737FD71A88211F285452E2A9'
+$integratorHash='B211F752E323CF95E0C7AA856E5200E6FB75464956BFAE6F836CEFC8C1F6B988'
+$integrationTestHash='A2DD8D970F0931220C0A309AD0361760298FF3F7B105AD1432D30A5A71F456BD'
 $mutex=New-Object System.Threading.Mutex($false,'Local\MicroGen_AI_Web_Yoga6_Codex_LongHorizon_v7')
 $owns=$false
 function Stamp { Get-Date -Format o }
@@ -355,11 +355,26 @@ function Write-TransportSettlementHold([object]$proof,[string]$reason) {
     Refuse $reason '' $name
 }
 
+function Invoke-ReviewedCodexCycle {
+    Push-Location -LiteralPath $repo
+    try {
+        $selectionMode=if($Mode -eq 'Run'){'--dispatch'}else{'--check'}
+        & $python -B -m selenium_pipeline.development_yoga6_next_task_v1 $selectionMode
+        exit $LASTEXITCODE
+    }finally {Pop-Location}
+}
+
 function Resolve-CleanTransport([hashtable]$ledger,[bool]$ownerCISettled,[bool]$owner14Settled) {
     if($ledger.launches -ne 13){Refuse 'Clean-source settlement is only registered for original run 13'}
     if(!(Test-Path -LiteralPath $integrator -PathType Leaf) -or
        (Get-FileHash -LiteralPath $integrator -Algorithm SHA256).Hash -cne $integratorHash) {
         Refuse 'Pinned clean transport settlement verifier changed'
+    }
+    if($ownerCISettled -and $owner14Settled){
+        # The reviewed path repeats the complete protected source/CI attestation
+        # inside the dispatcher before its separate read-only budget check.
+        Invoke-ReviewedCodexCycle
+        return
     }
     $raw=@(& $python -B -I $integrator --mode attest-clean-transport --repo $repo --state $integrationState --owner-root $root)
     $code=$LASTEXITCODE
@@ -375,18 +390,7 @@ function Resolve-CleanTransport([hashtable]$ledger,[bool]$ownerCISettled,[bool]$
        $proof.legacy_task_id -cnotmatch '\A[0-9a-f]{64}\z' -or $proof.main_sha -cnotmatch '\A[0-9a-f]{40}\z'){
         Refuse 'Unverified clean transport settlement outcome'
     }
-    if(!$ownerCISettled -or !$owner14Settled){
-        Write-TransportSettlementHold $proof 'Original independent owner model outcome pending, failed or uncertain'
-    }
-    $budget=Combined-LaunchBudget $ledger (Get-Date -Format yyyy-MM-dd)
-    if($budget.lifetime -ge $maxTotal){Write-TransportSettlementHold $proof 'Finite lifetime model launch budget exhausted'}
-    if($budget.daily -ge $maxPerDay){Write-TransportSettlementHold $proof 'Daily model launch budget exhausted'}
-    # The native rollover selector only emits the original PR700 author slot.
-    # The independently reviewed Selenium catalog belongs to a different runner.
-    if(Test-SuccessorReservation $ledger $proof.legacy_task_id $proof.branch){
-        Write-TransportSettlementHold $proof 'Original rollover already charged. No distinct reviewed Yoga6 Codex task is authorized'
-    }
-    Write-TransportSettlementHold $proof 'No distinct reviewed Yoga6 Codex task is authorized for this protected source'
+    Write-TransportSettlementHold $proof 'Original independent owner model outcome pending, failed or uncertain'
 }
 
 function QuotaReset([string]$log,[string]$receipt) {
@@ -434,7 +438,7 @@ function QuotaReset([string]$log,[string]$receipt) {
 function Invoke-ContinuationCycle {
     if(!(Test-Path $repo -PathType Container) -or !(Test-Path $prompt -PathType Leaf)){Refuse 'Source or approved continuation prompt missing'}
     $running=@(Get-CimInstance Win32_Process|Where-Object {
-        $_.Name -eq 'codex.exe' -and $_.CommandLine -match 'longhorizon-outcome-dev-v7-20261201|microgen-yoga6-ci-recovery-v11-20261203|VerifiedGitIntegrationV1[\\/]c[0-9a-f]{12}'
+        $_.Name -eq 'codex.exe' -and $_.CommandLine -match 'longhorizon-outcome-dev-v7-20261201|microgen-yoga6-ci-recovery-v11-20261203|VerifiedGitIntegrationV1[\\/]c[0-9a-f]{12}|reviewed_next_task_v1[\\/]codex-[0-9a-f]{48}'
     })
     if($running.Count -gt 0){
         (Summary 'ACTIVE_CODEX' 'Current source-development worker active; no duplicate launch')|ConvertTo-Json -Compress

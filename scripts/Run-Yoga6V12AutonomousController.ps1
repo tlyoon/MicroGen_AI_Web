@@ -45,9 +45,9 @@ try {
   }
 }finally {Pop-Location}
 foreach($pair in @(
-  @($guard,'4F6F1EDF9A3504CF20E372960D58CCDB21B1EB95AC7FC74B415364F5BD993A6A'),
+  @($guard,'3ABE19F9B9B831068234118EC5B4D050CA0E29E19529C5104F82228488E818A4'),
   @($helper,'CCD03419AD63867944FA0264A4EA7AB784A2CF87A166611F035FBF6BC2AEEA75'),
-  @($integrator,'788A6850431E3508A1F5BD6BBD5CE8056CD4D3E22F552D479FCCA670ECA4DD71')
+  @($integrator,'B211F752E323CF95E0C7AA856E5200E6FB75464956BFAE6F836CEFC8C1F6B988')
 )){
   if(!(Test-Path -LiteralPath $pair[0] -PathType Leaf) -or (Get-FileHash -LiteralPath $pair[0] -Algorithm SHA256).Hash -cne $pair[1]){
     throw 'OWNER_PINNED_V12_PACKAGE_CHANGED'
@@ -77,12 +77,6 @@ try{
     Add-Content -LiteralPath $log -Value ('UNIVERSAL_SESSION_BOOTSTRAP_HELD '+($resume -join ' ')) -Encoding UTF8
     throw 'UNIVERSAL_SESSION_BOOTSTRAP_UNVERIFIED'
   }
-  # Do not bypass a merge hold: the original, independently guarded controller
-  # decides whether code authoring has an eligible task.
-  $continuationWitness=Invoke-MicroGenNativeCapture { & powershell.exe -NoProfile -NonInteractive -File $guard }
-  $continuation=@($continuationWitness.Lines)
-  $continuationExit=$continuationWitness.Exit
-  Add-Content -LiteralPath $log -Value (('CONTINUATION rc='+$continuationExit+' ')+($continuation -join ' ')) -Encoding UTF8
   # Evidence-only anti-Zeno analysis of the ORIGINAL native owner record.
   # Repeated known transport holds stage a distinct engineering root cause;
   # no model request, code promotion or protected GitHub bypass is permitted.
@@ -90,8 +84,13 @@ try{
   $zeno=@($zenoWitness.Lines)
   $zenoExit=$zenoWitness.Exit
   Add-Content -LiteralPath $log -Value ('ZENO_GOVERNOR rc='+$zenoExit+' '+($zeno -join ' ')) -Encoding UTF8
-  Write-Output (('MERGE='+($merge -join ' '))+' CONTINUATION='+($continuation -join ' '))
   if($zenoExit -ne 0){throw 'ZENO_RECOVERY_EVIDENCE_HELD'}
+  # The pinned guard delegates a certified settlement to the reviewed Codex selector.
+  $continuationWitness=Invoke-MicroGenNativeCapture { & powershell.exe -NoProfile -NonInteractive -File $guard }
+  $continuation=@($continuationWitness.Lines)
+  $continuationExit=$continuationWitness.Exit
+  Add-Content -LiteralPath $log -Value (('CONTINUATION rc='+$continuationExit+' ')+($continuation -join ' ')) -Encoding UTF8
+  Write-Output (('MERGE='+($merge -join ' '))+' CONTINUATION='+($continuation -join ' '))
   if($continuationExit -ne 0){exit $continuationExit}
 }finally{
   if($owned){$mutex.ReleaseMutex()}

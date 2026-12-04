@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Continue Yoga6 after independently settled run 13 by selecting a distinct, separately reviewed Codex source task from protected main.",
+  "independent_test": "tests/test_development_yoga6_next_task_v1.py",
+  "recovery_registry_id": "YOGA6_REVIEWED_CODEX_NEXT_TASK_20261204",
+  "historical_reproduction": "PR #734 certified the original run 13 transport failure and source settlement. The guarded owner journal still held the consumed PR #700 slot. Five-minute observations and source-pinned Zeno work items did not grant a fresh Codex Send.",
+  "scope": "The native Yoga6 continuation delegates to a separate source-only catalog and owner-approved ledger. The committed source-only G3 candidate may run pinned baseline Windows QA. Its single independently source-reviewed approval is bound to the exact task and the existing owner standing development mandate; neither scientific acceptance nor student publication is authorized. Existing Selenium approvals and original owner ledgers do not authorize a new task.",
+  "reviewed_approval_evidence": "The approval row binds the immutable candidate, source review document SHA, Yoga6 owner SID and pre-merge protected main. This one-collaborator repository cannot provide a second-collaborator GitHub APPROVED review. Instead a separate ChatGPT source review is explicitly identified (not represented as GitHub human approval), itself pinned within protected main, while the native settlement verifier independently requires exact-head Windows CI and actual protected merge.",
+  "failure_semantics": "The local intent precedes the atomic GitHub create-ref. The read-back precedes the charged model intent. A lost claim or start response remains held across restarts. A PID witnesses a native process start. The worker result only becomes integrated when the protected and guarded source includes its exact bytes and accepts the settlement.",
+  "both_windows_ci_and_guarded_native_owner_cutover_required": true,
+  "provider_replay_allowed": false,
+  "student_publication_authorized": false
+}

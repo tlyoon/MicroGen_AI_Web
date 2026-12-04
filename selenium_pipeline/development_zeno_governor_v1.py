@@ -390,8 +390,12 @@ def owner_observation(*,state_dir,owner_ledger,repo):
              and receipt.get("reason") == note and receipt.get("provider_sends") == 0
              and proof.get("status") == "CERTIFIED_RUN13_SOURCE_SETTLEMENT"
              and proof.get("historical_model_exit") == 1
-             and proof.get("main_sha") == head,
+             and type(proof.get("main_sha")) is str and HEX40.fullmatch(proof["main_sha"]),
              "YOGA6_DISPATCH_HANDOFF_DOES_NOT_MATCH_LIVE_OWNER_HOLD")
+        if proof["main_sha"] != head:
+            # The original immutable run-13 hold stays on its own main SHA.
+            # A current guarded owner can carry it forward as history only.
+            git("merge-base", "--is-ancestor", proof["main_sha"], head)
         summary["verified_dispatch_hold"] = name
     if "Transport timeout has no preserved source requiring repair" in note:
         summary["registered_blocker"]={
