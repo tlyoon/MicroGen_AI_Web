@@ -2522,6 +2522,20 @@
       "environment": "Windows-only Chrome ChatGPT/Codex development across Yoga6 HP Dell115; GitHub protected main authority.",
       "retry_policy": "No uncertain GitHub/model replay; reconcile remote refs and exact PR heads; never replace prior recovery registry entries; independent Windows CI and tested guarded PC cutover remain mandatory.",
       "enabled": true
+    },
+    {
+      "id": "LONG_HORIZON_ZENO_ROOT_CAUSE_RECOVERY_20261204",
+      "match_type": "global_checkpoint_handoff",
+      "signature": "REPEATED_CODE_DEVELOPMENT_BLOCKER_WITHOUT_VERIFIED_PROGRESS",
+      "mechanism": "EVIDENCE_GATED_RECOVERY_REUSE_THEN_DISTINCT_ROOT_CAUSE_ESCALATION",
+      "classification": "RECURRENT_DEVELOPMENT_STALL_WITHOUT_INDEPENDENT_OBJECTIVE_EVIDENCE",
+      "handler": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
+      "preconditions": "Protected-main source identity, original owner ledger, independently verified academic acceptance receipts, preserved prior repair and source history.",
+      "verification_test": "tests/test_development_zeno_governor_v1.py::ZenoRecoveryGovernorTests::test_unregistered_blocker_stages_distinct_root_cause_once",
+      "last_verified_date": "2026-12-04",
+      "environment": "Physical Yoga6 Windows source owner and original offline code-promotion controller, independent simulated historical blocker replay and filesystem fault injection.",
+      "retry_policy": "No uncertain model/remote replay, no fabricated academic progress. Known handlers require independent result proof. After repeated non-progress, stage a distinct source-pinned underlying cause/fault-injection task and escalate subsystem architecture.",
+      "enabled": true
     }
   ]
 }

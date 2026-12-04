@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Eliminate repeated non-progress development cycles by measuring genuine academic objective deltas; automatically discover registered repairs, stage distinct root-cause tasks, and preserve history across new sessions.",
+  "independent_test": "tests/test_development_zeno_governor_v1.py",
+  "fixed_failure_signatures": [
+    "REPEATED_CODE_DEVELOPMENT_BLOCKER_WITHOUT_VERIFIED_PROGRESS",
+    "YOGA6_V13_CODEX_WORKSPACE_ROUTING_DISCOVERY_TIMED_OUT_AFTER_EARLIER_REPAIR",
+    "SAME_BLOCKER_REPORTED_REPEATEDLY_AFTER_PREVIOUS_REVIEW"
+  ],
+  "recovery_registry_id": "LONG_HORIZON_ZENO_ROOT_CAUSE_RECOVERY_20261204",
+  "protected_merge_required": true,
+  "paid_api_authorized": false,
+  "student_publication_authorized": false
+}

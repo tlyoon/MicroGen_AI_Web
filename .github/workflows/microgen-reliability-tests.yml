@@ -29,6 +29,8 @@ jobs:
         run: python -m unittest -v tests.test_registry_pin_dependency_graph
       - name: Verify new code-review and repair-registry integration
         run: python -m selenium_pipeline.development_repair_pr_gate_v2 --ci
+      - name: Verify recurring blocker and Zeno recovery fault injection
+        run: python -m unittest -v tests.test_development_zeno_governor_v1
       - name: Verify five cross-session continuity mechanisms
         run: python -m unittest -v tests.test_development_five_gates_v1
       - name: Verify universal development integration contract

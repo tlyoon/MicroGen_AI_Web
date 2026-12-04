@@ -266,7 +266,7 @@ def cycle(*,backlog_root:Path,control_root:Path,catalog_path:Path,
 def serve(*,backlog_root:Path,control_root:Path,catalog_path:Path,
           template_root:Path,cutover_root:Path,
           cycles:int=0,poll_seconds:int=45,
-          cycle_fn=cycle):
+           cycle_fn=cycle, governor_fn=None):
     if not isinstance(cycles,int) or not 0<=cycles<=10000:
         raise ValueError("Invalid bounded restart test cycles")
     if not isinstance(poll_seconds,int) or not 5<=poll_seconds<=300:
@@ -291,6 +291,28 @@ def serve(*,backlog_root:Path,control_root:Path,catalog_path:Path,
                     "error_class":type(exc).__name__,
                     "new_model_sends":0,
                     "student_publication_authorized":False}
+            # Record independently verified objective progress and repeated
+            # blockers at the source promotion cycle boundary. Offline tests
+            # can inject an observer without invoking a real owner or model.
+            if cycle_fn is cycle or governor_fn is not None:
+                try:
+                    from .development_zeno_governor_v1 import observe
+                    original=Path(summary["main_repo"]).absolute()
+                    source=subprocess.run(
+                        ["git","-C",str(original),"rev-parse","HEAD"],
+                        capture_output=True,text=True,timeout=25,check=True
+                    ).stdout.strip()
+                    summary["development_zeno_governor"]=(
+                        governor_fn or observe)(
+                        state_dir=root,summary=summary,main_sha=source)
+                except (ValueError,KeyError,OSError,TypeError,
+                        subprocess.TimeoutExpired,
+                        subprocess.CalledProcessError) as exc:
+                    summary["development_zeno_governor"]={
+                        "status":"ZENO_GOVERNOR_AUDIT_HELD",
+                        "error_class":type(exc).__name__,
+                        "new_model_sends":0,
+                        "student_publication_authorized":False}
             count+=1
             heartbeat={
                 **summary,"controller_pid":os.getpid(),
