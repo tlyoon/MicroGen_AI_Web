@@ -208,7 +208,7 @@ def test_merge_waits_for_protected_git_check_results(monkeypatch,tmp_path):
 
 def test_full_completion_needs_46_verified():
     assert engine.MAX_SESSIONS_PER_ISSUE>=2
-    assert engine.MAX_CODEX_SESSIONS_PER_DAY<=10
+    assert engine.MAX_CODEX_SESSIONS_PER_DAY==20
     assert "pdf" not in engine.NO_EDIT
 
 
@@ -300,3 +300,80 @@ def test_original_crop_error_provenance_not_replaced_with_gemini_claim(
     assert len(source_fail)==10
     assert all(x["reason"]=="SOURCE_REPAIR_ATTEMPTED_THIS_COMMIT"
                for x in source_fail)
+
+
+def test_user_authorized_codex_launch_limit_is_twenty_exact():
+    assert engine.MAX_CODEX_SESSIONS_PER_DAY == 20
+
+
+def test_existing_eight_launches_preserved_and_twelve_more_allowed(tmp_path,monkeypatch):
+    monkeypatch.setattr(engine,"STATE",tmp_path/"state.json")
+    monkeypatch.setattr(engine,"ENGINE",tmp_path)
+    today=engine.local_day()
+    state={"schema":1,"attempts":[],"current":None,
+           "launches":{today:8,"2025-01-01":3}}
+    for i in range(12):
+        assert engine.launch_budget(state),f"Expected allowed launch {i+9}/20"
+        engine.record_launch(state)
+    assert not engine.launch_budget(state)
+    durable=engine.load()
+    assert durable["launches"][today]==20
+    assert durable["launches"]["2025-01-01"]==3
+
+
+def test_next_malaysia_calendar_day_resets_available_launches(monkeypatch):
+    monkeypatch.setattr(engine,"local_day",lambda:"2026-12-05")
+    state={"launches":{"2026-12-04":20}}
+    assert engine.launch_budget(state)
+    assert state["launches"]["2026-12-04"]==20
+
+
+def test_attempt_local_day_converts_utc_to_kuala_lumpur_without_replay():
+    import datetime as dt
+    day=engine.local_day()
+    at_malaysia_midnight=dt.datetime.fromisoformat(
+        day+"T00:15:00+08:00").astimezone(dt.timezone.utc)
+    durable={"created_at":at_malaysia_midnight.isoformat()}
+    assert engine.attempt_local_day(durable)==day
+    # UTC date is the previous day; old prefix-based code silently
+    # ignored precisely these attempts and could spend all quota on 7.4.
+    assert durable["created_at"][:10]!=day
+    assert engine.attempt_local_day({"created_at":day+"T16:00:00+08:00"})==day
+    assert engine.attempt_local_day({"created_at":"unparseable"})==day
+
+
+def test_three_utc_timestamped_attempts_cap_repeated_7_4_per_myt_day():
+    import datetime as dt
+    day=engine.local_day()
+    local_dt=dt.datetime.fromisoformat(day+"T05:00:00+08:00")
+    utc_timestamp=local_dt.astimezone(dt.timezone.utc).isoformat()
+    task=sample_task("7.4","PROVIDER_CLAIM_OR_STAGE_RECONCILIATION",4)
+    state={"attempts":[{"key":"7.4","phase":"MERGED_SUCCESS",
+        "base_sha":"different"+str(i),"created_at":utc_timestamp}
+        for i in range(3)]}
+    assert engine.select_task([task],state,"latestbase") is None
+
+
+def test_unattempted_original_source_figures_beat_repeat_7_4():
+    import datetime as dt
+    day=engine.local_day()
+    utc_stamp=dt.datetime.fromisoformat(
+        day+"T06:00:00+08:00").astimezone(dt.timezone.utc).isoformat()
+    repeated=sample_task("7.4","PROVIDER_CLAIM_OR_STAGE_RECONCILIATION",4)
+    first=sample_task("2.5","SOURCE_FIGURE_RECOVERY",35)
+    second=sample_task("6.1","SOURCE_FIGURE_RECOVERY",35)
+    state={"attempts":[{"key":"7.4","phase":"MERGED_SUCCESS",
+                "base_sha":"previous","created_at":utc_stamp}]}
+    # Even though a provider claim has higher static task priority,
+    # a first source-figure repair must be chosen over another repeat.
+    assert engine.select_task([repeated,second,first],state,"new")==first
+
+
+def test_same_commit_not_retried_even_when_more_quota_available():
+    import datetime as dt
+    timestamp=dt.datetime.fromisoformat(engine.local_day()+"T04:00:00+08:00")
+    task=sample_task("2.5","SOURCE_FIGURE_RECOVERY",35)
+    state={"attempts":[{"key":"2.5","base_sha":"unmerged_main",
+                        "created_at":timestamp.isoformat(),
+                        "phase":"LOCAL_TESTS_FAILED_QUARANTINED"}]}
+    assert engine.select_task([task],state,"unmerged_main") is None
