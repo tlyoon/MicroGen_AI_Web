@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "contract_id": "MICROGEN_UNIVERSAL_VERIFIED_INTEGRATION_AND_CONTINUATION_V1",
+  "effective_date": "2026-12-04",
+  "repository": "tlyoon/MicroGen_AI_Web",
+  "scope": "all_sessions_and_authorized_windows_pcs",
+  "source_of_truth": "protected_GitHub_main",
+  "platform": "Windows",
+  "stages": [
+    "DEVELOP",
+    "TEST",
+    "REVIEW",
+    "EXACT_HEAD_WINDOWS_CI",
+    "PROTECTED_MERGE",
+    "VERIFY_MERGED_SOURCE",
+    "GUARDED_MAIN_REFRESH",
+    "SELECT_DISTINCT_NEXT_TASK",
+    "DISPATCH_AND_VERIFY_START"
+  ],
+  "required_ci_jobs": [
+    "offline-regressions",
+    "Full offline suite (Windows, Python 3.12)"
+  ],
+  "invariants": {
+    "source_from_current_main": true,
+    "isolated_worktree": true,
+    "independent_windows_tests": true,
+    "historical_recovery_review": true,
+    "review_before_pr": true,
+    "exact_current_pr_head_and_base_ci": true,
+    "protected_git_main_merge": true,
+    "no_force_push_or_ci_bypass": true,
+    "verify_merged_commit_and_files": true,
+    "guarded_owner_pc_refresh": true,
+    "stale_main_requires_branch_refresh_and_retest": true,
+    "new_task_id_and_worker_start_evidence": true,
+    "durable_restart_safe_journal": true,
+    "no_uncertain_model_or_remote_write_replay": true,
+    "preserve_scientific_acoustic_video_publication_gates": true,
+    "no_new_paid_provider_permission": true,
+    "preserve_authorized_pc_roles": true,
+    "no_manual_nudge_for_authorized_steps": true
+  },
+  "completion_evidence": [
+    "original_source_and_test_sha",
+    "passing_independent_windows_test_receipt",
+    "reviewed_pr_number_head_and_base",
+    "both_required_ci_jobs_pass_exact_head",
+    "protected_merged_commit_sha",
+    "verified_merged_file_tree",
+    "guarded_owner_pc_running_merged_main",
+    "distinct_successor_task_id_and_start_receipt"
+  ],
+  "blocked_status": "HELD_WITH_GROUNDED_REASON_AND_PERSISTED_SAFE_NEXT_ACTION"
+}

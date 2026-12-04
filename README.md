@@ -1,5 +1,17 @@
 # MicroGen_AI
 
+## Binding universal code integration and continuation (all sessions/Windows PCs)
+
+Every ChatGPT/Codex development session and authorized Windows PC must follow
+[AGENTS.md](AGENTS.md) and the [universal verified-code integration contract](docs/MicroGen_Universal_Verified_Code_Integration_and_Continuation_Contract_20261204.md).
+The binding cycle is **Develop -> Test -> Review -> exact-head Windows CI -> protected merge -> verify merged main -> guarded PC refresh -> select a distinct next task -> verify actual dispatch**.
+When another PR advances \`main\`, safely refresh the development branch and rerun
+required tests/CI; never skip protected integration or await a repeated 'proceed'.
+The executable [cross-session preflight](selenium_pipeline/development_universal_integration_contract_v1.py)
+is called on every persistent source-promotion cycle, and is checked by required Windows CI.
+This amendment preserves the existing v7.1, Windows-only, scientific, provider and publication gates.
+
+
 
 ## Paid TTS audio-quality checking authorization
 
