@@ -99,7 +99,8 @@ Write-Output 'CLEAN_CAPTURE_VERIFIED'
     def test_original_scheduler_uses_helper_for_all_native_calls(self):
         text=CONTROLLER.read_text("utf8")
         for key in ("$mergeWitness=Invoke-MicroGenNativeCapture",
-                    "$continuationWitness=Invoke-MicroGenNativeCapture"):
+                    "$continuationWitness=Invoke-MicroGenNativeCapture",
+                    "$zenoWitness=Invoke-MicroGenNativeCapture"):
             self.assertIn(key,text)
         self.assertNotIn("$continuation=@(& powershell.exe",text)
         self.assertIn("if($continuationExit -ne 0){exit $continuationExit}",text)

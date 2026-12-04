@@ -45,9 +45,9 @@ try {
   }
 }finally {Pop-Location}
 foreach($pair in @(
-  @($guard,'B85D9B6E53D08ED5E5E2A90EF06769EC4D726B5ADFBE0C9A53339F0CB2BC4C57'),
+  @($guard,'7050170224CD08B3A16204B0BEF0AF68C681526F74EB594D0327C5F5A43EFFC1'),
   @($helper,'CCD03419AD63867944FA0264A4EA7AB784A2CF87A166611F035FBF6BC2AEEA75'),
-  @($integrator,'EFCF0105EA713978D00BADB7237B009EEE59FD5175D2D5BCB81CECE91E5F2967')
+  @($integrator,'A8A44C1C07A99966838EA52F5E16EB4CFA586FFF0B133DF8E91BC068AD2BF569')
 )){
   if(!(Test-Path -LiteralPath $pair[0] -PathType Leaf) -or (Get-FileHash -LiteralPath $pair[0] -Algorithm SHA256).Hash -cne $pair[1]){
     throw 'OWNER_PINNED_V12_PACKAGE_CHANGED'
@@ -80,7 +80,15 @@ try{
   $continuation=@($continuationWitness.Lines)
   $continuationExit=$continuationWitness.Exit
   Add-Content -LiteralPath $log -Value (('CONTINUATION rc='+$continuationExit+' ')+($continuation -join ' ')) -Encoding UTF8
+  # Evidence-only anti-Zeno analysis of the ORIGINAL native owner record.
+  # Repeated known transport holds stage a distinct engineering root cause;
+  # no model request, code promotion or protected GitHub bypass is permitted.
+  $zenoWitness=Invoke-MicroGenNativeCapture { & $python -B -m selenium_pipeline.development_zeno_governor_v1 --owner-observe --repo $repo --owner-ledger (Join-Path $root 'automatic_continuation_v1.json') --state-dir $root }
+  $zeno=@($zenoWitness.Lines)
+  $zenoExit=$zenoWitness.Exit
+  Add-Content -LiteralPath $log -Value ('ZENO_GOVERNOR rc='+$zenoExit+' '+($zeno -join ' ')) -Encoding UTF8
   Write-Output (('MERGE='+($merge -join ' '))+' CONTINUATION='+($continuation -join ' '))
+  if($zenoExit -ne 0){throw 'ZENO_RECOVERY_EVIDENCE_HELD'}
   if($continuationExit -ne 0){exit $continuationExit}
 }finally{
   if($owned){$mutex.ReleaseMutex()}
