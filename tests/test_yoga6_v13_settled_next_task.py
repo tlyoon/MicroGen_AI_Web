@@ -14,11 +14,21 @@ ROOT=Path(__file__).resolve().parents[1]
 RUNNER=ROOT/"scripts"/"Invoke-Yoga6LongHorizonCodexAutoV8.ps1"
 MERGE="da975c0205cf75e692f5794ecb3743d6599d6eae"
 
-def function_source():
+def function_source(diagnose=False):
     src=RUNNER.read_text("utf8")
     start=src.index("function ConfirmedMergedTransportSettlement(")
     stop=src.index("function QuotaReset(",start)
-    return src[start:stop]
+    function=src[start:stop]
+    if diagnose:
+        # Instrument the isolated test harness only; preserve actual production predicates.
+        tagged=[]
+        for number,line in enumerate(function.splitlines(),1):
+            if "return $false" in line:
+                line=line.replace("return $false",
+                    f"Write-Host 'CI_RECOVERY_DIAG_LINE_{number}';return $false")
+            tagged.append(line)
+        function="\n".join(tagged)+"\n"
+    return function
 
 def setup_case(tmp_path):
     owner=tmp_path/"LongHorizonV7_20261201"
@@ -58,7 +68,7 @@ def setup_case(tmp_path):
     return owner,repo,receipt,log,case
 
 def run_case(tmp_path, *, native_launch=13, dirty=False, ancestor=True,
-             branch="work/yoga6-outcome-longhorizon-v12"):
+             branch="work/yoga6-outcome-longhorizon-v12", diagnose=False):
     owner,repo,receipt,log,case=setup_case(tmp_path)
     # The test replaces *only* the Git command with a synthetic read-only stub;
     # the source function, date/bytes/path handling execute in native PowerShell.
@@ -78,7 +88,7 @@ def run_case(tmp_path, *, native_launch=13, dirty=False, ancestor=True,
         +("$global:LASTEXITCODE=0\n" if ancestor else "$global:LASTEXITCODE=1\n")
         +"}else{throw ('Unexpected git invocation '+$argsText)}\n"
         +"}\n"
-        +function_source()
+        +function_source(diagnose=diagnose)
         +"$v=ConfirmedMergedTransportSettlement "
         + json.dumps(str(repo))+" "+json.dumps(str(owner))+" "
         +json.dumps(str(receipt))+" "+json.dumps(str(log))+" "
@@ -88,11 +98,12 @@ def run_case(tmp_path, *, native_launch=13, dirty=False, ancestor=True,
     p=subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-Command",code],
                      capture_output=True,text=True,timeout=30)
     assert p.returncode==0,(p.stdout,p.stderr)
-    return p.stdout.strip().splitlines()[-1]
+    return p.stdout.strip() if diagnose else p.stdout.strip().splitlines()[-1]
 
 @pytest.mark.skipif(sys.platform!="win32",reason="Windows PowerShell native regression")
 def test_clean_protected_merged_repair_allows_only_distinct_successor(tmp_path):
-    assert run_case(tmp_path)=="SETTLED"
+    diagnostic=run_case(tmp_path,diagnose=True)
+    assert diagnostic.splitlines()[-1]=="SETTLED", diagnostic
 
 @pytest.mark.skipif(sys.platform!="win32",reason="Windows PowerShell native regression")
 @pytest.mark.parametrize("kind",["wrong_launch","dirty","wrong_branch","not_descendant"])
