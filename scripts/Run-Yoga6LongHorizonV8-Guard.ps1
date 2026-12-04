@@ -8,7 +8,7 @@ $root='C:\Users\User\AppData\Local\Microvid\MicroGen_AI_Web_Work_v3\LongHorizonV
 $runner=Join-Path $root 'Invoke-Yoga6LongHorizonCodexAutoV7.ps1'
 $prompt=Join-Path $root 'CODEX_V7_CONTINUE_PROMPT.txt'
 if(!(Test-Path -LiteralPath $runner -PathType Leaf) -or !(Test-Path -LiteralPath $prompt -PathType Leaf)){throw 'APPROVED_RUNNER_MISSING'}
-if((Get-FileHash -LiteralPath $runner -Algorithm SHA256).Hash -cne '4911A5D6F5E2B8237CDB7387A5A37E9E58FACE59BFD4F5BE3BB697DD7C77D7B5'){throw 'APPROVED_RUNNER_BYTES_CHANGED'}
+if((Get-FileHash -LiteralPath $runner -Algorithm SHA256).Hash -cne '712ADEC554EB68F1725EC28218005C78161EF50A1F28EA6F39698AACA0D0EE30'){throw 'APPROVED_RUNNER_BYTES_CHANGED'}
 if((Get-FileHash -LiteralPath $prompt -Algorithm SHA256).Hash -cne 'F52EB8E986DF905E96A1236B5181F9181DEB95664864495BB6AE78C71049B2EE'){throw 'CONTINUATION_PROMPT_CHANGED'}
 # Independent GitHub integration controller and tests are pinned too.
 $integratorRoot='C:\Users\User\AppData\Local\Microvid\MicroGen_AI_Web_Work_v3\VerifiedGitIntegrationV1'
@@ -16,7 +16,7 @@ $integrator=Join-Path $integratorRoot 'verified_git_integration_v1.py'
 $integrationTest=Join-Path $integratorRoot 'test_verified_git_integration_v1.py'
 if(!(Test-Path -LiteralPath $integrator -PathType Leaf) -or
    !(Test-Path -LiteralPath $integrationTest -PathType Leaf) -or
-   (Get-FileHash -LiteralPath $integrator -Algorithm SHA256).Hash -cne '8D5AC43CAD5C8726BB335C9E99A164177C24BF273869DCB9F22C9B3F1E19BE71' -or
-   (Get-FileHash -LiteralPath $integrationTest -Algorithm SHA256).Hash -cne '6EB35BF1690EDCEA12C40ECAC168BD9A78F8FF9DB938D4ED9FD57B191EB45556') {throw 'INTEGRATION_PACKAGE_CHANGED'}
+   (Get-FileHash -LiteralPath $integrator -Algorithm SHA256).Hash -cne '472982488FB58CA8A02CD5C18A88BBAE4C22BB1317B8BBB3680D367F9F4F68AD' -or
+   (Get-FileHash -LiteralPath $integrationTest -Algorithm SHA256).Hash -cne 'D0D0C9F7ACAF8AAD2D26D84E16B7CF67F644AAFD6E6B6AD3D0375DB463117291') {throw 'INTEGRATION_PACKAGE_CHANGED'}
 & $runner -Mode Run
 if(!$?){throw 'Bounded long-horizon controller returned failure'}

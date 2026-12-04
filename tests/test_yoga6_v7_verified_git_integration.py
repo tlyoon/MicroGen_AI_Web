@@ -383,6 +383,236 @@ def test_unused_successor_recovers_certified_main_advance(sandbox, monkeypatch, 
     assert journal.read_bytes() == prior
 
 
+@pytest.fixture
+def external_v12(sandbox, monkeypatch, request):
+    root, repo, _, source, test_log = sandbox
+    lagging_registry = request.node.callspec.params["fault"] in {"main_advanced", "unpublished_rule"}
+    if lagging_registry:
+        cmd(repo, "git", "switch", "main")
+        policy = json.loads(REGISTRY_PATH.read_bytes())
+        policy["entries"] = [row for row in policy["entries"] if row["signature"] != m.EXTERNAL_SUCCESSOR_ADVANCED]
+        (repo / m.REGISTRY).write_text(json.dumps(policy, indent=2) + "\n", encoding="utf8")
+        cmd(repo, "git", "commit", "-am", "Registry before external repair registration")
+        cmd(repo, "git", "push", "github", "main")
+        cmd(repo, "git", "switch", m.EXPECTED_BRANCH)
+        cmd(repo, "git", "merge", "--ff-only", "main")
+    source.write_text("print('independently tested v11')\n", encoding="utf8")
+    args(monkeypatch, root, repo, test_log)
+    m.main()
+    journal = root / "state.json"
+    state = m.load(journal)
+    v11 = m.BRANCH_PREFIX + "11"
+    v12 = m.BRANCH_PREFIX + "12"
+    original = state["records"][-1]
+    original.update(branch=v11, pr=m.PR700)
+    monkeypatch.setattr(m, "PR700_ORIGINAL", m.evidence_hash(original))
+    cmd(repo, "git", "branch", "-m", v11)
+    cmd(repo, "git", "switch", "main")
+    identity = {"full_name": m.EXPECTED_REPO}
+    responses = {"branches/main/protection": {
+        "required_status_checks": {"strict": True, "contexts": sorted(m.CI_JOBS)},
+        "enforce_admins": {"enabled": True}, "required_linear_history": {"enabled": True},
+        "allow_force_pushes": {"enabled": False}, "allow_deletions": {"enabled": False},
+    }}
+
+    def protected_merge(number, feature, run):
+        parent = cmd(repo, "git", "rev-parse", "HEAD")
+        head = cmd(repo, "git", "rev-parse", feature)
+        cmd(repo, "git", "merge", "--squash", feature)
+        cmd(repo, "git", "commit", "-m", f"Protected PR {number}")
+        merge = cmd(repo, "git", "rev-parse", "HEAD")
+        tree = cmd(repo, "git", "rev-parse", "HEAD^{tree}")
+        pull = {"number": number, "state": "closed", "merged": True, "draft": False,
+                "merged_at": "2026-12-04T07:55:00Z", "merge_commit_sha": merge,
+                "head": {"ref": feature, "sha": head, "repo": identity},
+                "base": {"ref": "main", "sha": parent, "repo": identity}}
+        completed = {"status": "completed", "conclusion": "success", "head_sha": head}
+        responses.update({
+            f"pulls/{number}": pull, f"commits/{merge}/pulls?per_page=100": [pull],
+            f"git/commits/{merge}": {"tree": {"sha": tree}, "parents": [{"sha": parent}]},
+            f"git/commits/{head}": {"tree": {"sha": tree}},
+            f"actions/runs?head_sha={head}&event=pull_request&per_page=100": {
+                "total_count": 1, "workflow_runs": [{**completed, "name": m.CI_WORKFLOW_NAME,
+                    "path": m.CI_WORKFLOW_PATH, "event": "pull_request", "head_branch": feature,
+                    "id": run, "workflow_id": 3, "run_attempt": 1}]},
+            f"actions/runs/{run}/attempts/1/jobs?per_page=100": {"total_count": 2, "jobs": [
+                {**completed, "name": name, "run_id": run, "workflow_name": m.CI_WORKFLOW_NAME}
+                for name in sorted(m.CI_JOBS)]},
+        })
+        return {"number": number, "head": head, "merge": merge, "windows_run": run, "base": merge}
+
+    def reviewed_change(number, run):
+        feature = f"reviewed-fix-{number}"
+        cmd(repo, "git", "switch", "-c", feature)
+        source.write_text(f"print('separately reviewed PR {number}')\n", encoding="utf8")
+        if lagging_registry and number == 733:
+            (repo / m.REGISTRY).write_bytes(REGISTRY_PATH.read_bytes())
+        cmd(repo, "git", "commit", "-am", f"Feature {number}")
+        cmd(repo, "git", "switch", "main")
+        return protected_merge(number, feature, run)["merge"]
+
+    def publish_fixture_main(commit):
+        cmd(repo, "git", "push", "github", f"{commit}:refs/heads/main")
+        responses["branches/main"] = {"name": "main", "protected": True, "commit": {"sha": commit}}
+        responses["commits/main"] = {"sha": commit}
+
+    origin = protected_merge(700, v11, 47096762849)
+    previous = reviewed_change(731, 47277156318)
+    latest = reviewed_change(732, 47289071124)
+    next_main = reviewed_change(733, 47289071125)
+    publish_fixture_main(latest)
+    cmd(repo, "git", "switch", "-c", v12, previous)
+    verified = m.registry_successor(repo, origin["merge"], previous,
+                                    m._trusted_package_import(repo)[0].load_registry)
+    roll = {"from": v11, "to": v12, "phase": "COMPLETE", "proof": origin,
+            "verified_task": {**verified, "head": origin["merge"]},
+            "base_refreshes": [{"phase": "COMPLETE", "verified_task": verified,
+                "proof": {**origin, "base": previous, "base_windows_run": 47277156318}}]}
+    state["rollovers"] = [
+        {"from": m.BRANCH_PREFIX + str(i), "to": m.BRANCH_PREFIX + str(i + 1), "phase": "COMPLETE"}
+        for i in range(8, 11)
+    ] + [roll]
+    m.save(journal, state)
+    monkeypatch.setattr(m, "PR700_V12_REFRESH_COUNT", 1)
+    monkeypatch.setattr(m, "PR700_V12_JOURNAL", m.evidence_hash(state))
+    monkeypatch.setattr(m, "github_read", lambda _, endpoint: responses[endpoint])
+    cmd(repo, "git", "merge", "--ff-only", latest)
+    return repo, journal, source, responses, publish_fixture_main, previous, latest, next_main
+
+
+@pytest.mark.parametrize("fault,reason", [
+    (None, None), ("interrupted", None), ("main_advanced", None),
+    ("tampered_v11", "original branch left the journaled source"),
+    ("missing_ci", "Incomplete original Windows regression job inventory"),
+    ("unrelated_head", "outside the protected main advance"),
+    ("corrupted_ledger", "integration journal checkpoint changed"),
+    ("dirty", "clean unused successor"),
+    ("unprotected", "no longer enforces the mandatory Windows CI"),
+    ("wrong_base", "lacks its original exact-base PR"),
+    ("unverified_intermediate", "needs an attributable CI-certified merge"),
+    ("unpublished_rule", "absent from certified main"),
+])
+def test_v12_external_fast_forward_requires_independent_evidence(external_v12, monkeypatch, fault, reason):
+    repo, journal, source, responses, publish, previous, latest, next_main = external_v12
+    original_state = m.load(journal)
+    original = original_state["records"][-1]
+    v11, v12 = m.BRANCH_PREFIX + "11", m.BRANCH_PREFIX + "12"
+    if fault == "tampered_v11":
+        cmd(repo, "git", "update-ref", f"refs/heads/{v11}", previous)
+    elif fault == "missing_ci":
+        jobs = responses["actions/runs/47289071124/attempts/1/jobs?per_page=100"]
+        jobs["jobs"].pop()
+        jobs["total_count"] = 1
+    elif fault == "unrelated_head":
+        cmd(repo, "git", "commit", "--allow-empty", "-m", "Unreviewed local commit")
+    elif fault == "corrupted_ledger":
+        corrupted = m.load(journal)
+        corrupted["rollovers"][-1]["base_refreshes"][-1]["verified_task"]["head"] = latest
+        m.save(journal, corrupted)
+    elif fault == "dirty":
+        source.write_text("print('untested candidate')\n", encoding="utf8")
+    elif fault == "unprotected":
+        responses["branches/main/protection"]["enforce_admins"]["enabled"] = False
+    elif fault == "wrong_base":
+        responses["pulls/732"]["base"]["sha"] = original["parent"]
+    elif fault == "unverified_intermediate":
+        publish(next_main)
+        responses[f"commits/{latest}/pulls?per_page=100"] = []
+
+    before = journal.read_bytes()
+    head = cmd(repo, "git", "rev-parse", "HEAD")
+    before_v11 = cmd(repo, "git", "rev-parse", v11)
+    if reason:
+        with pytest.raises((m.Held, ValueError), match=reason):
+            m.continue_branch(repo, journal, m.load(journal), ci_recovery=True)
+        assert journal.read_bytes() == before
+        assert cmd(repo, "git", "rev-parse", "HEAD") == head
+        assert cmd(repo, "git", "rev-parse", v11) == before_v11
+        return
+
+    if fault == "interrupted":
+        save = m.save
+
+        def interrupt_completion(path, state):
+            if state["rollovers"][-1]["base_refreshes"][-1]["phase"] == "COMPLETE":
+                raise m.Held("interrupted after external reservation")
+            save(path, state)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(m, "save", interrupt_completion)
+            with pytest.raises(m.Held, match="interrupted after external reservation"):
+                m.continue_branch(repo, journal, m.load(journal), ci_recovery=True)
+        reserved = m.load(journal)["rollovers"][-1]["base_refreshes"][-1]
+        assert reserved["phase"] == "RESERVED"
+        assert reserved["external_admission"]["head"] == latest
+    if fault in {"interrupted", "main_advanced"}:
+        publish(next_main)
+    else:
+        git = m.git
+
+        def no_second_merge(repo, *arguments, **kwargs):
+            assert arguments[0] != "merge"
+            return git(repo, *arguments, **kwargs)
+
+        monkeypatch.setattr(m, "git", no_second_merge)
+
+    result = m.continue_branch(repo, journal, m.load(journal), ci_recovery=True)
+    expected = next_main if fault in {"interrupted", "main_advanced"} else latest
+    assert (result["status"], result["branch"], result["base"]) == ("SUCCESSOR_BASE_REFRESHED", v12, expected)
+    saved = m.load(journal)
+    assert saved["records"] == original_state["records"] and saved["rollovers"][:-1] == original_state["rollovers"][:-1]
+    roll = saved["rollovers"][-1]
+    refresh = roll["base_refreshes"].pop()
+    assert roll == original_state["rollovers"][-1]
+    assert refresh["phase"] == "COMPLETE" and refresh["verified_task"]["head"] == expected
+    admission = refresh["external_admission"]
+    assert admission["head"] == latest and admission["journal_sha256"] == m.evidence_hash(original_state)
+    assert [(row["pr"], row["head"], row["windows_run"]) for row in admission["merges"][:2]] == [
+        (731, previous, 47277156318), (732, latest, 47289071124)]
+    assert cmd(repo, "git", "rev-parse", v11) == original["commit"]
+    assert cmd(repo, "git", "rev-parse", "HEAD") == expected
+    before = journal.read_bytes()
+    idle = m.continue_branch(repo, journal, m.load(journal), ci_recovery=True)
+    assert idle["status"] == "AWAITING_DISTINCT_TESTED_SOURCE" and idle["next_task"] == result["next_task"]
+    assert journal.read_bytes() == before
+
+
+def test_external_v12_history_on_original_pr_731_and_732_git_objects(tmp_path, monkeypatch):
+    source = SCRIPT.resolve().parents[1]
+    previous = "9e8fbe81495eef606a744d5bb21acc648d6c8ef2"
+    latest = "1ec96e51b538360a64aa1ea847159f1551503965"
+    branch = "refs/heads/" + m.BRANCH_PREFIX + "12"
+    cmd(tmp_path, "git", "init", "--bare")
+    objects = cmd(source, "git", "rev-parse", "--path-format=absolute", "--git-path", "objects")
+    (tmp_path / "objects" / "info" / "alternates").write_bytes((objects + "\n").encode("utf8"))
+    cmd(tmp_path, "git", "symbolic-ref", "HEAD", branch)
+    cmd(tmp_path, "git", "update-ref", branch, previous)
+    assert cmd(tmp_path, "git", "merge-base", previous, latest) == previous
+    cmd(tmp_path, "git", "update-ref", branch, latest, previous)
+    original = {"number": 700, "head": "f7cf9e002a60fe2341b5b3c33a11c2c5a6d732d7",
+                "merge": "68f895cde407d565a8a29a491b15f22b28c4ba43", "windows_run": 47096762849}
+    prior = {**original, "base": previous, "base_windows_run": 47277156318}
+    proof = {**original, "base": latest, "base_windows_run": 47289071124}
+    settled = {"phase": "COMPLETE", "proof": prior, "verified_task": {"head": previous}}
+    attestations = {
+        previous: (731, "3cde02454b43fda5e404f39c35454d1680f8e17a", 47277156318),
+        latest: (732, previous, 47289071124),
+    }
+
+    def attest_pr(repo, commit, tip, verify_ci, *, parent):
+        number, expected_parent, run = attestations[commit]
+        assert repo == tmp_path and tip == latest and parent == expected_parent
+        return {"head": commit, "pr": number, "windows_run": run}
+
+    monkeypatch.setattr(m, "certify_main_commit", attest_pr)
+    monkeypatch.setattr(m, "verify_main_protection", lambda repo: None)
+    monkeypatch.setattr(m, "upstream", lambda repo, name: latest)
+    witness = m.attest_external_successor(tmp_path, settled, cmd(tmp_path, "git", "rev-parse", "HEAD"),
+                                          latest, proof, None)
+    assert [row["pr"] for row in witness["merges"]] == [731, 732]
+    assert witness["head"] == latest
+
+
 @pytest.mark.parametrize("after_switch", [False, True])
 def test_reserved_rollover_survives_protected_main_advancing(sandbox, monkeypatch, after_switch):
     root, repo, _, source, test_log = sandbox

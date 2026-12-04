@@ -2564,6 +2564,20 @@
       "environment": "Physical Yoga6 Windows Task Scheduler, Python modules launched with -m, PowerShell 5.1",
       "retry_policy": "No reproduction of uncertain Codex model request; scope process working directory only, restore original process directory; protect exact SHA pins and require Windows CI plus guarded installation.",
       "enabled": true
+    },
+    {
+      "id": "YOGA6_V12_EXTERNAL_SUCCESSOR_LEDGER_ADMISSION_20261204",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_UNUSED_SUCCESSOR_EXTERNAL_PROTECTED_MAIN_ADVANCE",
+      "mechanism": "ATTEST_AND_JOURNAL_EXTERNAL_SUCCESSOR_FAST_FORWARD",
+      "classification": "GUARDED_PROTECTED_MAIN_ADVANCE_MISSING_FROM_SUCCESSOR_BASE_JOURNAL",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Clean unused successor, original branch and ledger evidence intact, exact protected main and contiguous squash PR ancestry, both exact-head Windows jobs for the original and intervening PRs.",
+      "verification_test": "tests/test_yoga6_v7_verified_git_integration.py::test_v12_external_fast_forward_requires_independent_evidence",
+      "last_verified_date": "2026-12-04",
+      "environment": "Windows Yoga6 native integrator, temporary Git repositories and offline GitHub evidence fixtures",
+      "retry_policy": "Reserve and verify the append-only admission under the journal lease. Hold on changed source, journal, protection, ancestry or CI. Preserve the original author task identity and never replay a model request.",
+      "enabled": true
     }
   ]
 }

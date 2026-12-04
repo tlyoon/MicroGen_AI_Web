@@ -24,18 +24,18 @@ class NativePinGraphTests(unittest.TestCase):
     def test_all_source_integrity_dependencies_are_current(self):
         state=pin.check(ROOT)
         self.assertEqual(state["status"],"ALL_NATIVE_SHA_DEPENDENCIES_VERIFIED")
-        self.assertEqual(state["dependency_edges"],6)
+        self.assertEqual(state["dependency_edges"],8)
 
     def test_append_only_verified_repair_updates_all_native_pins(self):
         with tempfile.TemporaryDirectory(prefix="microgen_pin_") as temp:
             repo=Path(temp)
-            all_files=(pin.REGISTRY,pin.INTEGRATOR,pin.RUNNER,
+            all_files=(pin.REGISTRY,pin.TEST,pin.INTEGRATOR,pin.RUNNER,
                        pin.GUARD,pin.V10,pin.V12)
             for name in all_files:
                 source=ROOT/name;target=repo/name
                 target.parent.mkdir(parents=True,exist_ok=True)
                 shutil.copyfile(source,target)
-            (repo/"tests").mkdir()
+            (repo/"tests").mkdir(exist_ok=True)
             test_path=repo/"tests/test_new_recovery.py"
             test_path.write_text("def test_new_recovery(): assert True\n",encoding="utf8")
             git(repo,"init","-b","main")
@@ -61,7 +61,7 @@ class NativePinGraphTests(unittest.TestCase):
                 pin.check(repo)
             resolved=pin.sync(repo)
             self.assertEqual(resolved["new_reviewed_registry_rules"],1)
-            self.assertEqual(pin.check(repo)["dependency_edges"],6)
+            self.assertEqual(pin.check(repo)["dependency_edges"],8)
             # A future unrelated mutation must fail without an append-only rule.
             git(repo,"add",".")
             git(repo,"commit","-m","Reviewed appended recovery")
@@ -72,10 +72,26 @@ class NativePinGraphTests(unittest.TestCase):
             self.assertEqual(pin.sync(repo,allow_existing=True)
                              ["new_reviewed_registry_rules"],0)
 
+    def test_tampered_review_test_pin_is_detected(self):
+        with tempfile.TemporaryDirectory(prefix="microgen_testpin_") as temp:
+            repo=Path(temp)
+            for name in (pin.REGISTRY,pin.TEST,pin.INTEGRATOR,pin.RUNNER,
+                         pin.GUARD,pin.V10,pin.V12):
+                target=repo/name;target.parent.mkdir(parents=True,exist_ok=True)
+                shutil.copyfile(ROOT/name,target)
+            target=repo/pin.RUNNER
+            text=target.read_text("utf8")
+            import re
+            old=re.search(pin.LOCATORS[(pin.TEST,pin.RUNNER)],text)
+            self.assertIsNotNone(old)
+            target.write_bytes(text.replace(old.group(1),"A"*64).encode("utf8"))
+            with self.assertRaisesRegex(pin.IntegrityHold,"DEPENDENCY_OUTDATED"):
+                pin.check(repo)
+
     def test_tampered_consumer_pin_is_detected(self):
         with tempfile.TemporaryDirectory(prefix="microgen_pin_") as temp:
             repo=Path(temp)
-            for name in (pin.REGISTRY,pin.INTEGRATOR,pin.RUNNER,
+            for name in (pin.REGISTRY,pin.TEST,pin.INTEGRATOR,pin.RUNNER,
                          pin.GUARD,pin.V10,pin.V12):
                 target=repo/name;target.parent.mkdir(parents=True,exist_ok=True)
                 shutil.copyfile(ROOT/name,target)
