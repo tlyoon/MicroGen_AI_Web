@@ -327,6 +327,16 @@ function ConfirmedMergedTransportSettlement([string]$sourceRepo,[string]$ownerRo
     # A clean worktree is acceptable only after an independently pinned, protected
     # merge reconciled the exact failed source and archived the immutable evidence.
     if($nativeLaunch -ne 13){return $false}
+    function Get-ArchivedEvidenceSha256([string]$path) {
+        # SHA256 via core .NET (works when hosted PowerShell lacks Get-FileHash).
+        # Stream in bounded memory; missing/inaccessible input fails closed.
+        $sha=[Security.Cryptography.SHA256]::Create()
+        try {
+            $stream=[IO.File]::OpenRead($path)
+            try {return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','')}
+            finally {$stream.Dispose()}
+        }finally {$sha.Dispose()}
+    }
     $case=Join-Path (Split-Path -Parent $ownerRoot) 'Session13_FailedTransport_Recovery_20261204'
     $cut=Join-Path $case 'pr723_cutover_receipt.json'
     $archive=Join-Path $case 'recovery_receipt.json'
@@ -348,13 +358,13 @@ function ConfirmedMergedTransportSettlement([string]$sourceRepo,[string]$ownerRo
            $record.model_exit -ne 1 -or
            $record.model_error -cne 'workspace routing discovery timed out' -or
            $record.head -cne '10f8658633a6255912db68dea2a85a94931b3dbe' -or
-           (Get-FileHash -LiteralPath $patch -Algorithm SHA256).Hash -cne $record.patch_sha256) {
+           (Get-ArchivedEvidenceSha256 $patch) -cne $record.patch_sha256) {
             return $false
         }
-        if((Get-FileHash -LiteralPath $pastReceipt -Algorithm SHA256).Hash -cne
-           (Get-FileHash -LiteralPath $originalReceipt -Algorithm SHA256).Hash -or
-           (Get-FileHash -LiteralPath $pastLog -Algorithm SHA256).Hash -cne
-           (Get-FileHash -LiteralPath $originalLog -Algorithm SHA256).Hash) {
+        if((Get-ArchivedEvidenceSha256 $pastReceipt) -cne
+           (Get-ArchivedEvidenceSha256 $originalReceipt) -or
+           (Get-ArchivedEvidenceSha256 $pastLog) -cne
+           (Get-ArchivedEvidenceSha256 $originalLog)) {
             return $false
         }
         $dirty=@(& git -C $sourceRepo status --porcelain=v1 --untracked-files=all 2>$null)

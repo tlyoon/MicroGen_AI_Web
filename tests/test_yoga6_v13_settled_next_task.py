@@ -79,6 +79,7 @@ def run_case(tmp_path, *, native_launch=13, dirty=False, ancestor=True,
     code=(
         "$ErrorActionPreference='Stop'\nSet-StrictMode -Version Latest\n"
         +"$global:LASTEXITCODE=0\n"
+        +"function Get-FileHash { throw 'CI simulates unavailable PowerShell hash cmdlet' }\n"
         +"function git {\n"
         +"param([Parameter(ValueFromRemainingArguments=$true)][string[]]$a)\n"
         +"$global:LASTEXITCODE=0\n"
@@ -149,6 +150,7 @@ def test_altered_evidence_cannot_clear_old_failure(tmp_path,tamper):
     code=(
         "$ErrorActionPreference='Stop'\nSet-StrictMode -Version Latest\n"
         +"$global:LASTEXITCODE=0\n"
+        +"function Get-FileHash { throw 'CI simulates unavailable PowerShell hash cmdlet' }\n"
         +"function git {param([Parameter(ValueFromRemainingArguments=$true)][string[]]$a)"
         +"$global:LASTEXITCODE=0;if(($a -join ' ') -match 'branch --show-current')"
         +"{'work/yoga6-outcome-longhorizon-v12'} }\n"
