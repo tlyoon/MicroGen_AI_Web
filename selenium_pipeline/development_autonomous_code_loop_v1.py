@@ -22,6 +22,7 @@ from .development_verified_candidate_promotion_v1 import promote
 from .development_certified_candidate_deploy_v1 import deploy
 from .development_source_pinned_next_job_v1 import select
 from .development_ci_merged_main_autocutover_v1 import catch_up
+from .development_universal_integration_contract_v1 import load_contract
 from .three_pc_worker import LocalInstanceLock
 
 STATUS="MICROGEN_AUTONOMOUS_SOURCE_TO_PRODUCTION_V1"
@@ -62,6 +63,10 @@ def cycle(*,backlog_root:Path,control_root:Path,catalog_path:Path,
           template_root:Path,cutover_root:Path,main_repo:Path|None=None,
           promote_fn=promote,deploy_fn=deploy,select_fn=select,
           source_sync_fn=catch_up):
+    # Apply the same protected integration / continuation contract on every
+    # tick, irrespective of the invoking chat session or authorized Windows PC.
+    # This preflight precedes model/job/PR side effects and fails closed.
+    load_contract(Path(__file__).resolve().parents[1])
     backlog_root=Path(backlog_root).absolute()
     control_root=Path(control_root).absolute()
     template_root=Path(template_root).absolute()
