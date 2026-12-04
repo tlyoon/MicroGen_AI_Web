@@ -113,12 +113,6 @@ def _is_chapter_end_heading(text: str) -> bool:
     return RE_CHAPTER_END_HEADING.fullmatch(clean_source_text(text)) is not None
 
 
-def _chapter_end_heading_match(raw: str):
-    """Return the earliest exact end-heading line match in extracted text."""
-    return next((match for match in re.finditer(r"(?m)^[^\S\n]*[^\n]+?[^\S\n]*$",raw)
-                 if _is_chapter_end_heading(match.group())),None)
-
-
 def figure_ids(figures: list[dict]) -> list[str]:
     return [str(x["id"]) for x in figures]
 
@@ -129,51 +123,12 @@ def scoped_page_text(source: Path, key: str) -> list[str]:
     Source PDFs frequently begin or end with overlapping material from
     *another* subsection. An enclosing page header may repeat the target
     title while the actual subsection begins much later on that page.
-    Selecting the LAST exact matching heading on the first eligible page
-    avoids silently teaching the preceding topic as current course content.
+    Geometry is authoritative here: multi-column PDF content streams do not
+    necessarily store text in visual order, so cutting an unsorted string at
+    the next heading can discard valid material printed *above* that heading.
     """
-    pages=[]
-    title=_subject_name(source,key)
-    normalized_title=re.sub(r"\W+","",title.lower())
-    nxt=".".join([key.split(".")[0],str(int(key.split(".")[1])+1)])
-    started=False
-    ended=False
-    with fitz.open(source) as doc:
-        for p in doc:
-            raw=p.get_text("text",sort=False)
-            raw=re.sub(r"(?m)^\s*\d{1,3}\s+Chapter\s+\d+[^\n]{0,110}\n","",raw)
-            # Exclude the repeated running header's numeric page number.
-            raw=re.sub(r"(?m)^\s*[\u2009\u00a0\t]*"+re.escape(key)+r"\s+[^\n]{8,105}\s+\d{1,3}\s*$","",raw)
-            cut=re.search(r"Copyright\s+\d{4}\s+Cengage",raw,flags=re.I)
-            if cut:raw=raw[:cut.start()]
-            if ended:
-                pages.append("")
-                continue
-            if not started:
-                candidates=[]
-                for heading in re.finditer(
-                    rf"(?m)^[^\S\n]*{re.escape(key)}[^\S\n]+[A-Z][^\n]{{6,130}}",raw):
-                    actual=re.sub(r"\W+","",clean_source_text(heading.group()).lower())
-                    if normalized_title and normalized_title in actual:
-                        candidates.append(heading)
-                if not candidates:
-                    pages.append("")
-                    continue
-                raw=raw[candidates[-1].start():]
-                started=True
-            # Recognize a *line heading*, not an in-prose Eq. 2.2 reference.
-            following=re.search(
-                rf"(?m)^[^\S\n]*{re.escape(nxt)}[^\S\n]+[A-Z][^\n]{{5,110}}$",
-                raw)
-            terminal=_chapter_end_heading_match(raw)
-            boundaries=[match for match in (following,terminal) if match]
-            if boundaries:
-                raw=raw[:min(boundaries,key=lambda match:match.start()).start()]
-                ended=True
-            pages.append(raw)
-    if not started:
-        raise ValueError(f"Original subsection {key} boundary not identifiable")
-    return pages
+    return ["\n".join(blocks)
+            for blocks in _scoped_page_text_blocks(source,key)]
 
 
 def scoped_page_vertical_bounds(
@@ -237,6 +192,51 @@ def scoped_page_vertical_bounds(
     return result
 
 
+def _scoped_page_text_blocks(source: Path, key: str) -> list[list[str]]:
+    """Return independent text blocks inside verified subsection geometry.
+
+    Keeping blocks independent is important for scientific recovery. Joining
+    a prose paragraph to a nearby equation, diagram label, or column before
+    sentence splitting can manufacture a syntactically complete-looking line
+    that was never a source sentence.  The same geometry used by figure and
+    equation scoping is applied before any text is admitted.
+    """
+    source=Path(source)
+    bounds=scoped_page_vertical_bounds(source,key)
+    pages=[]
+    with fitz.open(source) as doc:
+        if len(bounds)!=len(doc):
+            raise AssertionError("Source text geometry page count changed")
+        for page,interval in zip(doc,bounds):
+            if interval is None:
+                pages.append([])
+                continue
+            lower,upper=interval
+            clip=fitz.Rect(page.rect.x0,lower,page.rect.x1,upper)
+            blocks=[]
+            for block in page.get_text("blocks",clip=clip,sort=True):
+                if len(block)<7 or block[6]!=0:
+                    continue
+                rect=fitz.Rect(block[:4])
+                # MuPDF can return a block touching a clip boundary. Require
+                # its printed start to remain inside the verified interval.
+                if rect.y0<lower-0.5 or rect.y0>=upper-0.5:
+                    continue
+                raw=str(block[4]).strip()
+                cleaned=clean_source_text(raw)
+                if not cleaned:
+                    continue
+                if re.fullmatch(
+                        r"(?:\d{1,3}\s+)?Chapter\s+\d+.{0,110}",
+                        cleaned,flags=re.I):
+                    continue
+                if re.match(r"Copyright\s+\d{4}\s+Cengage",cleaned,flags=re.I):
+                    continue
+                blocks.append(raw)
+            pages.append(blocks)
+    return pages
+
+
 def scoped_source_figure_captions(
         source: Path, key: str, figures: list[dict]|None = None) -> list[dict]:
     """Select only printed captions physically inside the target subsection."""
@@ -260,27 +260,37 @@ def scoped_source_figure_captions(
 
 def source_sentences(source: Path, key: str) -> list[tuple[str,int]]:
     items=[]
-    for pageno,raw in enumerate(scoped_page_text(source,key),start=1):
-        txt=clean_source_text(raw)
-        for chunk in SPLIT_SENTENCES.split(txt):
-            s=chunk.strip()
-            words=s.split()
-            if len(words)<11 or len(words)>65 or len(s)>232:continue
-            if RE_DISALLOWED.search(s):continue
-            if sum(ch.isalpha() for ch in s)/max(len(s),1)<0.67:continue
-            if not re.search(r"[a-z][.!?]$",s,flags=re.I):continue
-            # PDF-extracted equation typography often uses 5 for equals:
-            # don't narrate damaged technical equations as prose.
-            if re.search(r"\b[xyzvt] *5 *\d",s):continue
-            if re.search(r"\b(?:mys|mys2|sinus|cosus)\b",s,flags=re.I):continue
-            if re.search(r"\b(?:Which of the following choices|quick quiz)\b",s,flags=re.I):
+    seen=set()
+    for pageno,blocks in enumerate(
+            _scoped_page_text_blocks(source,key),start=1):
+        for raw in blocks:
+            txt=clean_source_text(raw)
+            # Captions remain available through the independently verified
+            # figure chain; never treat a later caption sentence as a spare
+            # teaching statement merely because the first sentence was
+            # filtered after splitting.
+            if txt.startswith(("Figure ","Fig. ","Table ")):
                 continue
-            if s.startswith(("Figure ","Fig. ","Table ")):continue
-            if re.match(r"^(?:\d+(?:\.\d+)?\s+|\d+\s*Chapter\s+|Pitfall\s+Prevention)",s):continue
-            if re.search(r"\b(?:Table\s+\d+\.\d+\s+Position|Example\s+\d+\.\d+\s+Calculating)\b",s,flags=re.I):continue
-            # Do not repeat an identical paragraph from repeated headers.
-            if s not in {previous for previous,_ in items}:
-                items.append((s,pageno))
+            for chunk in SPLIT_SENTENCES.split(txt):
+                s=chunk.strip()
+                words=s.split()
+                if len(words)<11 or len(words)>65 or len(s)>232:continue
+                if RE_DISALLOWED.search(s):continue
+                if sum(ch.isalpha() for ch in s)/max(len(s),1)<0.67:continue
+                if not re.search(r"[a-z][.!?]$",s,flags=re.I):continue
+                # PDF-extracted equation typography often uses 5 for equals:
+                # don't narrate damaged technical equations as prose.
+                if re.search(r"\b[xyzvt] *5 *\d",s):continue
+                if re.search(r"\b(?:mys|mys2|sinus|cosus)\b",s,flags=re.I):continue
+                if re.search(r"\b(?:Which of the following choices|quick quiz)\b",s,flags=re.I):
+                    continue
+                if s.startswith(("Figure ","Fig. ","Table ")):continue
+                if re.match(r"^(?:\d+(?:\.\d+)?\s+|\d+\s*Chapter\s+|Pitfall\s+Prevention)",s):continue
+                if re.search(r"\b(?:Table\s+\d+\.\d+\s+Position|Example\s+\d+\.\d+\s+Calculating)\b",s,flags=re.I):continue
+                # Do not repeat an identical paragraph from repeated headers.
+                if s not in seen:
+                    items.append((s,pageno))
+                    seen.add(s)
     return items
 
 
