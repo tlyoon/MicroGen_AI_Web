@@ -23,7 +23,10 @@ def function_source(diagnose=False):
         # Instrument the isolated test harness only; preserve actual production predicates.
         tagged=[]
         for number,line in enumerate(function.splitlines(),1):
-            if "return $false" in line:
+            if "}catch {return $false}" in line:
+                line=line.replace("}catch {return $false}",
+                    "}catch {Write-Host ('CI_RECOVERY_EXCEPTION: '+$_.Exception.Message);return $false}")
+            elif "return $false" in line:
                 line=line.replace("return $false",
                     f"Write-Host 'CI_RECOVERY_DIAG_LINE_{number}';return $false")
             tagged.append(line)
