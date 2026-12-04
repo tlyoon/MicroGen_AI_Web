@@ -163,6 +163,16 @@ def test_native_clean_settlement_records_precise_hold_without_any_replay(tmp_pat
         "$initial=Join-Path $root 'codex_run_0729/launch_receipt.txt'\n"
         "$initialLog=Join-Path $root 'codex_run_0729/codex_output.log'\n"
         "function Get-CimInstance {}\n"
+        # The host suite may disable PowerShell module autoloading in earlier
+        # tests. Supply the exact SHA256 operation inside this isolated fixture;
+        # the production controller still uses its native Get-FileHash guard.
+        "function Get-FileHash { param([string]$LiteralPath,[string]$Algorithm='SHA256')\n"
+        "if($Algorithm -ne 'SHA256'){throw 'UNSUPPORTED_FIXTURE_HASH'}\n"
+        "$sha=[Security.Cryptography.SHA256]::Create()\n"
+        "try{$bytes=[IO.File]::ReadAllBytes($LiteralPath);"
+        "$hex=[BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','')}\n"
+        "finally{$sha.Dispose()}\n"
+        "[pscustomobject]@{Hash=$hex}\n}\n"
         "function git { if($args -contains 'status' -or $args -contains 'merge-base') {"
         "$global:LASTEXITCODE=0;return};throw 'Unexpected Git operation' }\n"
         "function ForbiddenModel {throw 'MODEL REPLAY ATTEMPT'}\n$runner='ForbiddenModel'\n"
