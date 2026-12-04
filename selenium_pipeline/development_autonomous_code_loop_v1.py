@@ -154,7 +154,7 @@ def cycle(*,backlog_root:Path,control_root:Path,catalog_path:Path,
     # guarded source-sync stage, before any new PR/worker source mutation.
     # A stale PC must use the reviewed protected cutover, not silently stage a
     # new task under an old contract. Isolated tests inject a synthetic owner.
-    if native_source_owner:
+    if native_source_owner and source_sync_fn is catch_up:
         try:
             authoritative=live_main(main_repo)
             local=subprocess.run(
