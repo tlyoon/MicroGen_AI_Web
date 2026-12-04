@@ -428,7 +428,10 @@ def test_terminal_section_summary_contamination_keeps_reserved_gate_closed(
     assert source_deck.original_equation_regions(source,"7.9")==[]
     assert source_deck.scoped_page_vertical_bounds(source,"7.9")[0][1]<301
     eligible=source_deck.source_sentences(source,"7.9")
-    assert len(eligible)==1
+    # Both genuine 7.9 sentences are eligible; the Summary is not.
+    assert len(eligible)==2
+    assert all(sentence in in_scope for sentence,_ in eligible)
+    assert all("scalar product" not in sentence for sentence,_ in eligible)
 
     stage=tmp_path/"reserved_stage"
     stage.mkdir()
