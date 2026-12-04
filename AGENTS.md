@@ -12,4 +12,41 @@ If safe work remains, execute its next stage or verify a persistent runner accep
 
 **Before claiming success**, report separately: code written, independent tests passed, protected PR merged, owner PC refreshed, and next distinct task actually dispatched. Verify instead of assuming.
 
+## Five mandatory cross-session continuity gates (4 December 2026)
+
+1. **Fresh ChatGPT Chrome/Codex bootstrap:** Before any new development
+   session, run the read-only source of truth check:
+   python -m selenium_pipeline.development_session_bootstrap_v2 --check --repo .
+   Read the resulting PR inventory, v7.1 contract, local owner journal and
+   latest main SHA. A normal new ChatGPT Chrome conversation does NOT read
+   AGENTS.md automatically; use the bootstrap handoff explicitly or a
+   connected Project/Space startup workflow.
+2. **PR reconciliation:** Every open main PR receives a protected status.
+   Reconcile stale source with head-pinned update-branch and rerun Windows
+   CI, without force merges or replays of uncertain mutations. Record drafts
+   and dependency branches instead of silently dropping them.
+3. **Reusable blocker repairs:** Every NEW source PR includes a change review.
+   Blocker fixes MUST append an executable recovery-registry rule, update
+   the handler, and include a changed reproduction/fault-injection test.
+   Required Windows CI rejects missing evidence.
+4. **Cross-PC durable context:** Store SHA-named immutable session handoffs
+   and model/PR/CI checkpoint receipts. A Google Drive synchronized file is
+   not a global lock: before a new code job, create and verify an atomic,
+   unique GitHub claim ref. Preserve errors and never replay uncertain sends.
+5. **Amendment adoption:** Re-read current protected GitHub main and compare
+   the actual AGENTS, JSON contract and amendment document bytes. An older
+   clone/controller must perform independently guarded source refresh before
+   further code development. Restarting ChatGPT/Codex never bypasses this.
+
+Implementations and Windows tests:
+selenium_pipeline/development_five_gates_v1.py,
+development_session_bootstrap_v2.py,
+development_repair_pr_gate_v2.py,
+development_global_task_claim_v1.py and
+tests/test_development_five_gates_v1.py.
+
 Preflight on every code-development startup: `python -m selenium_pipeline.development_universal_integration_contract_v1 --check --repo .`. Run `python -m unittest -v tests.test_universal_development_contract_v1` on Windows. GitHub branch protection remains the server-side release gate.
+
+## Recovery registry / Yoga6 pin dependency invariant
+
+Every reviewed recovery-registry addition must synchronize the verified Git integrator and its dependent native Yoga6 runner, guard, signed guard and controller hashes as one dependency-ordered source change. Run python scripts/Refresh-MicroGenRegistryIntegrityPins.py --repo . --sync-reviewed-append for new append-only reviewed rules, and --check for every Windows CI run. For an already-reviewed historical mismatch, --repair-existing-pins is a separate exact-operand repair. Never bypass or loosen owner/provider/Windows QA pins to make CI green. The six source-to-consumer dependencies are checked in tests/test_registry_pin_dependency_graph.py.

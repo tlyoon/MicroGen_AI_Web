@@ -26,9 +26,9 @@ try {
   }
 }finally {Pop-Location}
 foreach($pair in @(
-  @($guard,'60E1A4A3DBB0645EFFE7AC8CDCB3D70B2F879E6BA588117F686B5BE4979BC805'),
+  @($guard,'3A0A59F32F9D1CA9F717DE5420EBEB462B19CF439F92B5772EE5FCD995C4C771'),
   @($helper,'CCD03419AD63867944FA0264A4EA7AB784A2CF87A166611F035FBF6BC2AEEA75'),
-  @($integrator,'01F124539735C66020EB66DB5F446DE4038D27F1B6A9421E6B042A899E1DE9F8')
+  @($integrator,'5723D79B57277FF18894E57FEA2645AB0D247AC4E0A2C8228C90CDCF11F85209')
 )){
   if(!(Test-Path -LiteralPath $pair[0] -PathType Leaf) -or (Get-FileHash -LiteralPath $pair[0] -Algorithm SHA256).Hash -cne $pair[1]){
     throw 'OWNER_PINNED_V12_PACKAGE_CHANGED'
@@ -43,6 +43,16 @@ try{
   $merge=@(& $python -B -I $helper --repo $repo --state $state --integrator $integrator 2>&1)
   $mergeExit=$LASTEXITCODE
   Add-Content -LiteralPath $log -Value (('MERGE rc='+$mergeExit+' ')+($merge -join ' ')) -Encoding UTF8
+  # The repo-wide PR inventory and contract verification must precede
+  # another Codex or Selenium coding attempt on this native PC.
+  # Behind/eligible PRs are reconciled through expected-head protected GitHub
+  # update-branch, never by force-push or bypassing exact-head Windows CI.
+  $resume=@(& $python -B -m selenium_pipeline.development_session_bootstrap_v2 --check --repo $repo --state-dir $root --owner-state (Join-Path $root 'automatic_continuation_v1.json') --shared-state-dir 'G:\My Drive\Projects\working_codes\MicroGen_AI_Web_Development_Handoff_v2' --apply-pr-refresh 2>&1)
+  $resumeExit=$LASTEXITCODE
+  if($resumeExit -ne 0){
+    Add-Content -LiteralPath $log -Value ('UNIVERSAL_SESSION_BOOTSTRAP_HELD '+($resume -join ' ')) -Encoding UTF8
+    throw 'UNIVERSAL_SESSION_BOOTSTRAP_UNVERIFIED'
+  }
   # Do not bypass a merge hold: the original, independently guarded controller
   # decides whether code authoring has an eligible task.
   $continuation=@(& powershell.exe -NoProfile -NonInteractive -File $guard 2>&1)

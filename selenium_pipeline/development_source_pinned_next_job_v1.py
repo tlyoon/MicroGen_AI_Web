@@ -15,6 +15,7 @@ import subprocess
 
 from .development_persistent_selenium_author_v1 import validate_job
 from .recovery_registry import lookup_mechanism
+from .development_global_task_claim_v1 import reserve_task
 
 KIND="autonomous_independent_test_job_selection"
 SIGNATURE="CODE_AUTHOR_RUNNING_WITHOUT_NEW_SOURCE_PINNED_ELIGIBLE_JOB"
@@ -147,6 +148,21 @@ def select(*,catalog_path:Path,backlog_root:Path,repo_root:Path,
                       "--error-unmatch","--",relative_spec])
                  ==relative_spec,
                  "Uncommitted original independent test cannot be staged")
+        # Global unique task ownership: the real authenticated default path
+        # creates an atomic GitHub ref (201) and reads it back, before any
+        # worker source write or model request. Injected offline test Git
+        # fakes never perform a GitHub mutation.
+        if git is cmd:
+            owner=os.environ.get("COMPUTERNAME","")
+            need(bool(owner.strip()),"Original code owner PC identity not available")
+            claim=reserve_task(task_id=ident,owner_pc=owner,
+                               verified_main_sha=current)
+            receipt=backlog_root/"state"/(ident+"_github_global_claim.json")
+            need(not receipt.exists() and not receipt.is_symlink(),
+                 "Previous global task claim requires original reconciliation")
+            with receipt.open("xb") as stream:
+                stream.write((json.dumps(claim,sort_keys=True,indent=2)+"\n").encode("utf8"))
+                stream.flush();os.fsync(stream.fileno())
         # Preserve exact first approved main source under one new branch.
         worktrees=backlog_root.parent/"MICROGEN_AUTONOMOUS_CODE_WORKTREES_V1"
         need(worktrees.is_dir() and not worktrees.is_symlink()

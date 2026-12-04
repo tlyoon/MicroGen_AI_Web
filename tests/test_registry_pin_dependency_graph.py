@@ -1,0 +1,92 @@
+"""Exercise complete native Yoga6 SHA dependency graph and append-only updates."""
+import importlib.util
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT=Path(__file__).resolve().parents[1]
+SCRIPT=ROOT/"scripts/Refresh-MicroGenRegistryIntegrityPins.py"
+spec=importlib.util.spec_from_file_location("microgen_pin_graph",SCRIPT)
+pin=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pin)
+
+def git(repo,*args):
+    p=subprocess.run(["git","-C",str(repo),*args],
+        capture_output=True,text=True,timeout=60)
+    if p.returncode:
+        raise AssertionError((args,p.stderr[-500:]))
+    return p.stdout.strip()
+
+class NativePinGraphTests(unittest.TestCase):
+    def test_all_source_integrity_dependencies_are_current(self):
+        state=pin.check(ROOT)
+        self.assertEqual(state["status"],"ALL_NATIVE_SHA_DEPENDENCIES_VERIFIED")
+        self.assertEqual(state["dependency_edges"],6)
+
+    def test_append_only_verified_repair_updates_all_native_pins(self):
+        with tempfile.TemporaryDirectory(prefix="microgen_pin_") as temp:
+            repo=Path(temp)
+            all_files=(pin.REGISTRY,pin.INTEGRATOR,pin.RUNNER,
+                       pin.GUARD,pin.V10,pin.V12)
+            for name in all_files:
+                source=ROOT/name;target=repo/name
+                target.parent.mkdir(parents=True,exist_ok=True)
+                shutil.copyfile(source,target)
+            (repo/"tests").mkdir()
+            test_path=repo/"tests/test_new_recovery.py"
+            test_path.write_text("def test_new_recovery(): assert True\n",encoding="utf8")
+            git(repo,"init","-b","main")
+            git(repo,"config","user.name","MicroGen fixture")
+            git(repo,"config","user.email","pin-check@example.invalid")
+            git(repo,"add",".")
+            git(repo,"commit","-m","Original reviewed fixture")
+            original=json.loads((repo/pin.REGISTRY).read_text("utf8"))
+            changed=dict(original)
+            changed["entries"]=list(original["entries"])+[{
+                "id":"TEST_DISTINCT_NEW_RECOVERY",
+                "signature":"TEST_BLOCKER_EXACT",
+                "mechanism":"TEST_BOUNDED_REUSE",
+                "handler":"NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
+                "preconditions":"Test-only independent evidence",
+                "verification_test":"tests/test_new_recovery.py::test_new_recovery",
+                "enabled":True,
+            }]
+            (repo/pin.REGISTRY).write_text(
+                json.dumps(changed,indent=2)+"\n",encoding="utf8")
+            # Old graph must fail before synchronization, then pass.
+            with self.assertRaisesRegex(pin.IntegrityHold,"SHA_MISMATCH"):
+                pin.check(repo)
+            resolved=pin.sync(repo)
+            self.assertEqual(resolved["new_reviewed_registry_rules"],1)
+            self.assertEqual(pin.check(repo)["dependency_edges"],6)
+            # A future unrelated mutation must fail without an append-only rule.
+            git(repo,"add",".")
+            git(repo,"commit","-m","Reviewed appended recovery")
+            with self.assertRaisesRegex(pin.IntegrityHold,
+                                        "NO_NEW_REGISTRY_RULE"):
+                pin.sync(repo)
+            # Only explicit recovery of historically broken pins is allowed.
+            self.assertEqual(pin.sync(repo,allow_existing=True)
+                             ["new_reviewed_registry_rules"],0)
+
+    def test_tampered_consumer_pin_is_detected(self):
+        with tempfile.TemporaryDirectory(prefix="microgen_pin_") as temp:
+            repo=Path(temp)
+            for name in (pin.REGISTRY,pin.INTEGRATOR,pin.RUNNER,
+                         pin.GUARD,pin.V10,pin.V12):
+                target=repo/name;target.parent.mkdir(parents=True,exist_ok=True)
+                shutil.copyfile(ROOT/name,target)
+            target=repo/pin.RUNNER
+            text=target.read_text("utf8")
+            import re
+            old=re.search(pin.LOCATORS[(pin.INTEGRATOR,pin.RUNNER)],text)
+            self.assertIsNotNone(old)
+            target.write_bytes(text.replace(old.group(1),"A"*64).encode("utf8"))
+            with self.assertRaisesRegex(pin.IntegrityHold,"DEPENDENCY_OUTDATED"):
+                pin.check(repo)
+
+if __name__=="__main__":
+    unittest.main()
