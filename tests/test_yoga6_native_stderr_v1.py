@@ -104,6 +104,30 @@ Write-Output 'CLEAN_CAPTURE_VERIFIED'
             self.assertIn(key,text)
         self.assertNotIn("$continuation=@(& powershell.exe",text)
         self.assertIn("if($continuationExit -ne 0){exit $continuationExit}",text)
+    def test_scheduler_repo_module_resolution_is_independent_of_windows_cwd(self):
+        original=CONTROLLER.read_text("utf8")
+        self.assertIn("Push-Location -LiteralPath $repo", original)
+        self.assertIn("$mutex.Dispose()\n  Pop-Location", original)
+        with tempfile.TemporaryDirectory(prefix="mg_workdir_") as temp:
+            ps = """
+$ErrorActionPreference='Stop'
+$repo='%s'
+Push-Location -LiteralPath $repo
+try {
+  & '%s' -B -c 'import selenium_pipeline.development_zeno_governor_v1'
+  if($LASTEXITCODE -ne 0) { throw 'MODULE_NOT_FOUND_FROM_SCHEDULER_CWD' }
+} finally { Pop-Location }
+Write-Output 'MODULE_PATH_SCOPING_VERIFIED'
+""" % (ROOT.as_posix(), shutil.which("python") or "python")
+            out=launch(ps,temp)
+            self.assertEqual(out.returncode,0,out.stdout+"\n"+out.stderr)
+            self.assertIn("MODULE_PATH_SCOPING_VERIFIED",out.stdout)
+    def test_windows_cwd_recovery_registered(self):
+        self.assertEqual(lookup_mechanism(
+            "yoga6_dev_code_supervisor",
+            "YOGA6_TASK_SCHEDULER_MISSING_WORKING_DIRECTORY_FOR_PYTHON_MODULE"),
+            "REPO_SCOPED_WORKING_DIRECTORY_FOR_CONTROLLER_MODULE_CALLS")
+
     def test_historical_failure_has_registered_reviewed_recovery(self):
         self.assertEqual(lookup_mechanism(
             "yoga6_dev_code_supervisor",

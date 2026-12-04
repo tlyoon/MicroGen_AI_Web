@@ -2550,6 +2550,20 @@
       "environment": "Physical Yoga6 Windows PowerShell 5.1 scheduled controller and Windows-only CI tests",
       "retry_policy": "Preserve original native child exit code and log stderr without swallowing nonzero failures; do not bypass owner, provider, CI or deployment checks.",
       "enabled": true
+    },
+    {
+      "id": "YOGA6_SCHEDULER_PYTHON_MODULE_CWD_20261204",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_TASK_SCHEDULER_MISSING_WORKING_DIRECTORY_FOR_PYTHON_MODULE",
+      "mechanism": "REPO_SCOPED_WORKING_DIRECTORY_FOR_CONTROLLER_MODULE_CALLS",
+      "classification": "NATIVE_POWERSHELL_SCHEDULER_WITHOUT_WORKING_DIRECTORY_FAILS_MODULE_IMPORT",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Verified protected GitHub main; source and owner scheduler provenance; CWD independent Python module imports; existing immutable model ledger.",
+      "verification_test": "tests/test_yoga6_native_stderr_v1.py::NativeStderrRecoveryTests::test_scheduler_repo_module_resolution_is_independent_of_windows_cwd",
+      "last_verified_date": "2026-12-04",
+      "environment": "Physical Yoga6 Windows Task Scheduler, Python modules launched with -m, PowerShell 5.1",
+      "retry_policy": "No reproduction of uncertain Codex model request; scope process working directory only, restore original process directory; protect exact SHA pins and require Windows CI plus guarded installation.",
+      "enabled": true
     }
   ]
 }

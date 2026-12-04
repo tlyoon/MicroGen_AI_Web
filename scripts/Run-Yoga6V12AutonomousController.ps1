@@ -45,14 +45,17 @@ try {
   }
 }finally {Pop-Location}
 foreach($pair in @(
-  @($guard,'7050170224CD08B3A16204B0BEF0AF68C681526F74EB594D0327C5F5A43EFFC1'),
+  @($guard,'D335570281BF5838F19F71663831DEC7548E9633DF7963FDA9F0CC41C516CB73'),
   @($helper,'CCD03419AD63867944FA0264A4EA7AB784A2CF87A166611F035FBF6BC2AEEA75'),
-  @($integrator,'A8A44C1C07A99966838EA52F5E16EB4CFA586FFF0B133DF8E91BC068AD2BF569')
+  @($integrator,'8D5AC43CAD5C8726BB335C9E99A164177C24BF273869DCB9F22C9B3F1E19BE71')
 )){
   if(!(Test-Path -LiteralPath $pair[0] -PathType Leaf) -or (Get-FileHash -LiteralPath $pair[0] -Algorithm SHA256).Hash -cne $pair[1]){
     throw 'OWNER_PINNED_V12_PACKAGE_CHANGED'
   }
 }
+# Task Scheduler has no WorkingDirectory. Repo module invocations must resolve
+# even when Windows starts this script in C:\Windows\System32.
+Push-Location -LiteralPath $repo
 $mutex=New-Object System.Threading.Mutex($false,'Local\MicroGenAIWebYoga6AutonomousV12')
 $owned=$false
 try{
@@ -93,4 +96,5 @@ try{
 }finally{
   if($owned){$mutex.ReleaseMutex()}
   $mutex.Dispose()
+  Pop-Location
 }

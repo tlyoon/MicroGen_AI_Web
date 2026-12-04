@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Repair Yoga6 V12 scheduled controller Python module import failure when Task Scheduler provides no working directory, without replaying uncertain Codex request.",
+  "independent_test": "tests/test_yoga6_native_stderr_v1.py",
+  "recovery_registry_id": "YOGA6_SCHEDULER_PYTHON_MODULE_CWD_20261204",
+  "historical_reproduction": "Python -m selenium_pipeline.development_zeno_governor_v1 fails with ModuleNotFoundError when started in C:\\Windows\\System32",
+  "scope": "Push-Location to verified repo for the native controller cycle; Pop-Location on exit; refresh native SHA pin dependency graph.",
+  "tests": "70 passed on physical Yoga6, combined Windows focused set",
+  "both_windows_ci_and_guarded_native_owner_cutover_required": true,
+  "provider_replay_allowed": false,
+  "student_publication_authorized": false
+}
