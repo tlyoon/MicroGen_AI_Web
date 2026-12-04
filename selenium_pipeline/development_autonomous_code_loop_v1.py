@@ -23,6 +23,7 @@ from .development_certified_candidate_deploy_v1 import deploy
 from .development_source_pinned_next_job_v1 import select
 from .development_ci_merged_main_autocutover_v1 import catch_up
 from .development_universal_integration_contract_v1 import load_contract
+from .development_five_gates_v1 import live_main, compare_contract, ContinuityHold
 from .three_pc_worker import LocalInstanceLock
 
 STATUS="MICROGEN_AUTONOMOUS_SOURCE_TO_PRODUCTION_V1"
@@ -148,6 +149,29 @@ def cycle(*,backlog_root:Path,control_root:Path,catalog_path:Path,
             return result
         result["source_sync"]=upgrade
         if upgrade["status"]=="CERTIFIED_MAIN_SOURCE_AUTO_CUTOVER_DEPLOYED":
+            return result
+    # Universal cross-PC contract freshness is checked after the independently
+    # guarded source-sync stage, before any new PR/worker source mutation.
+    # A stale PC must use the reviewed protected cutover, not silently stage a
+    # new task under an old contract. Isolated tests inject a synthetic owner.
+    if native_source_owner:
+        try:
+            authoritative=live_main(main_repo)
+            local=subprocess.run(
+                ["git","-C",str(main_repo),"rev-parse","HEAD"],
+                capture_output=True,text=True,check=True,timeout=25
+            ).stdout.strip()
+            if local != authoritative:
+                raise ContinuityHold("GLOBAL_CONTRACT_MAIN_STALE")
+            compare_contract(main_repo,main_sha=authoritative)
+            result["current_contract"]={
+                "status":"LIVE_PROTECTED_MAIN_CONTRACT_ATTESTED",
+                "main_sha":authoritative}
+        except (ContinuityHold,ValueError,OSError,KeyError,TypeError,
+                subprocess.TimeoutExpired,subprocess.CalledProcessError) as exc:
+            result["current_contract"]={
+                "status":"GLOBAL_CONTRACT_MAIN_STALE",
+                "reason":str(exc)[:240]}
             return result
     # Exactly one live PR per cycle. Avoid racing a new source commit with
     # pending exact-head Windows CI or a remote GitHub ambiguity.

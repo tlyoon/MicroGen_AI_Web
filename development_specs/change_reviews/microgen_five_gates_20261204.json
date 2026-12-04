@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Fix long-horizon context loss across Chrome ChatGPT sessions and PCs, unreconciled PRs, stale contracts and non-reusable historical blocker repairs.",
+  "independent_test": "tests/test_development_five_gates_v1.py",
+  "fixed_failure_signatures": [
+    "CHROME_CHATGPT_SESSION_CONTEXT_LOST",
+    "OPEN_GITHUB_PR_UNRECONCILED",
+    "UNREGISTERED_BLOCKER_REPAIR",
+    "CROSS_PC_TASK_DUPLICATE_CLAIM",
+    "STALE_MAIN_CONTRACT_USED_BY_OLDER_SESSION"
+  ],
+  "recovery_registry_id": "UNIVERSAL_FIVE_GATES_RECOVERY_20261204",
+  "change_scope": "Windows-only GitHub main, user-authorized code development and existing academic/provider constraints.",
+  "protected_merge_and_remote_CI_required": true
+}

@@ -2508,6 +2508,20 @@
       "environment": "Physical Yoga6 Windows and mocked isolated PowerShell signed guard regression",
       "retry_policy": "Never replay uncertain model requests. Preserve evidence and independently QA a distinct, quota-accounted repair of existing source. Hold on unknown failures, safety or quota refusals, incomplete receipts, clean source or changed evidence.",
       "enabled": true
+    },
+    {
+      "id": "UNIVERSAL_FIVE_GATES_RECOVERY_20261204",
+      "match_type": "global_checkpoint_handoff",
+      "signature": "CROSS_SESSION_CONTEXT_LOSS_STALE_PR_AND_UNREGISTERED_REPAIR",
+      "mechanism": "SOURCE_PINNED_CONTRACT_BOOTSTRAP_PR_RECONCILIATION_ATOMIC_REMOTE_CLAIM",
+      "classification": "RECURRENT_LONG_HORIZON_CODE_DEVELOPMENT_CONTINUITY_FAILURE",
+      "handler": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
+      "preconditions": "Verified GitHub main and current repository contract, known owner PC, safe PR inventory, source-reviewed repairs and original immutable QA evidence.",
+      "verification_test": "tests/test_development_five_gates_v1.py::FiveGatesTests::test_repair_rule_must_be_append_only_and_tested",
+      "last_verified_date": "2026-12-04",
+      "environment": "Windows-only Chrome ChatGPT/Codex development across Yoga6 HP Dell115; GitHub protected main authority.",
+      "retry_policy": "No uncertain GitHub/model replay; reconcile remote refs and exact PR heads; never replace prior recovery registry entries; independent Windows CI and tested guarded PC cutover remain mandatory.",
+      "enabled": true
     }
   ]
 }
