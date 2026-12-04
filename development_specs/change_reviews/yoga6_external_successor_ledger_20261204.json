@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Admit an externally fast-forwarded unused Yoga6 successor only after independently verifying the durable journal, original source and protected main PR history.",
+  "independent_test": "tests/test_yoga6_v7_verified_git_integration.py",
+  "recovery_registry_id": "YOGA6_V12_EXTERNAL_SUCCESSOR_LEDGER_ADMISSION_20261204",
+  "historical_reproduction": "Yoga6 V12 was at PR 732 merge 1ec96e51b538360a64aa1ea847159f1551503965 while its latest journaled base was PR 731 merge 9e8fbe81495eef606a744d5bb21acc648d6c8ef2.",
+  "scope": "Verify the original PR and exact-head Windows CI for the linear protected main history, preserve the original author task identity, and reserve the successor journal admission before any additional local fast-forward.",
+  "both_windows_ci_and_guarded_native_owner_cutover_required": true,
+  "provider_replay_allowed": false,
+  "student_publication_authorized": false
+}

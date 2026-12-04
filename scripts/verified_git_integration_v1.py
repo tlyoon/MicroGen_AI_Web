@@ -33,10 +33,12 @@ WINDOWS_CI_HANDOFF = "YOGA6_V12_WINDOWS_CI_HEAD_CHANGED_BEFORE_REVIEW"
 SUCCESSOR_TASK_REPLAY = "YOGA6_V12_PROTECTED_BASE_MOVE_REQUALIFIES_SUCCESSOR"
 DRAFT_RECONCILIATION = "YOGA6_V10_RESERVED_DRAFT_OPERATOR_TRANSITION"
 UNUSED_SUCCESSOR_ADVANCED = "YOGA6_V11_UNUSED_SUCCESSOR_MAIN_ADVANCED"
+EXTERNAL_SUCCESSOR_ADVANCED = "YOGA6_UNUSED_SUCCESSOR_EXTERNAL_PROTECTED_MAIN_ADVANCE"
+EXTERNAL_SUCCESSOR_MECHANISM = "ATTEST_AND_JOURNAL_EXTERNAL_SUCCESSOR_FAST_FORWARD"
 TESTED_SOURCE_DRIFT = "YOGA6_V11_TESTED_SOURCE_INVENTORY_DRIFT"
 CI_RECOVERY = "YOGA6_V11_EXACT_HEAD_WINDOWS_CI_FAILURE"
 CI_RECOVERY_MECHANISM = "RESERVE_ISOLATED_CI_REPAIR_AND_ATTEST_FAST_FORWARD"
-CI_REGISTRY_SHA = "fa4aad64e43eb6ba3c599e900f584de99f03110f68bd2e1ac654a1ee0b5f4f08"
+CI_REGISTRY_SHA = "a807cbbec771fc0675155c958a6c9aa2de8fa2205986c5bc84d70a077a387b94"
 CI_WORKFLOW = "microgen-reliability-tests.yml"
 CI_WORKFLOW_NAME = "MicroGen reliability regressions"
 CI_WORKFLOW_PATH = f".github/workflows/{CI_WORKFLOW}"
@@ -45,6 +47,10 @@ MAX_CI_FOLLOWUPS = 2
 OWNER_SID = "S-1-5-21-3136185603-1853341429-1595714501-1001"
 PR700 = "https://github.com/tlyoon/MicroGen_AI_Web/pull/700"
 PR700_ORIGINAL = "586e50bb696571db398b1bcfdf137bdd1bfb0b33b57d6f849c91abc91a323ba3"
+# Canonical owner journal through the nine V12 refreshes preceding PR 732.
+# Later refreshes may extend this checkpoint without rewriting its evidence.
+PR700_V12_REFRESH_COUNT = 9
+PR700_V12_JOURNAL = "7bb89ac2488e2bd0167d8840c977b2e86a6b47fd15346af00640feda4501ff79"
 PR700_FIX_SHA = "75aeb9cdc2de869f567b0376326d422b624deb5cb12bbb19ad1a615746f3364f"
 QA_JOB_SHA = "4f9cd41e2d4683abb84c3ea8b3140a9ea2e9fc18acf6231577ae5f44544287bc"
 QA_RECOVERY = "YOGA6_V11_WINDOWS_QA_RECEIPT_INTERRUPTED"
@@ -796,9 +802,7 @@ def certify_merge(repo, pr_number, sha, feature, commit, tip, verify_ci):
                      merged_sha=commit, branch=feature, fetch=fetch, observed_main_sha=tip)
 
 
-def certify_main_tip(repo, base, verify_ci):
-    if git(repo, "cat-file", "-e", base + "^{commit}", allow_failure=True).returncode:
-        git(repo, "fetch", "--no-tags", "--no-write-fetch-head", "github", "refs/heads/main")
+def certify_main_commit(repo, base, tip, verify_ci, *, parent=None):
     pulls = github_read(repo, f"commits/{base}/pulls?per_page=100")
     require(isinstance(pulls, list) and len(pulls) < 100, "Incomplete protected main PR inventory")
     matches = [p for p in pulls if p.get("merge_commit_sha") == base and p.get("merged_at")]
@@ -806,11 +810,28 @@ def certify_main_tip(repo, base, verify_ci):
     latest = matches[0]
     sha = latest["head"]["sha"]
     require(OID.fullmatch(sha) and _positive(latest["number"]), "New protected main PR identity is invalid")
+    if parent is not None:
+        pull = github_read(repo, f"pulls/{latest['number']}")
+        require(pull["number"] == latest["number"] and pull["state"] == "closed"
+                and pull["merged"] is True and pull["draft"] is False
+                and pull["merge_commit_sha"] == base and pull["merged_at"] == latest["merged_at"]
+                and pull["head"]["sha"] == sha and pull["head"]["ref"] == latest["head"]["ref"]
+                and pull["head"]["repo"]["full_name"] == EXPECTED_REPO
+                and pull["base"]["ref"] == "main" and pull["base"]["sha"] == parent
+                and pull["base"]["repo"]["full_name"] == EXPECTED_REPO,
+                "Protected main commit lacks its original exact-base PR")
     if git(repo, "cat-file", "-e", sha + "^{commit}", allow_failure=True).returncode:
         git(repo, "fetch", "--no-tags", "--no-write-fetch-head", "github", f"refs/pull/{latest['number']}/head")
-    run = certify_merge(repo, latest["number"], sha, latest["head"]["ref"], base, base, verify_ci)
-    require(upstream(repo, "main") == base, "Protected main moved during exact Windows CI attestation")
+    run = certify_merge(repo, latest["number"], sha, latest["head"]["ref"], base, tip, verify_ci)
     return {"head": base, "pr": latest["number"], "feature_head": sha, "windows_run": run}
+
+
+def certify_main_tip(repo, base, verify_ci):
+    if git(repo, "cat-file", "-e", base + "^{commit}", allow_failure=True).returncode:
+        git(repo, "fetch", "--no-tags", "--no-write-fetch-head", "github", "refs/heads/main")
+    proof = certify_main_commit(repo, base, base, verify_ci)
+    require(upstream(repo, "main") == base, "Protected main moved during exact Windows CI attestation")
+    return proof
 
 
 def merged_proof(repo, branch, record, verify_ci):
@@ -920,16 +941,62 @@ def successor_task(repo, roll, verified, registry):
     return {**identity, "id": evidence_hash(identity), "base": verified["head"]}
 
 
+def attest_v12_journal(state, roll):
+    if roll["from"] == BRANCH_PREFIX + "11":
+        refreshes = roll.get("base_refreshes", [])[:PR700_V12_REFRESH_COUNT]
+        prefix = {**state, "rollovers": [*state["rollovers"][:-1], {**roll, "base_refreshes": refreshes}]}
+        require(len(refreshes) == PR700_V12_REFRESH_COUNT and evidence_hash(prefix) == PR700_V12_JOURNAL,
+                "Original Yoga6 V12 integration journal checkpoint changed")
+
+
+def committed_registry_blob(repo, commit):
+    return subprocess.check_output(("git", "-C", str(repo), "cat-file", "blob", f"{commit}:{REGISTRY}"),
+                                   timeout=180)
+
+
+def attest_external_successor(repo, settled, head, main, proof, verify_ci):
+    previous = settled["verified_task"]["head"]
+    prior = [settled["proof"], *settled.get("advances", [])][-1]
+    require(settled["phase"] == "COMPLETE" and prior["base"] == previous
+            and all(prior[key] == proof[key] for key in ("number", "head", "merge", "windows_run")),
+            "Original successor base receipt changed")
+    verify_main_protection(repo)
+    require(ancestor(repo, previous, head) and ancestor(repo, head, main),
+            "External successor HEAD is outside the protected main advance")
+
+    # Re-attest the last journaled base and every intervening first-parent
+    # commit. A direct push between two certified squash merges is evidence
+    # of a gap even when both endpoints are ancestors of the live tip.
+    commits = git(repo, "rev-list", "--first-parent", "--reverse", f"{previous}..{main}").stdout.splitlines()
+    require(head in commits, "External successor HEAD is outside the protected main first-parent history")
+    chain = []
+    for commit in [previous, *commits]:
+        parents = git(repo, "rev-list", "--parents", "-n", "1", commit).stdout.split()
+        require(len(parents) == 2 and parents[0] == commit
+                and (not chain or parents[1] == chain[-1]["head"]),
+                "External successor advance is not a linear protected squash history")
+        witness = certify_main_commit(repo, commit, main, verify_ci, parent=parents[1])
+        chain.append({**witness, "parent": parents[1]})
+    require(chain[0]["windows_run"] == prior.get("base_windows_run", prior["windows_run"])
+            and chain[-1]["windows_run"] == proof.get("base_windows_run", proof["windows_run"])
+            and upstream(repo, "main") == main,
+            "Protected main or its original Windows CI receipt changed during external admission")
+    return {"head": head, "merges": chain}
+
+
 def refresh_unused_successor(repo, state_path, state, roll):
     refreshes = roll.get("base_refreshes", [])
     pending = refreshes[-1] if refreshes and refreshes[-1]["phase"] == "RESERVED" else None
     completed = refreshes[:-1] if pending else refreshes
-    previous = (completed[-1] if completed else roll)["verified_task"]["head"]
+    settled = completed[-1] if completed else roll
+    previous = settled["verified_task"]["head"]
+    attest_v12_journal(state, roll)
     main = upstream(repo, "main")
     if pending is None and main == previous:
         return None
 
     branch = roll["to"]
+    require(state["records"], "Unused successor lost its original integration receipt")
     original = state["records"][-1]
     require(original["phase"] == "COMPLETE" and original.get("branch", EXPECTED_BRANCH) == roll["from"],
             "Unused successor lost its original integration receipt")
@@ -938,8 +1005,16 @@ def refresh_unused_successor(repo, state_path, state, roll):
     head = git(repo, "rev-parse", "HEAD").stdout.strip()
     prior_proofs = [pending["proof"], *pending.get("advances", [])] if pending else []
     admitted = [previous, *(item["base"] for item in prior_proofs)]
-    require(head in admitted and git(repo, "rev-parse", f"refs/heads/{roll['from']}").stdout.strip()
-            == original["commit"], "Unused successor or its original branch left the journaled source")
+    original_ref = f"refs/heads/{roll['from']}"
+    require(git(repo, "rev-parse", original_ref).stdout.strip() == original["commit"],
+            "Unused successor or its original branch left the journaled source")
+    external = pending.get("external_admission") if pending else None
+    external_head = external["head"] if external is not None else head
+    reconcile = external is not None or head not in admitted
+    if reconcile:
+        require(main and (head == external_head or (head in admitted and ancestor(repo, external_head, head)))
+                and ancestor(repo, previous, external_head),
+                "External successor HEAD is outside the protected main advance")
 
     registry, bridge = _trusted_package_import(repo)
     require(registry.lookup_mechanism(RECOVERY_KIND, UNUSED_SUCCESSOR_ADVANCED)
@@ -947,21 +1022,66 @@ def refresh_unused_successor(repo, state_path, state, roll):
             "Unused successor refresh is absent from the trusted registry")
     followups = ci_rows(state, original)
     effective = original
+    if reconcile or followups:
+        attest_original(repo, original)
     if followups:
         require(_ci_data(followups[-1], "COMPLETE"), "Original CI repair update is not settled")
-        attest_original(repo, original)
         effective = {**original, "commit": verify_ci_commit(repo, followups[-1])}
     proof = merged_proof(repo, roll["from"], effective, bridge._verified_merged_ci)
     require(proof and all(proof[key] == roll["proof"][key] for key in ("number", "head", "merge"))
-            and proof["base"] == upstream(repo, "main") and ancestor(repo, admitted[-1], proof["base"]),
+            and proof["base"] == main == upstream(repo, "main")
+            and ancestor(repo, admitted[-1], proof["base"]),
             "Unused successor requires a verified protected main refresh")
 
+    if reconcile:
+        witness = attest_external_successor(repo, settled, external_head, main, proof,
+                                            bridge._verified_merged_ci)
+        # The external checkout can be behind the PR that registers this repair.
+        # Bind the rule to the exact owner package and the certified target tree.
+        policy = ci_registry_policy(registry)
+        require(registry.lookup_mechanism(RECOVERY_KIND, EXTERNAL_SUCCESSOR_ADVANCED, path=policy)
+                == EXTERNAL_SUCCESSOR_MECHANISM,
+                "External successor admission is absent from the trusted registry")
+        approved = next(row for row in registry.load_registry(policy)["entries"]
+                        if row["signature"] == EXTERNAL_SUCCESSOR_ADVANCED and row["match_type"] == RECOVERY_KIND)
+        target_rules = json.loads(committed_registry_blob(repo, main))["entries"]
+        require([row for row in target_rules if row["id"] == approved["id"]
+                 or (row["signature"], row["match_type"]) == (EXTERNAL_SUCCESSOR_ADVANCED, RECOVERY_KIND)]
+                == [approved], "External successor admission is absent from certified main")
+
+        settled_roll = {key: value for key, value in roll.items() if key != "base_refreshes"}
+        if completed:
+            settled_roll["base_refreshes"] = completed
+        journal = {**state, "rollovers": [*state["rollovers"][:-1], settled_roll]}
+        witness["journal_sha256"] = evidence_hash(journal)
+        # Check the original registry receipt against the committed bytes, and
+        # check the actual clean checkout before recording an admission.
+        blob = committed_registry_blob(repo, previous)
+        require(settled["verified_task"]["registry_sha256"] in {
+            hashlib.sha256(blob).hexdigest(), hashlib.sha256(blob.replace(b"\n", b"\r\n")).hexdigest(),
+        }, "Original successor registry receipt changed")
+        registry_successor(repo, previous, head, registry.load_registry)
+        require(external is None or (len(external["merges"]) >= 2 and external["merges"][-1]["head"] in admitted
+                and external == {**witness, "merges": witness["merges"][:len(external["merges"])]}),
+                "Reserved external successor evidence changed")
+        require(git(repo, "branch", "--show-current").stdout.strip() == branch
+                and git(repo, "rev-parse", "HEAD").stdout.strip() == head
+                and git(repo, "rev-parse", original_ref).stdout.strip() == original["commit"]
+                and not inventory(repo) and upstream(repo, "main") == main and load(state_path) == state,
+                "External successor checkout changed during attestation")
+
+    changed = False
     if pending is None:
         pending = {"phase": "RESERVED", "proof": proof, "reserved_utc": now()}
         roll.setdefault("base_refreshes", []).append(pending)
-        save(state_path, state)
+        changed = True
     elif proof["base"] != admitted[-1]:
         pending.setdefault("advances", []).append(proof)
+        changed = True
+    if reconcile and external is None:
+        pending["external_admission"] = witness
+        changed = True
+    if changed:
         save(state_path, state)
     target = proof["base"]
     if head != target:
@@ -970,6 +1090,9 @@ def refresh_unused_successor(repo, state_path, state, roll):
             and git(repo, "rev-parse", "HEAD").stdout.strip() == target
             and upstream(repo, "main") == target and not inventory(repo),
             "Refreshed successor no longer matches the protected checkout")
+    if reconcile:
+        require(git(repo, "rev-parse", original_ref).stdout.strip() == original["commit"]
+                and load(state_path) == state, "External successor journal or original branch changed")
     result = registry_successor(repo, previous, target, registry.load_registry)
     task = successor_task(repo, roll, result, registry)
     pending.update(phase="COMPLETE", verified_task=result, completed_utc=now())
@@ -1260,6 +1383,7 @@ def ci_registry_policy(registry):
     require(registry.lookup_mechanism(RECOVERY_KIND, CI_RECOVERY, path=policy) == CI_RECOVERY_MECHANISM
             and registry.lookup_mechanism(RECOVERY_KIND, QA_RECOVERY, path=policy) == QA_MECHANISM,
             "CI repair is absent from the owner-pinned registry")
+    return policy
 
 
 def advance_ci_repair(repo, state_path, state, original, row, pull, *, publish):
