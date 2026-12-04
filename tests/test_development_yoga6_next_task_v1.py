@@ -40,7 +40,7 @@ class Fixture:
 
     def approve(self, task=None):
         task = task or self.task
-        review_file = ("development_specs/change_reviews/test_yoga6_source_review_"
+        review_file = ("development_specs/source_reviews/test_yoga6_source_review_"
                        + task["id"].split("-")[1][:12] + ".json")
         review = {
             "schema_version": 1, "kind": "INDEPENDENT_CODEX_SOURCE_REVIEW",

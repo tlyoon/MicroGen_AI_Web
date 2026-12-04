@@ -48,7 +48,7 @@ TASK_FIELDS = {"id", "objective", "instruction", "source", "source_sha256",
 APPROVAL_FIELDS = {"task_id", "task_sha256", "reviewed_base", "reviewer",
                    "review_file", "review_sha256", "owner_sid", "owner_pc", "purpose",
                    "student_publication_authorized"}
-REVIEW_PATH = re.compile(r"development_specs/change_reviews/[a-z][a-z0-9_]+\.json\Z")
+REVIEW_PATH = re.compile(r"development_specs/source_reviews/[a-z][a-z0-9_]+\.json\Z")
 
 
 def encode(value):
