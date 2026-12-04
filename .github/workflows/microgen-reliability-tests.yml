@@ -31,6 +31,8 @@ jobs:
         run: python -m selenium_pipeline.development_repair_pr_gate_v2 --ci
       - name: Verify five cross-session continuity mechanisms
         run: python -m unittest -v tests.test_development_five_gates_v1
+      - name: Reproduce and resolve native PowerShell stderr interruption
+        run: python -m unittest -v tests.test_yoga6_native_stderr_v1
       - name: Verify universal development integration contract
         run: python -m unittest -v tests.test_universal_development_contract_v1
       - name: Verify known historical failure protections
