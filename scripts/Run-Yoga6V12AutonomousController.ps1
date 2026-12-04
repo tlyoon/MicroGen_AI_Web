@@ -13,9 +13,9 @@ $repo='C:\Users\User\AppData\Local\BrilliantContentGenerator\runs\microgen-yoga6
 $python='C:\Users\User\miniforge3\python.exe'
 $log=Join-Path $root 'v12_autonomous_scheduler.log'
 foreach($pair in @(
-  @($guard,'60E1A4A3DBB0645EFFE7AC8CDCB3D70B2F879E6BA588117F686B5BE4979BC805'),
+  @($guard,'A241017D41E3DB937AB0DB3B1AC726FF206B59D864BBD2B9C90BB65AC6233B93'),
   @($helper,'CCD03419AD63867944FA0264A4EA7AB784A2CF87A166611F035FBF6BC2AEEA75'),
-  @($integrator,'01F124539735C66020EB66DB5F446DE4038D27F1B6A9421E6B042A899E1DE9F8')
+  @($integrator,'67B6F5E758B76A685C1A67B267CF6153FA8F33D0EC318237009FA45FB9E6FD6C')
 )){
   if(!(Test-Path -LiteralPath $pair[0] -PathType Leaf) -or (Get-FileHash -LiteralPath $pair[0] -Algorithm SHA256).Hash -cne $pair[1]){
     throw 'OWNER_PINNED_V12_PACKAGE_CHANGED'

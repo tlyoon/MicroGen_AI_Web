@@ -22,7 +22,7 @@ $integrationRoot='C:\Users\User\AppData\Local\Microvid\MicroGen_AI_Web_Work_v3\V
 $integrator=Join-Path $integrationRoot 'verified_git_integration_v1.py'
 $integrationTest=Join-Path $integrationRoot 'test_verified_git_integration_v1.py'
 $integrationState=Join-Path $integrationRoot 'verified_integration_receipts_v1.json'
-$integratorHash='01F124539735C66020EB66DB5F446DE4038D27F1B6A9421E6B042A899E1DE9F8'
+$integratorHash='67B6F5E758B76A685C1A67B267CF6153FA8F33D0EC318237009FA45FB9E6FD6C'
 $integrationTestHash='6EB35BF1690EDCEA12C40ECAC168BD9A78F8FF9DB938D4ED9FD57B191EB45556'
 $mutex=New-Object System.Threading.Mutex($false,'Local\MicroGen_AI_Web_Yoga6_Codex_LongHorizon_v7')
 $owns=$false
@@ -321,6 +321,52 @@ function ConfirmedTransportTimeout([string]$log,[string]$receipt,[int]$number) {
     return $true
 }
 
+function ConfirmedMergedTransportSettlement([string]$sourceRepo,[string]$ownerRoot,
+                                             [string]$originalReceipt,[string]$originalLog,[int]$nativeLaunch) {
+    # The previous model request exited 1; do not rewrite or replay that outcome.
+    # A clean worktree is acceptable only after an independently pinned, protected
+    # merge reconciled the exact failed source and archived the immutable evidence.
+    if($nativeLaunch -ne 13){return $false}
+    $case=Join-Path (Split-Path -Parent $ownerRoot) 'Session13_FailedTransport_Recovery_20261204'
+    $cut=Join-Path $case 'pr723_cutover_receipt.json'
+    $archive=Join-Path $case 'recovery_receipt.json'
+    $patch=Join-Path $case 'session13_uncommitted.patch'
+    $pastReceipt=Join-Path $case 'original_session_13\launch_receipt.txt'
+    $pastLog=Join-Path $case 'original_session_13\codex_output.log'
+    foreach($f in @($cut,$archive,$patch,$pastReceipt,$pastLog,$originalReceipt,$originalLog)) {
+        if(!(Test-Path -LiteralPath $f -PathType Leaf)){return $false}
+    }
+    try {
+        $proof=Get-Content -LiteralPath $cut -Raw -ErrorAction Stop|ConvertFrom-Json -ErrorAction Stop
+        $record=Get-Content -LiteralPath $archive -Raw -ErrorAction Stop|ConvertFrom-Json -ErrorAction Stop
+        if($proof.status -cne 'PR723_MERGED_YOGA6_NATIVE_CUTOVER' -or
+           $proof.source_pr -cne 'b8d882801e6974d8eafd5bba41dd95031d874637' -or
+           $proof.protected_main -cne 'da975c0205cf75e692f5794ecb3743d6599d6eae' -or
+           $proof.codex_launches_before_new_task -ne 13 -or
+           $proof.no_replay_of_previous_codex_request -ne $true -or
+           $proof.integrator.status -cne 'SUCCESSOR_BASE_REFRESHED' -or
+           $record.model_exit -ne 1 -or
+           $record.model_error -cne 'workspace routing discovery timed out' -or
+           $record.head -cne '10f8658633a6255912db68dea2a85a94931b3dbe' -or
+           (Get-FileHash -LiteralPath $patch -Algorithm SHA256).Hash -cne $record.patch_sha256) {
+            return $false
+        }
+        if((Get-FileHash -LiteralPath $pastReceipt -Algorithm SHA256).Hash -cne
+           (Get-FileHash -LiteralPath $originalReceipt -Algorithm SHA256).Hash -or
+           (Get-FileHash -LiteralPath $pastLog -Algorithm SHA256).Hash -cne
+           (Get-FileHash -LiteralPath $originalLog -Algorithm SHA256).Hash) {
+            return $false
+        }
+        $dirty=@(& git -C $sourceRepo status --porcelain=v1 --untracked-files=all 2>$null)
+        if($LASTEXITCODE -ne 0 -or $dirty.Count -ne 0){return $false}
+        $branch=(& git -C $sourceRepo branch --show-current 2>$null | Out-String).Trim()
+        if($LASTEXITCODE -ne 0 -or $branch -cne 'work/yoga6-outcome-longhorizon-v12'){return $false}
+        & git -C $sourceRepo merge-base --is-ancestor $proof.protected_main HEAD 2>$null
+        if($LASTEXITCODE -ne 0){return $false}
+        return $true
+    }catch {return $false}
+}
+
 function QuotaReset([string]$log,[string]$receipt) {
     if(!(Test-Path -LiteralPath $log -PathType Leaf)){return $null}
     if(!(Test-Path -LiteralPath $receipt -PathType Leaf)){return $null}
@@ -387,6 +433,7 @@ function Invoke-ContinuationCycle {
     }
     $quota=$null
     $transport=$false
+    $settledTransport=$false
     if($ledger.launches -gt 0){
         $previous=Join-Path $root ('auto_'+$ledger.launches+'\launch_receipt.txt')
         $previousLog=Join-Path $root ('auto_'+$ledger.launches+'\codex_output.log')
@@ -401,12 +448,17 @@ function Invoke-ContinuationCycle {
                     Refuse 'Previous Codex run failed for an unclassified reason; no automatic retry'
                 }
                 $changes=@(& git -C $repo status --porcelain=v1 --untracked-files=all)
-                if($LASTEXITCODE -ne 0 -or $changes.Count -eq 0){
-                    Refuse 'Transport timeout has no preserved source requiring repair'
+                if($LASTEXITCODE -ne 0){
+                    Refuse 'Transport timeout source state unreadable'
                 }
+                if($changes.Count -eq 0){
+                    if(!(ConfirmedMergedTransportSettlement $repo $root $previous $previousLog $ledger.launches)){
+                        Refuse 'Transport timeout has neither preserved edits nor independently attested merged repair'
+                    }
+                    $settledTransport=$true
+                }else{$transport=$true}
                 $logHash=(Get-FileHash -LiteralPath $previousLog -Algorithm SHA256).Hash
                 $receiptHash=(Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash
-                $transport=$true
                 if(!$ledger.ContainsKey('transport_history')){$ledger.transport_history=@()}
                 $old=@($ledger.transport_history|Where-Object {$_.launch -eq $ledger.launches})
                 if($old.Count -gt 1 -or ($old.Count -eq 1 -and
@@ -456,7 +508,15 @@ function Invoke-ContinuationCycle {
         Refuse 'Unexpected protected successor controller outcome'
     }
     $branch=[string]$roll.branch
-    $gitSourceFingerprint=''
+    $settledBase=(& git -C $repo rev-parse HEAD|Out-String).Trim()
+    if($settledTransport -and
+       ($roll.status -notin @('AWAITING_DISTINCT_TESTED_SOURCE','SUCCESSOR_BASE_REFRESHED','ROLLED_OVER') -or
+        $roll.PSObject.Properties.Name -notcontains 'next_task' -or
+        $roll.next_task.kind -cne 'AUTHOR_AFTER_VERIFIED_ROLLOVER' -or
+        $roll.next_task.base -cne $settledBase)){
+        Refuse 'Merged transport repair lacks an independently verified distinct successor task'
+    }
+    $gitSourceFingerprint=
     if($roll.status -eq 'PENDING_SOURCE_TEST') {
         $gitSourceFingerprint=[string]$roll.source_fingerprint
         if($gitSourceFingerprint -cnotmatch '\A[0-9a-f]{64}\z'){Refuse 'Exact integration source fingerprint missing'}
@@ -694,6 +754,14 @@ function Invoke-ContinuationCycle {
         $text+=([Environment]::NewLine+'Repair only the verified Windows CI failure in this isolated worktree. '+
                  'Leave source edits uncommitted for independent Yoga6 testing. No GitHub writes or provider requests. '+
                  'GitHub evidence: '+(ConvertTo-Json $roll.failure -Compress -Depth 6))
+    }
+    if($settledTransport){
+        $text+=([Environment]::NewLine+
+            'The prior model request failed with a confirmed transport timeout; its full source patch '+
+            'was independently repaired, passed Windows CI, and merged through protected PR #723. '+
+            'DO NOT replay session 13 or its external operations. '+
+            'Develop ONLY the distinct, newly verified successor work identified by the integration controller, '+
+            'leaving source changes for independent tests and protected integration.')
     }
     if($transport){
         $text+=([Environment]::NewLine+

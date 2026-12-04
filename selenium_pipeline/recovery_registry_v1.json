@@ -2508,6 +2508,20 @@
       "environment": "Physical Yoga6 Windows and mocked isolated PowerShell signed guard regression",
       "retry_policy": "Never replay uncertain model requests. Preserve evidence and independently QA a distinct, quota-accounted repair of existing source. Hold on unknown failures, safety or quota refusals, incomplete receipts, clean source or changed evidence.",
       "enabled": true
+    },
+    {
+      "id": "YOGA6_V13_CLEAN_MERGED_TRANSPORT_SETTLEMENT_20261204",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_V13_MERGED_TRANSPORT_REPAIR_LEAVES_CLEAN_VERIFIED_WORKTREE",
+      "mechanism": "CERTIFY_IMMUTABLE_FAILED_MODEL_RECEIPT_AND_DISPATCH_DISTINCT_SUCCESSOR",
+      "classification": "PREVIOUS_MODEL_FAILED_BUT_ITS_SOURCE_WAS_PROTECTED_MERGED_AND_RECONCILED",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Exact Session13 timeout receipt and log, archive patch hash, protected PR723 cutover receipt, clean recovered Yoga6 branch and original merged commit ancestor; independent successor task and QA remain mandatory.",
+      "verification_test": "tests/test_yoga6_v13_settled_next_task.py",
+      "last_verified_date": "2026-12-04",
+      "environment": "Physical Yoga6 Windows, protected GitHub PR723 and original native source archival evidence.",
+      "retry_policy": "Do not replay failed model request. After protected tested recovery, admit only distinct successor with a new task ID, source fingerprint, independent Windows QA and charged model budget. Unknown states still hold.",
+      "enabled": true
     }
   ]
 }
