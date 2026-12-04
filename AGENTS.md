@@ -46,3 +46,7 @@ development_global_task_claim_v1.py and
 tests/test_development_five_gates_v1.py.
 
 Preflight on every code-development startup: `python -m selenium_pipeline.development_universal_integration_contract_v1 --check --repo .`. Run `python -m unittest -v tests.test_universal_development_contract_v1` on Windows. GitHub branch protection remains the server-side release gate.
+
+## Recovery registry / Yoga6 pin dependency invariant
+
+Every reviewed recovery-registry addition must synchronize the verified Git integrator and its dependent native Yoga6 runner, guard, signed guard and controller hashes as one dependency-ordered source change. Run python scripts/Refresh-MicroGenRegistryIntegrityPins.py --repo . --sync-reviewed-append for new append-only reviewed rules, and --check for every Windows CI run. For an already-reviewed historical mismatch, --repair-existing-pins is a separate exact-operand repair. Never bypass or loosen owner/provider/Windows QA pins to make CI green. The six source-to-consumer dependencies are checked in tests/test_registry_pin_dependency_graph.py.
