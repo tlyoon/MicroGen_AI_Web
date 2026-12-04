@@ -1,6 +1,7 @@
 """Synchronize ALL native Yoga6 SHA pins after an append-only recovery edit.
 
 The SHA dependency graph is intentionally acyclic:
+reviewed integration test -> runner and V8 guard;
 registry -> integrator -> runner -> V8 guard -> V10 guard and V12 controller.
 Existing source and historical recovery rules must remain source-reviewed.
 Never resets an owner ledger, bypasses CI or performs a GitHub operation.
@@ -10,6 +11,7 @@ import argparse, hashlib, json, re, subprocess
 from pathlib import Path
 
 REGISTRY="selenium_pipeline/recovery_registry_v1.json"
+TEST="tests/test_yoga6_v7_verified_git_integration.py"
 INTEGRATOR="scripts/verified_git_integration_v1.py"
 RUNNER="scripts/Invoke-Yoga6LongHorizonCodexAutoV8.ps1"
 GUARD="scripts/Run-Yoga6LongHorizonV8-Guard.ps1"
@@ -18,6 +20,7 @@ V12="scripts/Run-Yoga6V12AutonomousController.ps1"
 HEX=re.compile(r"[0-9A-Fa-f]{64}\Z")
 PIN_PATTERN=re.compile(r'(?m)^CI_REGISTRY_SHA = "([a-f0-9]{64})"$')
 EDGES=(
+    (TEST,(RUNNER,GUARD)),
     (INTEGRATOR,(RUNNER,GUARD,V12)),
     (RUNNER,(GUARD,)),
     (GUARD,(V10,V12)),
@@ -25,6 +28,8 @@ EDGES=(
 # Match the actual native PowerShell operand, never an unrelated hash in
 # a comment, immutable receipt or provider safety proof.
 LOCATORS={
+    (TEST,RUNNER):r"(?m)^\$integrationTestHash='([A-F0-9]{64})'$",
+    (TEST,GUARD):r"\(Get-FileHash -LiteralPath \$integrationTest -Algorithm SHA256\)\.Hash -cne '([A-F0-9]{64})'",
     (INTEGRATOR,RUNNER):r"(?m)^\$integratorHash='([A-F0-9]{64})'$",
     (INTEGRATOR,GUARD):r"\(Get-FileHash -LiteralPath \$integrator -Algorithm SHA256\)\.Hash -cne '([A-F0-9]{64})'",
     (INTEGRATOR,V12):r"@\(\$integrator,'([A-F0-9]{64})'\)",
@@ -130,6 +135,9 @@ def sync(repo,*,allow_existing=False):
     now_integrator=sha(read(repo,INTEGRATOR))
     for consumer in (RUNNER,GUARD,V12):
         _replace_pin(repo,INTEGRATOR,consumer,now_integrator)
+    now_test=sha(read(repo,TEST))
+    for consumer in (RUNNER,GUARD):
+        _replace_pin(repo,TEST,consumer,now_test)
     now_runner=sha(read(repo,RUNNER))
     _replace_pin(repo,RUNNER,GUARD,now_runner)
     now_guard=sha(read(repo,GUARD))
