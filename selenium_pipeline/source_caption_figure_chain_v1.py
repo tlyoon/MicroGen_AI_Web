@@ -766,21 +766,51 @@ def missing_required_latex_figures(tex_source: str,
     }
 
 
-def verify_latex_figure_chain(folder: Path) -> dict:
+def verify_latex_figure_chain(
+        folder: Path, *, required_figures: list[str]|None = None) -> dict:
+    """Verify the complete crop inventory and the requested rendered subset.
+
+    ``source.pdf`` can contain the tail of the preceding subsection or the
+    beginning of the next one.  The crop ledger deliberately inventories all
+    printed captions in those immutable bytes, while a subsection deck must
+    display only the figures inside its independently established section
+    bounds.  Callers that supply ``required_figures`` remain responsible for
+    deriving that exact subset from the source PDF; this function still
+    verifies the complete crop ledger before accepting the subset.
+    """
     folder = Path(folder)
     crop = verify_figure_crops(folder)
     if crop["status"] == "NO_PRINTED_FIGURES":
         return {"status": "NO_PRINTED_SOURCE_FIGURES"}
+    inventory=crop["figures"]
+    if required_figures is None:
+        required=inventory
+    else:
+        _require(isinstance(required_figures,list)
+                 and all(isinstance(name,str) and FIG_PNG.fullmatch(name)
+                         for name in required_figures)
+                 and len(required_figures)==len(set(required_figures)),
+                 "Invalid subsection source figure inventory")
+        _require(all(name in inventory for name in required_figures),
+                 "Subsection figure is absent from verified source inventory")
+        required=list(required_figures)
+    if not required:
+        return {
+            "status":"NO_REQUIRED_SOURCE_FIGURES",
+            "source_sha256":crop["source_sha256"],
+            "source_inventory_verified":crop["figure_count"],
+            "figures_verified":0,
+        }
     tex = folder / "slides.tex"
     _require(tex.is_file() and not tex.is_symlink(),
              "LaTeX source required for full figure-chain audit")
     content = tex.read_text(encoding="utf-8")
-    missing = missing_required_latex_figures(content, crop["figures"])
+    missing = missing_required_latex_figures(content, required)
     # A legacy composite may have been taught using independently verified
     # upper/lower images on different slides. Accept these ONLY when the
     # SHA-bound split ledger reconstructs every image from the original PDF
     # and attests all source raster/vector/letter/annotation objects.
-    groups={name:[name] for name in crop["figures"]}
+    groups={name:[name] for name in required}
     if missing["missing"] and (folder/"source_split_figure_chain_v1.json").is_file():
         from .source_split_figure_chain_v1 import verify_split_figure_chain
         split=verify_split_figure_chain(folder)
@@ -798,7 +828,7 @@ def verify_latex_figure_chain(folder: Path) -> dict:
             _require(not any(name.lower() in guards for name in assets),
                      "Source split panel conditionally hidden: " + source_name)
             groups[source_name]=assets
-        missing_names=[name for name in crop["figures"]
+        missing_names=[name for name in required
                        if name in missing["missing"] and groups[name]==[name]]
     else:
         missing_names=missing["missing"]
@@ -810,7 +840,8 @@ def verify_latex_figure_chain(folder: Path) -> dict:
     return {
         "status": "SOURCE_CAPTION_PNG_LATEX_CHAIN_VERIFIED",
         "source_sha256": crop["source_sha256"],
-        "figures_verified": crop["figure_count"],
+        "figures_verified": len(required),
+        "source_inventory_verified": crop["figure_count"],
         "panels_verified": crop["verified_panels"],
         "render_assets_by_figure": groups,
         "verified_split_figure_count": sum(len(v)>1 for v in groups.values()),
@@ -819,7 +850,8 @@ def verify_latex_figure_chain(folder: Path) -> dict:
     }
 
 
-def verify_rendered_pdf_source_figures(folder: Path) -> dict:
+def verify_rendered_pdf_source_figures(
+        folder: Path, *, required_figures: list[str]|None = None) -> dict:
     """Proof of visible pixel-identical source PNGs in compiled slides.pdf.
 
     A .tex reference alone cannot prove the corresponding PDF rendered that
@@ -831,9 +863,11 @@ def verify_rendered_pdf_source_figures(folder: Path) -> dict:
     import io
     from PIL import Image
     folder = Path(folder)
-    chain = verify_latex_figure_chain(folder)
-    if chain["status"] == "NO_PRINTED_SOURCE_FIGURES":
-        return {"status": "NO_PRINTED_SOURCE_FIGURES"}
+    chain = verify_latex_figure_chain(
+        folder,required_figures=required_figures)
+    if chain["status"] in (
+            "NO_PRINTED_SOURCE_FIGURES","NO_REQUIRED_SOURCE_FIGURES"):
+        return chain
     # The rendered figure can be a complete full-source PNG, or several
     # source-verified split PNGs visibly placed on separate slide pages.
     source_crops = list(dict.fromkeys(

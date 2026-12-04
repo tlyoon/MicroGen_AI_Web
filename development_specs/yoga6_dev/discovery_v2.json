@@ -1,0 +1,106 @@
+{
+  "version": 2,
+  "rules": [
+    {
+      "task": {
+        "id": "g2_integer_count",
+        "title": "Hold non-integer G2 agreement counts while valid G3 lanes continue.",
+        "lane": "offline_patch",
+        "target": "selenium_pipeline/acceptance_completion_scheduler_v1.py",
+        "input": {
+          "file": "g2_integer_count.diff",
+          "sha256": "c37e8338c10c16118a5fda6ef97fbaee768507ab2ad7095dca6fbb58271e28fe"
+        },
+        "test": {
+          "file": "g2_integer_count_contract.py",
+          "sha256": "ce2a161a7b8e2a870d53a8a85b8966bc4271e740be43596fbb40e4101482ba7b"
+        },
+        "regressions": [
+          "tests/test_acceptance_completion_scheduler_v1.py::test_every_g2_g3_acceptance_gate_explicit_not_falsely_closed",
+          "tests/test_acceptance_completion_scheduler_v1.py::test_one_stale_g2_recovery_does_not_strand_independent_g3",
+          "tests/test_acceptance_completion_scheduler_v1.py::test_fake_successful_model_send_or_paid_api_is_not_g2_acceptance",
+          "tests/test_acceptance_completion_scheduler_v1.py::test_real_source_ai_progress_can_complete_85_without_faking_acoustics"
+        ],
+        "depends_on": []
+      },
+      "source": {
+        "original_commit": "6c8db7065014af9d546e3278df36202f2ce10d92",
+        "blob": "f9374f62e41e6966cf472b228c2795169df82186",
+        "sha256": "acdb2cfd05c5f92e6258aaf5df91c3b7dd20ff0a81d9bffac50769659923c25a",
+        "fixed_sha256": "4ae66f4da14608150f50009e4adc8bd94acdaec5cf47b184c5c15d2734e112a7",
+        "lines": [
+          466,
+          471
+        ]
+      },
+      "expected": "Hold non-integer G2 agreement counts while valid G3 lanes continue.",
+      "test_file": "tests/test_yoga6_g2_integer_count_v2.py",
+      "fail": "test_boolean_agreement_count_is_held",
+      "pass": "test_integer_agreement_count_is_preserved",
+      "origin": {
+        "kind": "g2g3_engineering_requirement",
+        "reference": "G2_INDEPENDENT_SOURCE_AI"
+      },
+      "authorization": "reviewed_local_offline_code_only",
+      "provider": {
+        "codex_launches": 0,
+        "gemini_browser_sends": 0,
+        "paid_gemini_api_calls": 0
+      },
+      "retry": {
+        "max_attempts": 1,
+        "uncertain_dispatch": "quarantine",
+        "failed_proof": "quarantine"
+      }
+    },
+    {
+      "task": {
+        "id": "quarantine_integer_count",
+        "title": "Hold non-integer historical claim, Send and API counters without replay.",
+        "lane": "offline_patch",
+        "target": "selenium_pipeline/development_acceptance_frontier_v1.py",
+        "input": {
+          "file": "quarantine_integer_count.diff",
+          "sha256": "7a8fc54407dfad0fe2482cbb9b469856d306cfb41cb70ccf22dc829e831272e0"
+        },
+        "test": {
+          "file": "quarantine_integer_count_contract.py",
+          "sha256": "5db842a0a87d19f3ca3a0c46fb076305fead3d5c42aa455fff02baf12788b47f"
+        },
+        "regressions": [
+          "tests/test_development_acceptance_frontier_v1.py"
+        ],
+        "depends_on": []
+      },
+      "source": {
+        "original_commit": "6c8db7065014af9d546e3278df36202f2ce10d92",
+        "blob": "cbc826c8560113e3ae7b9e9ef4e428e690cd7149",
+        "sha256": "4bb6ba250dc4dc4b3cf5ddcc6ae4986f1d72dac83c22f3e38387e3fc2bcb9981",
+        "fixed_sha256": "78ae3f428b9c4ad13a76f29d3b51c865f2b9bccfa47adc1a53ef81baa6f41238",
+        "lines": [
+          271,
+          280
+        ]
+      },
+      "expected": "Hold non-integer historical claim, Send and API counters without replay.",
+      "test_file": "tests/test_yoga6_quarantine_integer_count_v2.py",
+      "fail": "test_boolean_claim_and_send_counters_are_held",
+      "pass": "test_integer_claims_still_stage_source_test_evidence",
+      "origin": {
+        "kind": "architecture_audit",
+        "reference": "WORK v3 root cause 3: historical provider attribution"
+      },
+      "authorization": "reviewed_local_offline_code_only",
+      "provider": {
+        "codex_launches": 0,
+        "gemini_browser_sends": 0,
+        "paid_gemini_api_calls": 0
+      },
+      "retry": {
+        "max_attempts": 1,
+        "uncertain_dispatch": "quarantine",
+        "failed_proof": "quarantine"
+      }
+    }
+  ]
+}

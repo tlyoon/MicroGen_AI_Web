@@ -1,0 +1,1296 @@
+{
+  "schema_version": 1,
+  "captured_date": "2026-12-01",
+  "main_commit_sha": "1127774ab6a37463f9887e3bc49f4d8f2f8083e1",
+  "description": "Lossless identities of reviewed recoveries already integrated in main; adding entries is allowed, silently removing/disabling or changing these IDs requires deliberate baseline revision with separate review.",
+  "entries": [
+    {
+      "id": "ACADEMIC_EVIDENCE_FRONTIER_STALL_RECOVERY_20261128",
+      "match_type": "academic_evidence_frontier_recovery",
+      "signature": "G2G3_TECHNICAL_QUEUE_EXHAUSTED_WITH_OPEN_INDEPENDENT_ACCEPTANCE_GATES",
+      "mechanism": "TRACK_VERIFIED_ACCEPTANCE_DELTA_AND_STAGE_ONE_SHA_PINNED_RECOVERY",
+      "handler": "NORMAL_SHA_PINNED_ACCEPTANCE_PROGRESS_AND_QUARANTINE_ESCALATION",
+      "enabled": true
+    },
+    {
+      "id": "ACADEMIC_FRONTIER_PARTIAL_G2_EVIDENCE_RECOVERY_20261129",
+      "match_type": "academic_evidence_frontier_recovery",
+      "signature": "G2_SOURCE_EVIDENCE_HELD_WITH_INDEPENDENT_G3_RESULTS",
+      "mechanism": "PRESERVE_G2_HIGH_WATER_AND_CONTINUE_VERIFIED_ZERO_SEND_WORK",
+      "handler": "NORMAL_SHA_PINNED_ACCEPTANCE_PROGRESS_AND_QUARANTINE_ESCALATION",
+      "enabled": true
+    },
+    {
+      "id": "AUTONOMOUS_CODE_CANDIDATE_PROMOTION_20261127",
+      "match_type": "autonomous_verified_candidate_promotion",
+      "signature": "SOURCE_TESTED_CODE_JOB_STOPS_BEFORE_GITHUB_PR_WINDOWS_CI",
+      "mechanism": "JOURNAL_CAS_BRANCH_PR_EXACT_CI_MERGE_AND_DEPLOY_GATE",
+      "handler": "NORMAL_EXACT_HEAD_SOURCE_VERIFIED_PR_AND_CI_PROMOTION",
+      "enabled": true
+    },
+    {
+      "id": "AUTONOMOUS_CODE_GUARDED_DUAL_WINDOWS_DEPLOY_20261127",
+      "match_type": "autonomous_certified_code_candidate_deployment",
+      "signature": "MERGED_AND_WINDOWS_CI_CERTIFIED_MODEL_CODE_AWAITS_GUARDED_PRODUCTION_CUTOVER",
+      "mechanism": "PIN_MERGED_TREE_GUARD_BOTH_WINDOWS_DAEMONS_AND_CONTINUE",
+      "handler": "NORMAL_BOTH_WINDOWS_WORKERS_GUARDED_CERTIFIED_CUTOVER",
+      "enabled": true
+    },
+    {
+      "id": "AUTONOMOUS_CODE_NEXT_SOURCE_PINNED_JOB_20261127",
+      "match_type": "autonomous_independent_test_job_selection",
+      "signature": "CODE_AUTHOR_RUNNING_WITHOUT_NEW_SOURCE_PINNED_ELIGIBLE_JOB",
+      "mechanism": "STAGE_APPROVED_TEST_SHA_TO_DISTINCT_GIT_WORKTREE_ONCE",
+      "handler": "NORMAL_STAGED_NEXT_SOURCE_PINNED_INDEPENDENT_CODE_TASK",
+      "enabled": true
+    },
+    {
+      "id": "AUTONOMOUS_CODE_ORIGINAL_CRLF_PROOF_20261127",
+      "match_type": "autonomous_verified_candidate_promotion",
+      "signature": "WINDOWS_CRLF_ONLY_PROMOTION_SOURCE_HELD_AFTER_ORIGINAL_PYTEST",
+      "mechanism": "VERIFY_PINNED_ORIGINAL_AND_RECONCILE_CRLF_ONLY_CURRENT_MAIN",
+      "handler": "NORMAL_EXACT_HEAD_SOURCE_VERIFIED_PR_AND_CI_PROMOTION",
+      "enabled": true
+    },
+    {
+      "id": "AUTONOMOUS_G2G3_REQUIREMENT_TEST_FACTORY_20261127",
+      "match_type": "autonomous_g2g3_requirement_test_derivation",
+      "signature": "G2_G3_QA_GAPS_PERSIST_WHILE_REVIEWED_SOURCE_JOB_CATALOG_EXHAUSTED",
+      "mechanism": "PIN_CHECKPOINT_AND_GENERATE_INDEPENDENT_TECHNICAL_TEST_ONCE",
+      "handler": "NORMAL_SOURCE_GROUNDED_TEST_COMPILER_AND_ONE_CLAIM_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "AUTONOMOUS_MAIN_TRACKED_TEST_CATALOG_RENEWAL_20261127",
+      "match_type": "autonomous_independent_test_job_selection",
+      "signature": "SOURCE_PINNED_CATALOG_EXHAUSTED_LOCAL_COPY_WHILE_REVIEWED_GIT_MAIN_ADVANCES",
+      "mechanism": "ADMIT_CLEAN_MAIN_TRACKED_CATALOG_SPECS_NO_REPLAY",
+      "handler": "NORMAL_STAGED_NEXT_SOURCE_PINNED_INDEPENDENT_CODE_TASK",
+      "enabled": true
+    },
+    {
+      "id": "CH11_EXPLICIT_NARRATED_VIDEO_ONLY_RECOVERY",
+      "match_type": "narrated_mp4_stage_only",
+      "signature": "EXPLICIT_USER_SCOPED_NARRATED_MP4_WITHOUT_HIGHLIGHT_QA",
+      "mechanism": "SOURCE_QA_SYNC_HASH_VERIFIED_VIDEO_PROMOTION_NO_G3_RELEASE",
+      "handler": "NORMAL_EXPLICIT_NARRATED_MP4_SCOPE",
+      "enabled": true
+    },
+    {
+      "id": "CH11_RICH_MAPPING_PRESEND_ROUTING",
+      "match_type": "presend_capability_repair",
+      "signature": "RICH_MAPPING_SOURCE_BOUND_UI_PREFLIGHT_BEFORE_SEND",
+      "mechanism": "TASK_SCOPED_REGISTERED_OWNED_UI_MODEL_FALLBACK_NO_SEND",
+      "handler": "NORMAL_EXISTING_OWNED_GEMINI_ACCOUNT_CAPABILITY_PREFLIGHT",
+      "enabled": true
+    },
+    {
+      "id": "CH11_SAME_GEOMETRY_UNRELATED_CAPTION_TEXT",
+      "match_type": "caption_identity_parity",
+      "signature": "CH11_SAME_BBOX_DIFFERENT_CAPTION_TEXT_FALSE_ACCEPT",
+      "mechanism": "REQUIRE_EXACT_SOURCE_WORDS_AND_FIGURE_ID_FOR_EQUAL_BBOX",
+      "handler": "NORMAL_REAL_SOURCE_FIGURE_CAPTION_CROSS_PARSER_CHECK",
+      "enabled": true
+    },
+    {
+      "id": "CH11_UNRELEASED_PREVIEW_PDF_TEXT_PARSER_DRIFT_20261123",
+      "match_type": "ch11_stage_only_pdf_text_parity",
+      "signature": "STAGE_ONLY_NARRATED_MP4_DERIVED_PDF_TEXT_HASH_DRIFT",
+      "mechanism": "VERIFY_EXACT_STAGE_ONLY_SOURCE_WAV_PREVIEW_NO_RELEASE",
+      "handler": "NORMAL_STRICT_UNRELEASED_VIDEO_PREVIEW_TEXT_ABI_RECOVERY",
+      "enabled": true
+    },
+    {
+      "id": "CH11_V3_PRESEND_GEMINI_BROWSER_FAMILY_RECOVERY",
+      "match_type": "presend_capability_repair",
+      "signature": "V3_CHAPTER_RUNNER_FLASH_PREFLIGHT_BLOCKS_VERIFIED_DYNAMIC_ROUTE",
+      "mechanism": "TASK_SCOPED_REGISTERED_OWNED_UI_MODEL_FALLBACK_NO_SEND",
+      "handler": "NORMAL_EXISTING_OWNED_GEMINI_ACCOUNT_CAPABILITY_PREFLIGHT",
+      "enabled": true
+    },
+    {
+      "id": "CI_MERGED_OLD_DAEMON_REENTRY_20261127",
+      "match_type": "ci_merged_old_daemon_cutover_reentry",
+      "signature": "GITHUB_MAIN_ADVANCED_WHILE_ORIGINAL_CI_DEPLOY_DAEMON_STOPPED",
+      "mechanism": "VERIFY_ONE_MERGED_TESTED_PROMOTION_AND_RESTART_ONLY_OLD_OWNER",
+      "handler": "NORMAL_FIVE_MINUTE_NATIVE_WATCHDOG_WITH_ONE_CI_MERGE_IDENTITY_BRIDGE",
+      "enabled": true
+    },
+    {
+      "id": "CODEX_READONLY_AUTHORIZED_PATCH_HANDOFF",
+      "match_type": "code_authoring_handoff",
+      "signature": "HOST_READONLY_USE_AUTHORIZED_ATOMIC_CODE_HANDOFF",
+      "mechanism": "ADMIT_PINNED_EXTERNAL_CODE_BLOBS_TEST_IN_ISOLATED_WORKTREE",
+      "handler": "NORMAL_AUTHORIZED_SOURCE_PATCH_HANDOFF",
+      "enabled": true
+    },
+    {
+      "id": "CURRENT_HEAD_SAFE_FORMAT_RECOVERY",
+      "match_type": "head_patch_format",
+      "signature": "CUMULATIVE_HEAD_PATCH_HAS_SAFE_COSMETIC_WHITESPACE",
+      "mechanism": "NORMALIZE_AST_INVARIANT_PYTHON_EOF_AND_SINGLE_MARKDOWN_SPACE",
+      "handler": "NORMAL_WINDOWS_CUMULATIVE_PATCH_FORMAT_PREFLIGHT",
+      "enabled": true
+    },
+    {
+      "id": "G2_ACADEMIC_FRESH_SINGLE_SEND",
+      "match_type": "selection_action",
+      "signature": "FRESH_FIRST_ATTEMPT",
+      "mechanism": "ORIGINAL_SOURCE_BOUND_ONE_SHOT_ACADEMIC_GEMINI",
+      "handler": "NORMAL_SOURCE_BOUND_G2_SUPERVISOR_AND_QUEUE",
+      "enabled": true
+    },
+    {
+      "id": "G2_ACADEMIC_SAVED_REPLY",
+      "match_type": "selection_action",
+      "signature": "RECONCILE_PRIOR_RESPONSE_NO_SEND",
+      "mechanism": "SHA_LOCKED_SOURCE_CITATION_DOWNGRADE_AND_LOCAL_REPLY_RECONCILIATION",
+      "handler": "NORMAL_SOURCE_BOUND_G2_SUPERVISOR_AND_QUEUE",
+      "enabled": true
+    },
+    {
+      "id": "G2_ACOUSTIC_DEFERRED",
+      "match_type": "supervisor_status",
+      "signature": "G2_MEDIA_GENERATED_AWAITING_INDEPENDENT_ACOUSTIC_QA",
+      "mechanism": "INDEPENDENT_ACOUSTIC_AND_VIDEO_ACCEPTANCE_REQUIRED",
+      "handler": "NORMAL_SOURCE_BOUND_G2_SUPERVISOR_AND_QUEUE",
+      "enabled": true
+    },
+    {
+      "id": "G2_BEAMER_COUNTER_LAYOUT_RECOVERY",
+      "match_type": "slide_layout_repair",
+      "signature": "LEGACY_BEAMER_TOP_EDGE_SLIDE_COUNTER",
+      "mechanism": "INSET_BEAMER_COUNTER_TWO_PASS_PHYSICAL_PROOF",
+      "handler": "NORMAL_BEAMER_HEADLINE_GEOMETRY_RECOVERY",
+      "enabled": true
+    },
+    {
+      "id": "G2_CERTIFIED_UNSENT",
+      "match_type": "selection_action",
+      "signature": "PREPARED_UNSENT_NO_DUPLICATE",
+      "mechanism": "VERIFY_OLD_EXCLUSIVE_CLAIM_AND_CERTIFIED_NO_SEND",
+      "handler": "NORMAL_SOURCE_BOUND_G2_SUPERVISOR_AND_QUEUE",
+      "enabled": true
+    },
+    {
+      "id": "G2_DISTINCT_NEW_UTC_DAY_SCIENCE_GRANT_NO_REPLAY_20261128",
+      "match_type": "g2_explicit_scoped_science_capacity",
+      "signature": "G2_PREVIOUS_UTC_DAY_SCOPE_GRANT_MUST_NOT_STRAND_DISTINCT_NEW_DAY",
+      "mechanism": "PIN_FRESH_ONE_SCOPE_TWO_PASS_BUDGET_WITHOUT_OLD_SEND_REPLAY",
+      "handler": "NORMAL_SCOPED_USER_APPROVED_G2_FINITE_SELENIUM_TWO_PASS",
+      "enabled": true
+    },
+    {
+      "id": "G2_DISTINCT_ONE_UTTERANCE_SOURCE_QUOTE_REVIEW_20261123",
+      "match_type": "g2_distinct_focused_source_review",
+      "signature": "HISTORIC_FULL_SLIDE_SEND_UNCERTAIN_NEEDS_NEW_SOURCE_MATH_TASK",
+      "mechanism": "ADMIT_ONE_QUOTE_ONE_UTTERANCE_REVIEW_WITH_OWN_CLAIM_AND_QA",
+      "handler": "NORMAL_SOURCE_GROUNDED_DISTINCT_REVIEW_ADMISSION",
+      "enabled": true
+    },
+    {
+      "id": "G2_DISTINCT_RANKED_SOURCE_REVIEW_INPUT_V3_20261124",
+      "match_type": "g2_ranked_source_review_candidate",
+      "signature": "G2_LEGACY_TITLE_TARGET_MISMATCH_NEEDS_NEW_PHYSICAL_TARGET_REVIEW_INPUT",
+      "mechanism": "PIN_SEPARATE_RANKED_SOURCE_REVIEW_JOB_WITHOUT_REPLAY_OR_APPROVAL",
+      "handler": "NORMAL_G2_PIN_DISTINCT_RANKED_SOURCE_REVIEW_INPUT_NO_SEND",
+      "enabled": true
+    },
+    {
+      "id": "G2_EXACT_DIMENSIONAL_ADDITION_RULE_TOPIC_HINT",
+      "match_type": "source_mapping_repair",
+      "signature": "SPOKEN_DIMENSIONAL_ADDITION_RULE_TOPICAL_PARAPHRASE",
+      "mechanism": "EXACT_VISIBLE_DIMENSIONAL_ADDITION_RULE_REVIEW_HINT_ONLY",
+      "handler": "NORMAL_VERIFIED_ELEMENT_RANKER",
+      "enabled": true
+    },
+    {
+      "id": "G2_EXPLICIT_SCOPE_TWO_PASS_20261125",
+      "match_type": "g2_explicit_scoped_science_capacity",
+      "signature": "G2_NEW_DISTINCT_SCIENCE_SCOPE_USER_AUTHORIZED_AFTER_FINITE_CAP",
+      "mechanism": "PIN_FRESH_ONE_SCOPE_TWO_PASS_BUDGET_WITHOUT_OLD_SEND_REPLAY",
+      "handler": "NORMAL_SCOPED_USER_APPROVED_G2_FINITE_SELENIUM_TWO_PASS",
+      "enabled": true
+    },
+    {
+      "id": "G2_FOCUSED_SOURCE_TARGET_AUDIT_20261124",
+      "match_type": "g2_focused_source_target_preflight",
+      "signature": "G2_DISTINCT_FOCUSED_SOURCE_TARGET_CAN_DIFFER_FROM_NARRATION_RANK",
+      "mechanism": "IMMUTABLY_WITNESS_ORIGINAL_SOURCE_AND_FLAG_TARGET_MISMATCH_NO_SEND",
+      "handler": "NORMAL_G2_STAGE_ORIGINAL_SOURCE_TARGET_RANK_WITNESS_NO_SEND",
+      "enabled": true
+    },
+    {
+      "id": "G2_G3_COMPLETION_DRIVEN_SAFE_SCHEDULER_20261124",
+      "match_type": "completion_driven_acceptance_scheduler",
+      "signature": "G2_G3_INDEPENDENT_WORK_STRANDED_WHEN_ONE_ACCEPTANCE_GATE_BLOCKED",
+      "mechanism": "CONTINUE_ALL_ZERO_SEND_WORKSTREAMS_PIN_GATES_AND_HOLD_MODEL_BUDGET",
+      "handler": "NORMAL_G2_G3_COMPLETION_GATES_SOURCE_ONLY_AUTOFORWARD",
+      "enabled": true
+    },
+    {
+      "id": "G2_G3_SOURCE_READY_OFFLINE_DISPATCH_20261126",
+      "match_type": "g2_g3_source_eligible_dispatch",
+      "signature": "G2_G3_READONLY_SUPERVISOR_HAS_NO_NEW_VALID_HANDOFF_PLANS",
+      "mechanism": "STAGE_REAL_PENDING_G2_SOURCE_PREFLIGHT_HOLD_G3_INDEPENDENT_QA",
+      "handler": "NORMAL_STAGE_G2_SOURCE_PREFLIGHT_KEEP_G3_SCIENCE_ON_HOLD",
+      "enabled": true
+    },
+    {
+      "id": "G2_GEOMETRY_DEFERRED",
+      "match_type": "supervisor_status",
+      "signature": "G2_SOURCE_REVIEW_PASSED_COMPLEX_ELEMENT_AUDIO_ROUTE_REQUIRED",
+      "mechanism": "SOURCE_GEOMETRY_EVIDENCE_NOT_UNIQUELY_RESOLVED",
+      "handler": "NORMAL_SOURCE_BOUND_G2_SUPERVISOR_AND_QUEUE",
+      "enabled": true
+    },
+    {
+      "id": "G2_HISTORICAL_OWNED_REQUEST_ZERO_CAPTURE_20261126",
+      "match_type": "g2_owned_request_outcome_reconciliation",
+      "signature": "G2_UNCERTAIN_ORIGINAL_REQUEST_MISTAKEN_FOR_FRESH_SEND",
+      "mechanism": "PIN_OLD_SEND_AND_ZERO_CAPTURE_HOLD_REVIEW_NO_REPLAY",
+      "handler": "NORMAL_PIN_HISTORICAL_G2_REPLY_CAPTURE_AND_HOLD_NO_REPLAY",
+      "enabled": true
+    },
+    {
+      "id": "G2_LITERAL_SPOKEN_MATH_RANKING",
+      "match_type": "source_mapping_repair",
+      "signature": "SPOKEN_LITERAL_OPERATOR_VS_RENDERED_MATH_SYMBOL",
+      "mechanism": "EXACT_PHYSICAL_PDF_OPERATOR_ALIAS_RANKING_HINT_ONLY",
+      "handler": "NORMAL_VERIFIED_ELEMENT_RANKER",
+      "enabled": true
+    },
+    {
+      "id": "G2_NEON_HIGH_DISTINCT_TWO_PDF_MODEL_REQUALIFICATION",
+      "match_type": "presend_capability_repair",
+      "signature": "G2_NEW_NEON_HIGH_MODEL_AFTER_RETIRED_PRO_PDF_CLAIMS",
+      "mechanism": "ONE_NEW_IMMUTABLE_NEON_HIGH_TWO_PDF_SEND_THEN_SOURCE_ONLY_RECONCILIATION",
+      "handler": "NORMAL_EXISTING_OWNED_GEMINI_ACCOUNT_CAPABILITY_PREFLIGHT",
+      "enabled": true
+    },
+    {
+      "id": "G2_OFFLINE_SOURCE_READINESS",
+      "match_type": "offline_dependency",
+      "signature": "DEFERRED_SYNTHETIC_PDF_CAPABILITY_EXHAUSTED_NO_RESEND",
+      "mechanism": "SHA_BOUND_INDEPENDENT_OFFLINE_SOURCE_READINESS_ONCE",
+      "handler": "NORMAL_G2_INDEPENDENT_SOURCE_READINESS",
+      "enabled": true
+    },
+    {
+      "id": "G2_ORIGINAL_TYPED_PRESEND_UNSENT_SAME_WINDOW",
+      "match_type": "source_review_claim",
+      "signature": "G2_TYPED_PRESEND_UNSENT_REUSE_EXACT_ORIGINAL_WINDOW",
+      "mechanism": "RESUME_ONLY_ORIGINAL_CERTIFIED_UNSENT_CLAIM_ONCE",
+      "handler": "NORMAL_ORIGINAL_G2_HISTORICAL_CLAIM_PREVENT_NEW_SEND",
+      "enabled": true
+    },
+    {
+      "id": "G2_ORIGINAL_UNRECORDED_DISPATCH_CLAIM",
+      "match_type": "source_review_claim",
+      "signature": "G2_PREFLIGHT_FALSE_FRESH_WITH_HISTORICAL_REQUEST_WINDOW",
+      "mechanism": "RECONCILE_OWNED_CLAIM_BEFORE_ANY_NEW_SOURCE_SEND",
+      "handler": "NORMAL_ORIGINAL_G2_HISTORICAL_CLAIM_PREVENT_NEW_SEND",
+      "enabled": true
+    },
+    {
+      "id": "G2_OWNED_THINKING_NESTED_MENU_LATE_HYDRATION",
+      "match_type": "presend_capability_repair",
+      "signature": "OWNED_THINKING_SUBMENU_OPTIONS_HYDRATE_AFTER_EXPANDER_NO_SEND",
+      "mechanism": "BOUNDED_SAME_OWNED_THINKING_SUBMENU_RECHECK_NO_SEND",
+      "handler": "NORMAL_EXISTING_OWNED_GEMINI_ACCOUNT_CAPABILITY_PREFLIGHT",
+      "enabled": true
+    },
+    {
+      "id": "G2_PDF_SPATIALLY_WITNESSED_FRACTION_REVIEW",
+      "match_type": "source_mapping_repair",
+      "signature": "SPLIT_PDF_NUMERATOR_DENOMINATOR_OR_SUPERSCRIPT_UNRANKED",
+      "mechanism": "ORIGINAL_PDF_LITERAL_STACKED_FRACTION_REVIEW_TARGET_ONLY",
+      "handler": "NORMAL_VERIFIED_ELEMENT_RANKER",
+      "enabled": true
+    },
+    {
+      "id": "G2_PROVIDER_DEFERRED",
+      "match_type": "supervisor_status",
+      "signature": "G2_PROVIDER_HEALTH_DEFERRED_NO_NEW_SOURCE_SEND",
+      "mechanism": "AWAIT_VERIFIED_NEWER_SOURCE_FREE_MODEL_RESPONSE",
+      "handler": "NORMAL_SOURCE_BOUND_G2_SUPERVISOR_AND_QUEUE",
+      "enabled": true
+    },
+    {
+      "id": "G2_RANKED_V3_FINITE_SELENIUM_SCIENCE_HANDOFF_20261124",
+      "match_type": "g2_ranked_v3_owned_science_handoff",
+      "signature": "G2_RANKED_V3_REVIEW_INPUT_NEEDS_DISTINCT_NEON_MODEL_CLAIM",
+      "mechanism": "BIND_ORIGINAL_RANKED_INPUT_TO_OWNED_FINITE_SELENIUM_SCIENCE_REVIEW",
+      "handler": "NORMAL_G2_V3_FINITE_OWNED_SELENIUM_SCIENCE_REVIEW_HANDOFF",
+      "enabled": true
+    },
+    {
+      "id": "G2_RANKED_V3_GENUINE_TWO_PASS_SOURCE_AI_BRIDGE_20261124",
+      "match_type": "g2_ranked_v3_two_pass_consensus",
+      "signature": "G2_RANKED_V3_INITIAL_CHALLENGE_EVIDENCE_NOT_IN_SOURCE_AI_LEDGER",
+      "mechanism": "REVALIDATE_ACTUAL_V3_TWO_MODEL_PASSES_AND_COUNT_ONLY_NEW_AGREEMENTS",
+      "handler": "NORMAL_G2_ADMIT_ACTUAL_V3_TWO_PASS_SOURCE_AI_AGREEMENTS",
+      "enabled": true
+    },
+    {
+      "id": "G2_REAL_SOURCE_DIMENSIONAL_FORMULA_QUOTE_COVERAGE_20261129",
+      "match_type": "g2_formula_source_citation_priority",
+      "signature": "G2_SOURCE_QUOTE_SELECTED_BEFORE_COMPLETE_VISIBLE_MATH_FORMULA",
+      "mechanism": "RANK_SOURCE_SHA_WITNESSED_FORMULA_COMPLETE_PDF_SPAN_NO_ACCEPTANCE",
+      "handler": "NORMAL_G2_SOURCE_VERIFIED_FORMULA_QUOTE_RANKING",
+      "enabled": true
+    },
+    {
+      "id": "G2_SOURCE_GATE_DEFERRED",
+      "match_type": "supervisor_status",
+      "signature": "G2_AUTONOMOUS_SUPERVISOR_SOURCE_GATE_BLOCKED",
+      "mechanism": "ORIGINAL_SOURCE_SHA_OR_PROVENANCE_OR_APPROVAL_BLOCKED",
+      "handler": "NORMAL_SOURCE_BOUND_G2_SUPERVISOR_AND_QUEUE",
+      "enabled": true
+    },
+    {
+      "id": "G2_SOURCE_REVIEW_FROM_VERIFIED_NEON_HIGH_PDF",
+      "match_type": "selection_action",
+      "signature": "G2_NEW_SOURCE_REVIEW_AFTER_VERIFIED_NEON_HIGH_TWO_PDF",
+      "mechanism": "SELECT_ONE_UNATTEMPTED_SOURCE_SLIDE_WITH_NEON_HIGH_WITNESS",
+      "handler": "NORMAL_SOURCE_BOUND_G2_SUPERVISOR_AND_QUEUE",
+      "enabled": true
+    },
+    {
+      "id": "G2_SOURCE_VERIFIED_FINITE_AUTONOMOUS_RECOVERY_FORWARD_20261123",
+      "match_type": "autonomous_recovery_continuation",
+      "signature": "G2_VERIFIED_FOCUSED_REVIEW_SHOULD_AUTOMATICALLY_ADVANCE",
+      "mechanism": "RESERVE_FINITE_SOURCE_BOUND_WORK_RECOVER_CHECKPOINT_AND_FORWARD",
+      "handler": "NORMAL_BOUNDED_SOURCE_VERIFIED_RECOVERY_FORWARD_CONTROLLER",
+      "enabled": true
+    },
+    {
+      "id": "G2_SUPERVISOR_NEON_HIGH_SOURCE_HEALTH_ADMISSION",
+      "match_type": "supervisor_status",
+      "signature": "G2_SUPERVISOR_ADMIT_VERIFIED_NEON_HIGH_MODEL_SOURCE_REVIEW",
+      "mechanism": "REVERIFY_DISTINCT_NEON_HIGH_PDF_PROOF_BEFORE_FRESH_ONE_SEND",
+      "handler": "NORMAL_SOURCE_BOUND_G2_SUPERVISOR_AND_QUEUE",
+      "enabled": true
+    },
+    {
+      "id": "G2_SYNTHETIC_TWO_PDF_CAPABILITY",
+      "match_type": "selection_action",
+      "signature": "SYNTHETIC_DUAL_PDF_CAPABILITY_PROBE",
+      "mechanism": "OWNED_TWO_SYNTHETIC_PDF_SOURCE_MODALITY_TEST_ONCE_ONLY",
+      "handler": "NORMAL_SOURCE_BOUND_G2_SUPERVISOR_AND_QUEUE",
+      "enabled": true
+    },
+    {
+      "id": "G2_V1_SYNTHETIC_PDF_MODEL_PRESEND_GUARD",
+      "match_type": "presend_capability_repair",
+      "signature": "V1_DUAL_PDF_CLAIM_BURNED_ON_RETIRED_GEMINI_MODEL",
+      "mechanism": "REQUIRE_EXACT_OWNED_MODEL_THINKING_BEFORE_V1_SYNTHETIC_CLAIM",
+      "handler": "NORMAL_EXISTING_OWNED_GEMINI_ACCOUNT_CAPABILITY_PREFLIGHT",
+      "enabled": true
+    },
+    {
+      "id": "G2_VERIFIED_PRIMARY_PROFILE_REPAIR_TWO_PDF_V2",
+      "match_type": "selection_action",
+      "signature": "SYNTHETIC_DUAL_PDF_AFTER_VERIFIED_PRIMARY_PROFILE_REPAIR",
+      "mechanism": "ONE_FRESH_TWO_PDF_OWNED_READBACK_AFTER_DISTINCT_PROFILE_REPAIR",
+      "handler": "NORMAL_SOURCE_BOUND_G2_SUPERVISOR_AND_QUEUE",
+      "enabled": true
+    },
+    {
+      "id": "G2_WRAPPED_OWNED_RESPONSE",
+      "match_type": "selection_action",
+      "signature": "RECOVER_WRAPPED_SAVED_REPLY_NO_SEND",
+      "mechanism": "EXACT_OWNED_JSON_ENVELOPE_AND_DOWNGRADE_ONLY_SOURCE_RECONCILIATION",
+      "handler": "NORMAL_SOURCE_BOUND_G2_SUPERVISOR_AND_QUEUE",
+      "enabled": true
+    },
+    {
+      "id": "G3_CROSS_SECTION_BROWSER_REVIEW_AUTOFORWARD_V71",
+      "match_type": "g3_multisection_autoforward",
+      "signature": "G3_ONE_SECTION_REVIEW_ENDS_WITH_OTHER_ELIGIBLE_SOURCE_WORK",
+      "mechanism": "FINITE_GLOBAL_SOURCE_PINNED_BROWSER_DISPATCH_REUSE_AND_RESUME",
+      "handler": "NORMAL_SOURCE_PINNED_MULTISECTION_BROWSER_RECOVERY_CAMPAIGN",
+      "enabled": true
+    },
+    {
+      "id": "G3_DISTINCT_ONE_UTTERANCE_TWO_PASS_SCIENCE_REVIEW_20261123",
+      "match_type": "g3_distinct_semantic_science",
+      "signature": "G3_DISTINCT_ORIGINAL_UTTERANCE_NEEDS_TWO_INDEPENDENT_SOURCE_REVIEWS",
+      "mechanism": "ONCE_ONLY_NEON_SCIENCE_PASSES_WITH_BOUND_SOURCE_CLAIMS_AND_NO_RELEASE",
+      "handler": "NORMAL_G3_TWO_PASS_SOURCE_GROUNDED_SEMANTIC_REVIEW",
+      "enabled": true
+    },
+    {
+      "id": "G3_DISTINCT_SEMANTIC_SOURCE_QA_TASK_ADMISSION_20261123",
+      "match_type": "g3_semantic_source_repair",
+      "signature": "G3_REJECTED_QUOTE_WORKLIST_NEEDS_INDEPENDENT_SOURCE_SEMANTIC_QA",
+      "mechanism": "VERIFY_ORIGINAL_CLAIM_AND_STAGE_DISTINCT_SPOKEN_SOURCE_QA_TASK",
+      "handler": "NORMAL_G3_DISTINCT_UTTERANCE_SOURCE_SEMANTIC_QA_ADMISSION",
+      "enabled": true
+    },
+    {
+      "id": "G3_DOUBLE_UNRESOLVED_SCIENCE_CONTEXT_SOURCE_REPAIR_20261123",
+      "match_type": "g3_semantic_context_recovery",
+      "signature": "G3_TWO_SOURCE_REVIEWERS_FOUND_AN_EXACT_BUT_IRRELEVANT_QUOTE",
+      "mechanism": "RECLASSIFY_TWO_UNRESOLVED_VERDICTS_AND_RETRIEVE_DISTINCT_PDF_CONTEXT",
+      "handler": "NORMAL_G3_SCIENTIFIC_REVIEW_CONTEXT_RETRIEVAL",
+      "enabled": true
+    },
+    {
+      "id": "G3_FINITE_BROWSER_SCIENCE_RESPONSE_WALL_20261124",
+      "match_type": "g3_owned_browser_wall_recovery",
+      "signature": "OWNED_NEON_HIGH_REGISTERED_SEND_STALLED_NO_MODEL_TEXT_FOR_650_SECONDS",
+      "mechanism": "SCOPE_G3_GEMINI_RESPONSE_HARD_MAX_180_AND_QUARANTINE_UNCERTAIN",
+      "handler": "NORMAL_G3_FINITE_SOURCE_BROWSER_RESPONSE_WINDOW",
+      "enabled": true
+    },
+    {
+      "id": "G3_FINITE_CAMPAIGN_CAP_REENTRY_20261124",
+      "match_type": "g3_finite_campaign_cap_reentry",
+      "signature": "G3_IMMUTABLE_CAMPAIGN_RESTARTED_WITH_STRICTER_SEND_BUDGET",
+      "mechanism": "PRESERVE_ORIGINAL_CAMPAIGN_HEADER_APPLY_STRICTER_RUN_CAP_NO_REPLAY",
+      "handler": "NORMAL_G3_REUSE_ORIGINAL_FINITE_CAMPAIGN_WITH_TIGHTER_EFFECTIVE_CAP",
+      "enabled": true
+    },
+    {
+      "id": "G3_HEALTH_HOLD_CONTINUE_OTHER_SOURCES_20261124",
+      "match_type": "g3_blocked_source_auto_skip",
+      "signature": "G3_SOURCE_HEALTH_BLOCKED_ONE_SUBSECTION_PREMATURELY_STOPPED_OTHER_WORK",
+      "mechanism": "CONTINUE_DISTINCT_SOURCE_AFTER_HEALTH_HOLD_WITHOUT_NEW_SEND",
+      "handler": "NORMAL_G3_KEEP_PROCESSING_OTHER_SOURCES_AFTER_HEALTH_HOLD",
+      "enabled": true
+    },
+    {
+      "id": "G3_INDEPENDENT_LONG_HORIZON_SOURCE_AUTOFORWARD_20261125",
+      "match_type": "long_horizon_g3_source_continuation",
+      "signature": "G2_MODEL_SEND_HELD_G3_SOURCE_WORK_MUST_AUTONOMOUSLY_CONTINUE",
+      "mechanism": "RESUME_INDEPENDENT_G3_SOURCE_ONLY_SCOPES_WITH_IMMUTABLE_CHECKPOINTS",
+      "handler": "NORMAL_ISOLATED_G3_SOURCE_ONLY_LONG_HORIZON_WORKER",
+      "enabled": true
+    },
+    {
+      "id": "G3_JUST_IN_TIME_TWO_PASS_MODEL_SEND_RESERVATION_20261125",
+      "match_type": "g3_just_in_time_science_send_reservation",
+      "signature": "G3_INITIAL_UNCERTAIN_PREMATURELY_RESERVED_CHALLENGE_SEND",
+      "mechanism": "RESERVE_INDIVIDUAL_G3_SCIENCE_PASSES_AFTER_SAVED_SOURCE_RESPONSE",
+      "handler": "NORMAL_G3_RESERVE_CHALLENGE_ONLY_AFTER_AUTHENTICATED_INITIAL_REVIEW",
+      "enabled": true
+    },
+    {
+      "id": "G3_LEGACY_STATIC_MP4_NO_VISUAL_HIGHLIGHTS",
+      "match_type": "g3_legacy_visual_recovery",
+      "signature": "G3_LEGACY_STATIC_MP4_SOURCE_BOUND_REBUILD",
+      "mechanism": "VERIFY_REAL_ENCODED_FRAMES_STAGE_IMMUTABLE_ISOLATED_REBUILD",
+      "handler": "NORMAL_G3_SOURCE_PINNED_ISOLATED_HIGHLIGHT_REBUILD",
+      "enabled": true
+    },
+    {
+      "id": "G3_ORIGINAL_ELEMENT_PHYSICAL_PUBLISHER_QUOTE_AUTOFORWARD_20261125",
+      "match_type": "g3_element_publisher_quote_autoforward",
+      "signature": "G3_AMBIGUOUS_ELEMENT_REVIEW_DRAFT_LACKS_PHYSICAL_TEXTBOOK_CONTEXT",
+      "mechanism": "CONTINUE_BOUNDED_SOURCE_QUOTE_WITNESSES_WITHOUT_MODEL_SEND",
+      "handler": "NORMAL_G3_CONTINUE_SOURCE_PHYSICAL_QUOTE_REVIEW_WITHOUT_SEND",
+      "enabled": true
+    },
+    {
+      "id": "G3_ORIGINAL_STATIC_SOURCE_ELEMENT_AUTODRAFT_20261125",
+      "match_type": "g3_static_source_element_draft",
+      "signature": "G3_STATIC_ORIGINAL_VIDEO_REBUILD_NEEDS_TEXTBOOK_ELEMENT_WORKLIST",
+      "mechanism": "REUSE_ORIGINAL_ELEMENT_AUTODRAFT_STAGE_IMMUTABLE_UNAPPROVED_INPUT",
+      "handler": "NORMAL_G3_STAGE_SOURCE_ONLY_ELEMENT_REVIEW_WORKLIST_NO_TTS",
+      "enabled": true
+    },
+    {
+      "id": "G3_REJECTED_QUOTE_PREPASS_TRANSITION_VS_SCIENCE_20261124",
+      "match_type": "g3_prepass_source_gap_repair",
+      "signature": "G3_MISSING_QUOTE_MIXES_NARRATION_TRANSITION_AND_SUBSTANTIVE_CLAIM",
+      "mechanism": "CLASSIFY_NAVIGATION_OR_STAGE_PHYSICALLY_WITNESSED_NEW_SOURCE_SCIENCE",
+      "handler": "NORMAL_G3_ORIGINAL_SOURCE_TRANSITION_VS_SCIENCE_REPAIR",
+      "enabled": true
+    },
+    {
+      "id": "G3_REJECTED_SOURCE_QUOTE_OFFLINE_FORWARD_20261123",
+      "match_type": "g3_rejected_source_quote_offline_repair",
+      "signature": "G3_CAPTURED_SOURCE_QUOTE_REJECTION_WITH_BROWSER_CIRCUIT_OPEN",
+      "mechanism": "REVERIFY_REJECTED_MODEL_AND_MATERIALIZE_EXACT_PUBLISHER_SNIPPETS",
+      "handler": "NORMAL_G3_REJECTED_PUBLISHER_QUOTE_OFFLINE_WORKLIST",
+      "enabled": true
+    },
+    {
+      "id": "G3_RENDERED_REVIEW_QUESTIONS_TEXTBOOK_SOURCE_WITNESS_20261124",
+      "match_type": "g3_original_visual_question_audit",
+      "signature": "G3_NARRATION_TRANSITION_HIDE_RENDERED_SCIENTIFIC_REVIEW_QUESTIONS",
+      "mechanism": "EXTRACT_RENDERED_QUESTIONS_WITNESS_PUBLISHER_CONTEXT_AND_REQUIRE_SCIENCE_QA",
+      "handler": "NORMAL_ORIGINAL_RENDERED_REVIEW_QUESTION_SOURCE_EVIDENCE",
+      "enabled": true
+    },
+    {
+      "id": "G3_REUSE_ORIGINAL_RICH_MAPPING_NO_MANUAL_REPEAT_V71",
+      "match_type": "g3_semantic_mapping_continuation",
+      "signature": "HISTORICAL_RICH_MAPPING_WORKLIST_NOT_AUTOMATICALLY_DISPATCHED",
+      "mechanism": "REUSE_SOURCE_PINNED_BROWSER_REVIEW_CLAIMS_RESUME_SAVED_REPLY",
+      "handler": "NORMAL_SOURCE_PINNED_G3_BROWSER_REVIEW_AUTOCONTINUATION",
+      "enabled": true
+    },
+    {
+      "id": "G3_SEMANTIC_NEON_HIGH_SOURCE_FREE_HEALTH_V1_20261123",
+      "match_type": "g3_semantic_neon_health",
+      "signature": "G3_DISTINCT_SOURCE_SCIENCE_NEEDS_FRESH_VERIFIED_BROWSER",
+      "mechanism": "ONE_SOURCE_FREE_NEON_HIGH_CLAIM_AND_IMMUTABLE_OWNED_RESULT",
+      "handler": "NORMAL_G3_SOURCE_FREE_OWNED_NEON_HIGH_HEALTH",
+      "enabled": true
+    },
+    {
+      "id": "G3_SOURCE_BOUND_UNTOUCHED_ORIGINAL_SLIDE_PREFLIGHT_20261124",
+      "match_type": "g3_unreviewed_source_preflight",
+      "signature": "G3_UNTOUCHED_SLIDES_STALLED_BEHIND_TWO_HISTORICAL_UNKNOWN_SENDS",
+      "mechanism": "PIN_ORIGINAL_UNTOUCHED_SOURCE_TASKS_WITH_ZERO_MODEL_SENDS",
+      "handler": "NORMAL_G3_PIN_UNTOUCHED_SOURCE_SLIDES_WITHOUT_SEND",
+      "enabled": true
+    },
+    {
+      "id": "G3_SOURCE_CONTEXT_SCIENCE_AUTO_FORWARD_20261124",
+      "match_type": "g3_source_context_autoforward",
+      "signature": "TWO_G3_SCIENCE_REVIEWERS_UNRESOLVED_BUT_NEW_PUBLISHER_CONTEXT_FOUND",
+      "mechanism": "BIND_CONTEXT_AND_OLD_DISPUTE_CREATE_DISTINCT_REVIEW_THEN_AUTO_ADVANCE",
+      "handler": "NORMAL_G3_IMMUTABLE_CONTEXT_SCIENCE_AUTO_FORWARD",
+      "enabled": true
+    },
+    {
+      "id": "G3_SOURCE_MEDIA_TECHNICAL_QA_20261124",
+      "match_type": "g3_source_media_technical_preflight",
+      "signature": "G3_MATCHED_ORIGINAL_TEXTBOOK_MEDIA_NOT_INDEPENDENTLY_TECHNICALLY_VERIFIED",
+      "mechanism": "CHECK_SOURCE_PINNED_WAV_AND_INDEPENDENT_VIDEO_AUDIO_DECODE_NO_RELEASE",
+      "handler": "NORMAL_G3_SOURCE_BOUND_MEDIA_TECHNICAL_CHECK_NO_ACCEPTANCE",
+      "enabled": true
+    },
+    {
+      "id": "G3_SOURCE_ORIGINAL_VIDEO_PAGE_PARITY_20261124",
+      "match_type": "g3_original_video_page_parity",
+      "signature": "G3_FULL_VIDEO_DECODED_BUT_ORIGINAL_SLIDE_PAGES_NOT_PIXEL_WITNESSED",
+      "mechanism": "SAMPLE_ACTUAL_ENCODED_FRAMES_AT_ORIGINAL_WAV_MIDPOINTS_NO_RELEASE",
+      "handler": "NORMAL_G3_WITNESS_ORIGINAL_SLIDE_PAGES_IN_ENCODED_VIDEO_NO_ACCEPTANCE",
+      "enabled": true
+    },
+    {
+      "id": "G3_SOURCE_QUOTE_REJECTION_IS_NOT_UNCERTAIN_SEND_20261123",
+      "match_type": "g3_rejected_content_continuation",
+      "signature": "CAPTURED_REJECTED_PUBLISHER_QUOTE_COUNTED_AS_PROVIDER_UNCERTAINTY",
+      "mechanism": "REVERIFY_ORIGINAL_REJECTED_BYTES_QUARANTINE_SLIDE_ADVANCE_OTHER_SLIDES",
+      "handler": "NORMAL_SOURCE_REJECTION_WITHOUT_PROVIDER_UNCERTAINTY",
+      "enabled": true
+    },
+    {
+      "id": "G3_SOURCE_SCIENCE_POST_SEND_HEALTH_INVALIDATION_20261124",
+      "match_type": "g3_post_send_health_invalidation",
+      "signature": "G3_REGISTERED_SOURCE_SCIENCE_SEND_FAILED_AFTER_PREVIOUS_NEON_HEALTH",
+      "mechanism": "INVALIDATE_STALE_SOURCE_HEALTH_AND_REQUIRE_NEW_OWNED_HEALTH_PROOF",
+      "handler": "NORMAL_G3_REQUIRE_POST_INCIDENT_SOURCE_HEALTH",
+      "enabled": true
+    },
+    {
+      "id": "G3_UNCERTAIN_SOURCE_SEND_PERSISTS_ACROSS_CAMPAIGN_DAYS_20261124",
+      "match_type": "g3_cross_campaign_held_send",
+      "signature": "G3_UNCERTAIN_ONE_SEND_REAPPEARS_AS_ELIGIBLE_NEXT_CAMPAIGN",
+      "mechanism": "SKIP_HELD_OR_UNVERIFIED_SCOPE_ACROSS_CAMPAIGNS_NO_SEND",
+      "handler": "NORMAL_G3_SCOPE_PERSISTENT_UNCERTAIN_SEND_EXCLUSION",
+      "enabled": true
+    },
+    {
+      "id": "G3_UNTOUCHED_SOURCE_PUBLISHER_WITNESS_20261124",
+      "match_type": "g3_untouched_source_witness",
+      "signature": "G3_PREPARED_UNREVIEWED_ORIGINAL_SLIDES_LACK_PAGE_WITNESSED_SCIENCE_WORKLIST",
+      "mechanism": "PIN_ALL_ORIGINAL_TEXT_AND_PHYSICAL_PDF_QUOTES_WITHOUT_MODEL_SEND",
+      "handler": "NORMAL_G3_STAGE_ORIGINAL_PUBLISHER_SOURCE_WITNESS_NO_SEND",
+      "enabled": true
+    },
+    {
+      "id": "GEMINI_DISAPPEARED_PRIMARY_DEBUG_SESSION_ALT_RECOVERY",
+      "match_type": "presend_capability_repair",
+      "signature": "PRIMARY_GEMINI_DEBUG_SESSION_DISAPPEARED_NO_SEND",
+      "mechanism": "VERIFY_ALREADY_RUNNING_ALTERNATE_WITHOUT_NEW_CHROME_NO_SEND",
+      "handler": "NORMAL_EXISTING_OWNED_GEMINI_ACCOUNT_CAPABILITY_PREFLIGHT",
+      "enabled": true
+    },
+    {
+      "id": "GEMINI_DURABLE_REQUEST_ACCOUNTING_V1",
+      "match_type": "request_cost_accounting",
+      "signature": "GEMINI_REQUEST_COST_SQLITE_V1",
+      "mechanism": "PERSIST_BEFORE_SEND_UPDATE_ON_RESPONSE",
+      "handler": "NORMAL_DURABLE_GEMINI_REQUEST_COST_LEDGER",
+      "enabled": true
+    },
+    {
+      "id": "GEMINI_DYNAMIC_TASK_MODEL_ROUTER",
+      "match_type": "presend_capability_repair",
+      "signature": "TASK_DEFAULT_GEMINI_UI_MODEL_ABSENT_OFFICIAL_REPLACEMENT_REQUIRED",
+      "mechanism": "OFFICIAL_GEMINI_APPS_HELP_AND_ATOMIC_OWNED_UI_TASK_POLICY_ROUTING",
+      "handler": "NORMAL_EXISTING_OWNED_GEMINI_ACCOUNT_CAPABILITY_PREFLIGHT",
+      "enabled": true
+    },
+    {
+      "id": "GEMINI_ENROLLED_ACCOUNT_B_PROFILE_REOPEN",
+      "match_type": "presend_capability_repair",
+      "signature": "AUTHORIZED_ENROLLED_ALTERNATE_PROFILE_OFFLINE_NO_SEND",
+      "mechanism": "REOPEN_ONLY_ENROLLED_ACCOUNT_B_THEN_REVERIFY_NO_SEND",
+      "handler": "NORMAL_EXISTING_OWNED_GEMINI_ACCOUNT_CAPABILITY_PREFLIGHT",
+      "enabled": true
+    },
+    {
+      "id": "GEMINI_EXACT_PICKER_CLICK_FALLBACK",
+      "match_type": "presend_capability_repair",
+      "signature": "OWNED_PRO_MODEL_PICKER_NATIVE_CLICK_NO_EFFECT_NO_SEND",
+      "mechanism": "EXACT_SAME_OWNED_MODEL_PICKER_SINGLE_JS_CLICK_THEN_VERIFY_NO_SEND",
+      "handler": "NORMAL_EXISTING_OWNED_GEMINI_ACCOUNT_CAPABILITY_PREFLIGHT",
+      "enabled": true
+    },
+    {
+      "id": "GEMINI_EXISTING_PRIMARY_PROFILE_REOPEN",
+      "match_type": "presend_capability_repair",
+      "signature": "AUTHORIZED_PRIMARY_PERSISTENT_DEBUG_SESSION_LOST_NO_SEND",
+      "mechanism": "REOPEN_ONLY_EXISTING_PRIMARY_PROFILE_THEN_REVERIFY_NO_SEND",
+      "handler": "NORMAL_EXISTING_OWNED_GEMINI_ACCOUNT_CAPABILITY_PREFLIGHT",
+      "enabled": true
+    },
+    {
+      "id": "GEMINI_NEW_FRONTIER_ACADEMIC_UI_THINKING_PRESEND",
+      "match_type": "presend_capability_repair",
+      "signature": "ACADEMIC_DEFAULT_GEMINI_UI_FAMILY_ABSENT_NEW_FRONTIER_AVAILABLE",
+      "mechanism": "OFFICIAL_APP_AND_OWNED_PICKER_FRONTIER_UI_THINKING_ONLY_NO_SOURCE_SEND",
+      "handler": "NORMAL_EXISTING_OWNED_GEMINI_ACCOUNT_CAPABILITY_PREFLIGHT",
+      "enabled": true
+    },
+    {
+      "id": "GEMINI_OWNED_COPY_ASSERT_INDENT_RECOVERY",
+      "match_type": "browser_coding_response_shape",
+      "signature": "GEMINI_OWNED_COPY_FLATTENED_SAFE_TEST_MODULE",
+      "mechanism": "RESTORE_ASSERT_INDENT_ONLY_AFTER_TEST_DEF_VERIFY_STATIC_AST",
+      "handler": "NORMAL_GEMINI_SOURCE_ONLY_CODE_CAPTURE_RECOVERY",
+      "enabled": true
+    },
+    {
+      "id": "GEMINI_OWNED_DOM_DIAGNOSTIC",
+      "match_type": "owned_transport_diagnostic",
+      "signature": "OWNED_POST_SEND_RESPONSE_MISSING",
+      "mechanism": "READONLY_SAME_TAB_RESPONSE_DOM_METADATA_NO_RETRY",
+      "handler": "OWNED_GEMINI_SELENIUM_RESPONSE_QUARANTINE",
+      "enabled": true
+    },
+    {
+      "id": "GEMINI_OWNED_THINKING_OVERLAY_RECOVERY",
+      "match_type": "presend_capability_repair",
+      "signature": "THINKING_EXPANDER_MISSING_AFTER_OWNED_PICKER_OPEN_NO_SEND",
+      "mechanism": "CLOSE_OWNED_PICKER_AND_RETRY_FINITE_PRESEND_DISCOVERY_NO_SEND",
+      "handler": "NORMAL_EXISTING_OWNED_GEMINI_ACCOUNT_CAPABILITY_PREFLIGHT",
+      "enabled": true
+    },
+    {
+      "id": "GEMINI_OWNED_TRANSPORT_ROUTE_SELECTION",
+      "match_type": "transport_selection",
+      "signature": "EXACT_GEMINI_BROWSER_ROUTE_PRE_SEND",
+      "mechanism": "SELECT_OWNED_PRIMARY_OR_ALREADY_RUNNING_ALT_NO_API",
+      "handler": "NORMAL_ACADEMIC_OWNED_ROUTE_AND_VERIFIED_MODEL_THINKING_PREFLIGHT",
+      "enabled": true
+    },
+    {
+      "id": "GEMINI_PRE_SEND_THINKING_CONTROL_PROFILE_FALLBACK",
+      "match_type": "presend_capability_repair",
+      "signature": "EXACT_GEMINI_THINKING_CONTROL_UNAVAILABLE_NO_SEND",
+      "mechanism": "REVALIDATE_EXACT_MODEL_AND_THINKING_ON_OTHER_RUNNING_AUTHORIZED_PROFILE_NO_SEND",
+      "handler": "NORMAL_EXISTING_OWNED_GEMINI_ACCOUNT_CAPABILITY_PREFLIGHT",
+      "enabled": true
+    },
+    {
+      "id": "GEMINI_QUARANTINE_ZERO_BYTES_NO_REPLY_EVIDENCE_20261123",
+      "match_type": "historical_quarantine_integrity",
+      "signature": "EMPTY_GEMINI_QUARANTINE_REVISITED_AS_RETRIEVABLE_REPLY",
+      "mechanism": "VERIFY_ORIGINAL_CAPTURE_HASH_AND_PERSIST_NO_REPLAY",
+      "handler": "NORMAL_IMMUTABLE_PROVIDER_CAPTURE_EVIDENCE_AUDIT",
+      "enabled": true
+    },
+    {
+      "id": "GEMINI_SAME_OWNED_TAB_PASSIVE_NETWORK_TIMING",
+      "match_type": "owned_transport_diagnostic",
+      "signature": "OWNED_POST_SEND_RESOURCE_TIMING_MISSING",
+      "mechanism": "READONLY_SAME_TAB_RESOURCE_TIMING_METADATA_NO_RETRY",
+      "handler": "OWNED_GEMINI_SELENIUM_RESPONSE_QUARANTINE",
+      "enabled": true
+    },
+    {
+      "id": "GEMINI_SHARED_SELENIUM_FAILURE_AUTO_DECISION_20261123",
+      "match_type": "gemini_failure_controller",
+      "signature": "GEMINI_SELENIUM_FAILED_REQUEST_NEEDS_DURABLE_SAFE_CONTINUATION",
+      "mechanism": "CLASSIFY_SOURCE_BOUND_FAILURE_AND_HOLD_UNCERTAIN_SEND_NO_REPLAY",
+      "handler": "NORMAL_SOURCE_BOUND_SELENIUM_FAILURE_CONTINUATION",
+      "enabled": true
+    },
+    {
+      "id": "GITHUB_SCOPED_HEAD_CHAIN_RECOVERY",
+      "match_type": "pr_stack_audit",
+      "signature": "OPEN_PR_ADJACENCY_POLLUTED_BY_UNRELATED_HISTORICAL_BRANCHES",
+      "mechanism": "TRACE_CURRENT_HEAD_BY_EXACT_BASE_REF_SHA_IGNORE_UNRELATED_PR_ROWS",
+      "handler": "NORMAL_GITHUB_OPEN_PR_STACK_HEAD_CHAIN_AUDIT",
+      "enabled": true
+    },
+    {
+      "id": "HISTORICAL_BATCH_COMMIT_PATH_INVENTORY",
+      "match_type": "history_batch_inventory",
+      "signature": "HISTORICAL_BATCH_NET_DIFF_HIDES_REVERTED_PATHS",
+      "mechanism": "EXACT_COMMIT_TOUCHED_PATH_UNION_WITH_NET_DIFF_GUARD",
+      "handler": "NORMAL_WINDOWS_HISTORICAL_STACK_BATCH_PLANNER",
+      "enabled": true
+    },
+    {
+      "id": "HISTORICAL_OFFLINE_DEVELOPMENT_AUTOFORWARD",
+      "match_type": "offline_dev_autoforward",
+      "signature": "OFFLINE_HISTORICAL_CODE_REVIEW_NEEDS_RESTARTABLE_AUTOFORWARD",
+      "mechanism": "SOURCE_LOCKED_CURATED_OFFLINE_TASK_QUEUE_AND_RESTART",
+      "handler": "NORMAL_WINDOWS_OFFLINE_CODE_DEVELOPMENT_CONTROLLER",
+      "enabled": true
+    },
+    {
+      "id": "HISTORICAL_PDF_TEXT_PARSER_ABI_COMPAT",
+      "match_type": "historical_pdf_parser_abi",
+      "signature": "HISTORICAL_SOURCE_PDF_TEXT_PARSER_ABI_CHANGED",
+      "mechanism": "REVERIFY_SAME_IMMUTABLE_SOURCE_REVIEW_IN_EXISTING_COMPATIBLE_PYTHON",
+      "handler": "NORMAL_ORIGINAL_SOURCE_E2E_READONLY_ABI_REVIEW",
+      "enabled": true
+    },
+    {
+      "id": "HISTORICAL_RESTARTABLE_BATCH_EXECUTION",
+      "match_type": "historical_batch_execution",
+      "signature": "HISTORICAL_STACK_PLAN_HAS_NO_RESTARTABLE_BATCH_EXECUTION",
+      "mechanism": "VERIFY_EACH_HISTORICAL_COMMIT_PATCH_AND_ADVANCE_SAFE_BATCHES",
+      "handler": "NORMAL_WINDOWS_HISTORICAL_BATCH_EXECUTOR",
+      "enabled": true
+    },
+    {
+      "id": "HISTORICAL_SOURCE_FORMAT_DISPOSITION",
+      "match_type": "historical_format_disposition",
+      "signature": "HISTORICAL_GIT_FORMAT_FINDINGS_NEED_SOURCE_DISPOSITION",
+      "mechanism": "VERIFY_HISTORICAL_DIAGNOSTICS_AGAINST_EXACT_GIT_BLOBS",
+      "handler": "NORMAL_WINDOWS_SOURCE_BOUND_HISTORY_FORMAT_DISPOSITION",
+      "enabled": true
+    },
+    {
+      "id": "HISTORICAL_SOURCE_PIXEL_HIGHLIGHT_RENDERER_ABI",
+      "match_type": "source_highlight_abi",
+      "signature": "HISTORICAL_SOURCE_PIXEL_PREVIEW_PRODUCER_SYMBOL_MISSING",
+      "mechanism": "RESTORE_PIXEL_EQUIVALENT_SINGLE_HIGHLIGHT_ROUTINE",
+      "handler": "NORMAL_HISTORICAL_SOURCE_PIXEL_COMPOSITOR",
+      "enabled": true
+    },
+    {
+      "id": "HISTORICAL_TEST_HELPER_IMPORT_RECOVERY",
+      "match_type": "test_helper_imports",
+      "signature": "HISTORICAL_TEST_SIBLING_IMPORTS_REQUIRE_PACKAGE_DISCOVERY_REPAIR",
+      "mechanism": "VERIFY_LOCAL_SIBLING_TEST_IMPORTS_AND_INSTALL_BOUNDED_PACKAGE_PATH",
+      "handler": "NORMAL_TEST_PACKAGE_SIBLING_IMPORT_RECOVERY",
+      "enabled": true
+    },
+    {
+      "id": "HISTORICAL_TEST_ROOT_COVERAGE",
+      "match_type": "history_test_root_inventory",
+      "signature": "HISTORICAL_NESTED_TEST_PATHS_OMITTED_FROM_BATCH_REVIEW",
+      "mechanism": "EXACT_GIT_TOUCHED_TEST_ROOT_COUNTS_AND_HASH",
+      "handler": "NORMAL_WINDOWS_HISTORICAL_STACK_BATCH_PLANNER",
+      "enabled": true
+    },
+    {
+      "id": "LONG_HORIZON_NATIVE_SCHEDULER_TASK_SELF_HEAL_20261127",
+      "match_type": "long_horizon_windows_task_self_heal",
+      "signature": "NATIVE_LOGON_ONLY_DEVELOPMENT_TASKS_EXHAUST_RESTARTS_AND_STOP",
+      "mechanism": "SOURCE_GUARDED_FIVE_MINUTE_RECONCILE_ONLY_STOPPED_TASKS",
+      "handler": "NORMAL_SOURCE_GUARDED_WINDOWS_RECURRING_OWNER_RECOVERY",
+      "enabled": true
+    },
+    {
+      "id": "MICROGEN_EXACT_WINDOWS_CI_GATED_GITHUB_MERGE_20261125",
+      "match_type": "development_pr_ci_gated_merge",
+      "signature": "GITHUB_UNPROTECTED_MAIN_ALLOWED_PR_MERGE_BEFORE_WINDOWS_CI_COMPLETE",
+      "mechanism": "VERIFY_LATEST_EXACT_PR_HEAD_ALL_REQUIRED_WINDOWS_CI_BEFORE_MATCH_HEAD_MERGE",
+      "handler": "NORMAL_EXACT_HEAD_WINDOWS_CI_MERGE_GUARD",
+      "enabled": true
+    },
+    {
+      "id": "PERSISTENT_BOUND_LOCAL_EMPTY_SET_ADD_20261127",
+      "match_type": "persistent_selenium_code_author",
+      "signature": "SOURCE_BOUNDED_LOCAL_EMPTY_SET_ADDITION",
+      "mechanism": "ALLOW_ONLY_ONE_NONSHADOWED_LOCAL_SET_ADD_THEN_AST_PYTEST",
+      "handler": "NORMAL_ISOLATED_ONE_CLAIM_BROWSER_SOURCE_AUTHOR_AND_PYTEST",
+      "enabled": true
+    },
+    {
+      "id": "PERSISTENT_BROWSER_SOURCE_INDENT_RECOVERY_20261126",
+      "match_type": "persistent_selenium_code_author",
+      "signature": "GEMINI_REAL_CODE_FLATTENED_SOURCE_REPLY_WITH_OWNED_CLAIM",
+      "mechanism": "PIN_RESPONSE_REINDENT_PURE_FUNCTION_THEN_INDEPENDENT_PYTEST",
+      "handler": "NORMAL_ISOLATED_ONE_CLAIM_BROWSER_SOURCE_AUTHOR_AND_PYTEST",
+      "enabled": true
+    },
+    {
+      "id": "PERSISTENT_GEMINI_CODE_PANE_PYTHON_HEADER_20261127",
+      "match_type": "persistent_selenium_code_author",
+      "signature": "GEMINI_UI_PYTHON_LANGUAGE_HEADER_SINGLE_SAFE_FUNCTION",
+      "mechanism": "STRIP_ONLY_UI_HEADING_THEN_AST_PYTEST_WITHOUT_RESEND",
+      "handler": "NORMAL_ISOLATED_ONE_CLAIM_BROWSER_SOURCE_AUTHOR_AND_PYTEST",
+      "enabled": true
+    },
+    {
+      "id": "PERSISTENT_LITERAL_ASCII_CAPTION_REGEX_20261127",
+      "match_type": "persistent_selenium_code_author",
+      "signature": "SOURCE_PURE_REGEX_COMPILE_FOR_LITERAL_CAPTION_IDS",
+      "mechanism": "ALLOW_FIXED_ASCII_CAPTION_REGEX_ONLY_WITH_INDEPENDENT_TEST",
+      "handler": "NORMAL_ISOLATED_ONE_CLAIM_BROWSER_SOURCE_AUTHOR_AND_PYTEST",
+      "enabled": true
+    },
+    {
+      "id": "PERSISTENT_ONE_EXACT_SAVED_REPLY_INDENT_REPAIR_20261127",
+      "match_type": "persistent_selenium_code_author",
+      "signature": "G3_SINGLE_FUNCTION_PARTIAL_INDENT_ORIGINAL_REPLY_QUARANTINED",
+      "mechanism": "RESTORE_ONLY_SAVED_SOURCE_INDENT_WITH_IMMUTABLE_REPLY_AND_PYTEST",
+      "handler": "NORMAL_ISOLATED_ONE_CLAIM_BROWSER_SOURCE_AUTHOR_AND_PYTEST",
+      "enabled": true
+    },
+    {
+      "id": "PERSISTENT_SAVED_HIGHLIGHT_SOURCE_REGEX_20261127",
+      "match_type": "persistent_selenium_code_author",
+      "signature": "SOURCE_FIXED_ASCII_HIGHLIGHT_NARRATION_ID_REGEX",
+      "mechanism": "ALLOW_ONLY_STATIC_ASCII_ID_REGEX_WITH_ORIGINAL_REPLY_AND_PYTEST",
+      "handler": "NORMAL_ISOLATED_ONE_CLAIM_BROWSER_SOURCE_AUTHOR_AND_PYTEST",
+      "enabled": true
+    },
+    {
+      "id": "PERSISTENT_SELENIUM_CODE_AUTHOR_ONE_SEND_20261126",
+      "match_type": "persistent_selenium_code_author",
+      "signature": "PERSISTENT_SOURCE_PINNED_CODE_JOB_NEEDS_REAL_MODEL_DISPATCH",
+      "mechanism": "ONE_CLAIM_SELENIUM_SOURCE_TEST_AND_IMMUTABLE_RESUME",
+      "handler": "NORMAL_ISOLATED_ONE_CLAIM_BROWSER_SOURCE_AUTHOR_AND_PYTEST",
+      "enabled": true
+    },
+    {
+      "id": "PROTECTED_MAIN_AUTOCUTOVER_AFTER_FOREIGN_CI_MERGE_20261128",
+      "match_type": "ci_merged_main_autocutover",
+      "signature": "FOREIGN_CI_CERTIFIED_MAIN_MERGE_LEAVES_DELL_CODE_DAEMON_ON_STALE_CHECKOUT",
+      "mechanism": "VERIFY_MERGED_PR_ANCESTRY_WINDOWS_CI_AND_GUARDED_SOURCE_CUTOVER",
+      "handler": "NORMAL_CI_CERTIFIED_SOURCE_STALE_DAEMON_GUARDED_CATCHUP",
+      "enabled": true
+    },
+    {
+      "id": "RICH_SOURCE_REJECTED_MODEL_CAPTURE_NO_REPLAY",
+      "match_type": "source_mapping_repair",
+      "signature": "RICH_MAPPING_SOURCE_REJECTION_CAPTURE_NO_REPLAY",
+      "mechanism": "CAPTURE_ORIGINAL_RESPONSE_BEFORE_PHYSICAL_QUOTE_AUDIT",
+      "handler": "NORMAL_VERIFIED_ELEMENT_RANKER",
+      "enabled": true
+    },
+    {
+      "id": "SELENIUM_BROWSER_CODING_RESPONSE_V71",
+      "match_type": "browser_coding_transport",
+      "signature": "GEMINI_SELENIUM_CODING_ONE_CLAIM_NO_REPLAY",
+      "mechanism": "CLAIM_ONCE_CAPTURE_REPLY_STATIC_TEST_AND_HANDOFF",
+      "handler": "NORMAL_ONE_CLAIM_SELENIUM_CODE_REVIEW",
+      "enabled": true
+    },
+    {
+      "id": "SELENIUM_ONLY_LECTURE_REVIEW_TTS_API_SCOPE",
+      "match_type": "paid_api_scope",
+      "signature": "SELENIUM_ONLY_CONTENT_TTS_PAID_GATE",
+      "mechanism": "DENY_CONTENT_API_ALLOW_TTS_AND_EXPLICIT_TTS_QA",
+      "handler": "NORMAL_SELENIUM_ONLY_GEMINI_EGRESS_GUARD",
+      "enabled": true
+    },
+    {
+      "id": "TTS_EXISTING_ISOLATED_SDK_RECOVERY",
+      "match_type": "tts_runtime_repair",
+      "signature": "DEFAULT_PYTHON_GEMINI38_TTS_SDK_INCOMPATIBLE",
+      "mechanism": "REUSE_PREVIOUSLY_INSTALLED_VERIFIED_ISOLATED_TTS_SDK_NO_API",
+      "handler": "NORMAL_ISOLATED_TTS_WORKER_SDK_PREFLIGHT",
+      "enabled": true
+    },
+    {
+      "id": "TTS_SOURCE_EQ_LABEL_PHONETIC_VARIANT_V3",
+      "match_type": "tts_runtime_repair",
+      "signature": "SOURCE_BOUND_EQ_LABEL_DIGIT_BY_DIGIT_QA_VARIANT",
+      "mechanism": "SOURCE_SHA_EQ_LABEL_VERIFIED_SAME_DIGITS_KEEP_WAV_NO_REBILL",
+      "handler": "NORMAL_ISOLATED_TTS_WORKER_SDK_PREFLIGHT",
+      "enabled": true
+    },
+    {
+      "id": "V71_CI_CERTIFIED_MAIN_CUTOVER_SCHEDULER_TRANSIENT_AUTOREPAIR_20261126",
+      "match_type": "development_guarded_revision_cutover",
+      "signature": "WINDOWS_SCHEDULED_DAEMON_NEW_PID_DIED_DURING_CI_CERTIFIED_CUTOVER",
+      "mechanism": "RECONCILE_ROLLBACK_OWNER_AND_RETRY_ONE_SHA_PINNED_GUARDED_CUTOVER",
+      "handler": "NORMAL_BOUNDED_CI_CERTIFIED_WINDOWS_DAEMON_CUTOVER_AUTO_RETRY",
+      "enabled": true
+    },
+    {
+      "id": "V71_EXPLICIT_SINGLE_OWNER_BROWSER_CODE_DISPATCH",
+      "match_type": "bounded_coding_dispatch",
+      "signature": "V71_SINGLE_OWNER_SOURCE_PINNED_BROWSER_CODE_INBOX",
+      "mechanism": "CLAIM_DISPATCH_ONCE_RECONCILE_ORIGINAL_REPLY_NO_RESEND",
+      "handler": "NORMAL_SINGLE_OWNER_BROWSER_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "V71_G2_V1_MODEL_PRESEND_CAPABILITY_HANDOFF",
+      "match_type": "global_checkpoint_handoff",
+      "signature": "V71_G2_V1_MODEL_PRESEND_INVENTORY_NOT_DISPATCHED",
+      "mechanism": "OBSERVABLE_GLOBAL_STAGE_HANDOFF_WITH_SOURCE_LOCKED_EVENTS",
+      "handler": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
+      "enabled": true
+    },
+    {
+      "id": "V71_HOSTED_NATIVE_SCHEDULE_TASK_PATH_ALIAS",
+      "match_type": "global_checkpoint_handoff",
+      "signature": "V71_WINDOWS_SCHEDULE_TASK_ACTION_PATH_ALIAS_UNVERIFIED",
+      "mechanism": "RESOLVE_EXACT_SCHEDULE_ACTION_PATH_WITH_NO_ARGUMENTS",
+      "handler": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
+      "enabled": true
+    },
+    {
+      "id": "V71_HP_WIN32_PROCESS_CLASS_UNAVAILABLE_NATIVE_OWNER",
+      "match_type": "daemon_owner_attestation",
+      "signature": "V71_WINDOWS_WMI_PROCESS_CLASS_UNAVAILABLE",
+      "mechanism": "VERIFY_NATIVE_PID_EXE_AND_STARTTIME_WITHOUT_MODEL_SEND",
+      "handler": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
+      "enabled": true
+    },
+    {
+      "id": "V71_IMMUTABLE_GLOBAL_OFFLINE_HANDOFF_AFTER_BATCH",
+      "match_type": "global_checkpoint_handoff",
+      "signature": "V71_IMMUTABLE_INDEPENDENT_OFFLINE_HANDOFF",
+      "mechanism": "DISCOVER_SOURCE_PINNED_OFFLINE_PLANS_AFTER_LOCAL_BATCH",
+      "handler": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
+      "enabled": true
+    },
+    {
+      "id": "V71_JOURNAL_EVENT_BLOAT_LOCKS_OUT_OFFLINE_SUPERVISOR_20261123",
+      "match_type": "v71_polling_journal_recovery",
+      "signature": "V71_REPEATED_IDLE_CHECKPOINT_EVENTS_EXCEED_JSON_READ_BOUND",
+      "mechanism": "ARCHIVE_SHA_PINNED_FULL_JOURNAL_DEDUP_IDENTICAL_IDLE_EVENTS",
+      "handler": "NORMAL_IMMUTABLE_IDLE_JOURNAL_COMPACTION",
+      "enabled": true
+    },
+    {
+      "id": "V71_LONG_OFFLINE_QUEUE_TIMEOUT_RECOVERY",
+      "match_type": "global_checkpoint_handoff",
+      "signature": "V71_LONG_OFFLINE_QUEUE_PREMATURE_TIMEOUT",
+      "mechanism": "BOUNDED_LONG_OFFLINE_QUEUE_AND_DESCENDANT_CLEANUP",
+      "handler": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
+      "enabled": true
+    },
+    {
+      "id": "V71_NATIVE_CMD_DIRECT_SCRIPT_IMPORT_RECOVERY",
+      "match_type": "global_checkpoint_handoff",
+      "signature": "V71_NATIVE_CMD_DIRECT_SCRIPT_RELATIVE_IMPORT_CRASH",
+      "mechanism": "ABSOLUTE_REGISTRY_IMPORT_FOR_NATIVE_SCHEDULED_SCRIPT_ENTRY",
+      "handler": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
+      "enabled": true
+    },
+    {
+      "id": "V71_NATIVE_CURRENT_USER_LIMITED_PRINCIPAL_ATTESTATION",
+      "match_type": "global_checkpoint_handoff",
+      "signature": "V71_SOURCEONLY_TASK_CURRENT_USER_LIMITED_IDENTITY_UNVERIFIED",
+      "mechanism": "ATTEST_NATIVE_TASK_USER_SID_LIMITED_PRIVILEGE_BEFORE_SOURCEONLY_RUN",
+      "handler": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
+      "enabled": true
+    },
+    {
+      "id": "V71_NATIVE_SCHEDTASK_PADDED_STATE_PARSER",
+      "match_type": "global_checkpoint_handoff",
+      "signature": "V71_WINDOWS_SCHEDULED_TASK_STATE_PADDED_VALUE_UNREADABLE",
+      "mechanism": "PARSE_EXACT_NATIVE_TASK_STATE_KEY_VALUE_INSTEAD_OF_SPACED_LITERAL",
+      "handler": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
+      "enabled": true
+    },
+    {
+      "id": "V71_NATIVE_XML_ENABLED_DEFAULT_TRUE_RECOVERY",
+      "match_type": "global_checkpoint_handoff",
+      "signature": "V71_NATIVE_TASK_XML_ENABLED_OPTIONAL_DEFAULT_TRUE",
+      "mechanism": "ACCEPT_OMITTED_XML_ENABLED_ONLY_AFTER_NATIVE_ENABLED_STATE_VERIFIED",
+      "handler": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
+      "enabled": true
+    },
+    {
+      "id": "V71_ORIGINAL_G2_READONLY_PROJECT_HANDOFF",
+      "match_type": "global_checkpoint_handoff",
+      "signature": "V71_ORIGINAL_G2_READONLY_HANDOFF_NOT_ENROLLED",
+      "mechanism": "OBSERVABLE_GLOBAL_STAGE_HANDOFF_WITH_SOURCE_LOCKED_EVENTS",
+      "handler": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
+      "enabled": true
+    },
+    {
+      "id": "V71_PERSISTENT_LIMITED_USER_SOURCE_ONLY_SCHEDULER",
+      "match_type": "global_checkpoint_handoff",
+      "signature": "V71_PERSISTENT_SOURCE_ONLY_RUNNER_NOT_INSTALLED",
+      "mechanism": "SCHEDULED_SOURCE_LOCKED_WINDOWS_RESTART_WITH_NO_GUI",
+      "handler": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
+      "enabled": true
+    },
+    {
+      "id": "V71_PROJECT_WIDE_CHECKPOINT_HANDOFF",
+      "match_type": "global_checkpoint_handoff",
+      "signature": "V71_CHECKPOINT_WITHOUT_VERIFIED_PROJECT_NEXT_DISPATCH",
+      "mechanism": "OBSERVABLE_GLOBAL_STAGE_HANDOFF_WITH_SOURCE_LOCKED_EVENTS",
+      "handler": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
+      "enabled": true
+    },
+    {
+      "id": "V71_UNCOVERED_GIT_SOURCE_PATCH_HANDOFF",
+      "match_type": "global_checkpoint_handoff",
+      "signature": "V71_UNCOVERED_HISTORICAL_BATCH_PATCH_CHECK_NOT_DISPATCHED",
+      "mechanism": "OBSERVABLE_GLOBAL_STAGE_HANDOFF_WITH_SOURCE_LOCKED_EVENTS",
+      "handler": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
+      "enabled": true
+    },
+    {
+      "id": "WINDOWS_POWERSHELL_BOM_PINNED_HANDOFF_JSON",
+      "match_type": "historical_format_disposition",
+      "signature": "WINDOWS_SOURCE_PINNED_JSON_UTF8_BOM",
+      "mechanism": "ACCEPT_ONE_BOM_PRESERVE_RAW_PLAN_HASH",
+      "handler": "NORMAL_WINDOWS_SOURCE_BOUND_HISTORY_FORMAT_DISPOSITION",
+      "enabled": true
+    },
+    {
+      "id": "WINDOWS_SELENIUM_LOGGER_AFTER_SEND_UNICODE",
+      "match_type": "browser_stdout_encoding",
+      "signature": "WINDOWS_CP1252_NONASCII_PROVIDER_WAIT_LOG_AFTER_SEND",
+      "mechanism": "ESCAPE_NONENCODABLE_LOG_CHARS_NEVER_ABORT_CAPTURE",
+      "handler": "NORMAL_WINDOWS_BROWSER_NONASCII_LOGGER_RECOVERY",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_DEV_DURABLE_SOURCE_CODE_HANDOFF_20261129",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_DEV_EXIT_WITH_ELIGIBLE_CODE_WORK",
+      "mechanism": "RECONCILE_ONE_PINNED_DEV_CLAIM_AND_DISPATCH_NEXT_INDEPENDENT_CODE_TASK",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_DEV_EXACT_HEAD_SCOUT_20261130",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_DEV_CATALOG_EXHAUSTED_AT_CURRENT_HEAD",
+      "mechanism": "SCOUT_CURRENT_SOURCE_PROVE_RED_AND_ADVANCE_ONE_LEASED_QUEUE",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_DEV_SOURCE_DEFECT_REPLENISHMENT_20261130",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_DEV_QUEUE_EXHAUSTED_WITH_REPRODUCIBLE_ENGINEERING_DEFECT",
+      "mechanism": "PROBE_EXACT_SOURCE_ADMIT_REVIEWED_OFFLINE_REPAIR_AND_CONTINUE",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_CHECKPOINT_AND_SEAL_ROLLBACK_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "V7_CHECKPOINT_AND_SEAL_ROLLBACK",
+      "mechanism": "VERIFY_SEPARATE_COMMIT_WITNESS_BEFORE_RESUMING",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_CONTROLLER_CHECKPOINT_LOSS_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "ORIGINAL_V7_CHECKPOINT_REQUIRED",
+      "mechanism": "PRESERVE_V7_ACTIVATION_AND_LATCH_PROVIDER_STOP",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_CONTROLLER_OUTLIVES_LAUNCHER_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "V7_CONTROLLER_OUTLIVES_LAUNCHER",
+      "mechanism": "HOLD_MACHINE_OWNER_LEASE_IN_DISPATCH_PROCESS",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_DAEMON_HEARTBEAT_READ_CONTENTION_20261201",
+      "match_type": "v71_daemon_heartbeat_read_recovery",
+      "signature": "WINDOWS_HEARTBEAT_READ_DENIED",
+      "mechanism": "RETRY_ORIGINAL_HEARTBEAT_READ_WITHIN_BOUND",
+      "handler": "NORMAL_V71_DAEMON_HEARTBEAT_READ",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_DAEMON_HEARTBEAT_SHARING_RECOVERY_20261201",
+      "match_type": "v71_daemon_heartbeat_recovery",
+      "signature": "WINDOWS_HEARTBEAT_ATOMIC_REPLACE_DENIED",
+      "mechanism": "RETRY_ORIGINAL_HEARTBEAT_ATOMIC_REPLACE_WITHIN_BOUND",
+      "handler": "NORMAL_V71_DAEMON_HEARTBEAT_PUBLISH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_G2_DURABLE_SOURCE_AGREEMENT_DELTA_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "V7_G2_DURABLE_SOURCE_AGREEMENT_DELTA",
+      "mechanism": "COMPARE_ACCEPTED_UNITS_WITH_PRIOR_SEALED_CURSOR",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_G2_SOURCE_AGREEMENT_STALL_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "V7_G2_SOURCE_AGREEMENT_STALL",
+      "mechanism": "ESCALATE_DISTINCT_VERIFIED_OBSERVATIONS_WITHOUT_NEW_SOURCE_AGREEMENT",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_G2_SOURCE_QUOTE_TASK_HELD_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "V7_G2_SOURCE_QUOTE_TASK_HELD",
+      "mechanism": "PERSIST_ORIGINAL_QUOTE_FAILURE_AND_ADVANCE_VERIFIED_REVIEW_CURSOR",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_G2_UNVERIFIED_OPTIONAL_QUOTE_PACKET_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "V7_G2_UNVERIFIED_OPTIONAL_QUOTE_PACKET",
+      "mechanism": "HOLD_QUOTE_PACKET_AND_CONTINUE_OWNING_SAVED_REVIEW_RECONCILIATION",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_HOST_MODEL_RESERVATION_RECONCILIATION_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_V7_HOST_MODEL_RESERVATIONS",
+      "mechanism": "RECONCILE_FINITE_HOST_RESERVATIONS_WITHOUT_MODEL_REPLAY",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_IDLE_HOST_INVENTORY_RECOVERY_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "V7_IDLE_HOST_INVENTORY_CHURN",
+      "mechanism": "RECORD_HISTORICAL_COVERAGE_WITHOUT_DIAGNOSTIC_FILE_COUNTS",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_INDEPENDENT_OFFLINE_REPAIR_CONTINUATION_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_V7_REVIEWED_OFFLINE_REPAIR",
+      "mechanism": "VERIFY_RED_CONTROL_AND_ISOLATED_GREEN_THEN_DISPATCH_NEXT",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_INTERRUPTED_SEALED_CHECKPOINT_COMMIT_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "V7_SEALED_CHECKPOINT_PENDING",
+      "mechanism": "FINISH_EXACT_SEALED_CHECKPOINT_REPLACEMENT",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_LATE_OWNER_EVIDENCE_ADMISSION_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "V7_LATE_OWNER_EVIDENCE",
+      "mechanism": "RECONCILE_OWNER_EVIDENCE_WITHOUT_REINITIALIZING_CLAIMS",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_NATIVE_GIT_INDEX_VISIBILITY_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "V7_NATIVE_GIT_INDEX_VISIBILITY",
+      "mechanism": "CHECK_TRACKED_INDEX_VISIBILITY_BEFORE_NATIVE_EXECUTION",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_NATIVE_GIT_LOCAL_CONFIGURATION_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "V7_NATIVE_GIT_LOCAL_CONFIGURATION",
+      "mechanism": "ATTEST_GIT_CONFIGURATION_BEFORE_CHECKOUT_VERIFICATION",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_NATIVE_UNTRACKED_EXECUTABLE_INPUT_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "V7_NATIVE_UNTRACKED_EXECUTABLE_INPUT",
+      "mechanism": "CHECK_GIT_TRACKING_OF_NATIVE_EXECUTABLE_INPUTS",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_ORIGINAL_REFUSAL_IN_HELD_HISTORY_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "V7_ORIGINAL_CLAIM_REFUSAL_IN_HELD_UPDATE",
+      "mechanism": "LATCH_EXACT_ORIGINAL_REFUSAL_WITHOUT_ACCEPTING_INVALID_HOST_HISTORY",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_ORPHAN_SOURCE_PROOF_REVALIDATION_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "V7_ORPHAN_SOURCE_PROOF_CHANGED",
+      "mechanism": "RECHECK_ORIGINAL_ASSERTION_AND_PINNED_CANDIDATE",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_OWNER_G2_SOURCE_EVENT_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "V7_OWNER_PINNED_G2_SOURCE_EVENT",
+      "mechanism": "REVALIDATE_SAVED_REVIEWS_AND_DISPATCH_BOUNDED_PUBLISHER_QUOTE",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_PARENT_WORKER_RESERVATION_ORDER_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "V7_PARENT_WORKER_RESERVATION_ORDER",
+      "mechanism": "SEAL_PARENT_TOKEN_BEFORE_ARMING_OFFLINE_CHILD",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_REFUSAL_DURING_APPROVAL_CONFLICT_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "V7_PROVIDER_REFUSAL_DURING_APPROVAL_CONFLICT",
+      "mechanism": "LATCH_REFUSAL_WITHOUT_REPLACING_ACCEPTED_APPROVAL",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_REFUSAL_DURING_CHECKPOINT_FAULT_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "V7_PROVIDER_REFUSAL_WITHOUT_CHECKPOINT",
+      "mechanism": "LATCH_OWNER_ATTESTED_REFUSAL_PRESERVING_UNREADABLE_STATE",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_RESERVED_WORKER_JOURNAL_RECOVERY_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "ORIGINAL_OFFLINE_JOURNAL_REQUIRED",
+      "mechanism": "HOLD_RESERVED_WORK_FOR_ORIGINAL_JOURNAL_AND_CONTINUE",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V7_SIGNED_HOST_BUDGET_DAY_20261201",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "V7_SIGNED_HOST_BUDGET_DAY",
+      "mechanism": "RECONCILE_ORIGINAL_RESERVATIONS_IN_APPROVED_BUDGET_DAY",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "enabled": true
+    },
+    {
+      "id": "YOUTUBE_MULTIPART_SOURCE_PDF_DOCX_V2_20261122",
+      "match_type": "youtube_multipart_publication",
+      "signature": "ONE_OLD_YOUTUBE_VIDEO_SUPERSEDED_BY_MULTIPLE_VERIFIED_MP4_PARTS",
+      "mechanism": "SOURCE_QA_PART_HASH_DOCX_REMOTE_PDF_PLAYLIST_TWO_PHASE_RETIREMENT",
+      "handler": "NORMAL_SOURCE_PINNED_ONE_TO_N_YOUTUBE_DOCX_RECONCILIATION",
+      "enabled": true
+    }
+  ]
+}

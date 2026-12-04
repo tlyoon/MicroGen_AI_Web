@@ -394,6 +394,96 @@ def wait_owned_gemini_picker(driver, owned_handle: str | None, *,
         time.sleep(0.25)
 
 
+def _reopen_owned_model_menu_if_empty(driver, owned_handle: str | None) -> bool:
+    """Recover a stale expanded Gemini picker with no live menu options.
+
+    The owned picker can say aria-expanded=true after its Angular popover has
+    disappeared. Only its exact control may be toggled, before any Send; the
+    original model, tab and source stay unchanged. Never infer model choices
+    from a picker label, global page text or a different Gemini tab.
+    """
+    if not owned_handle or driver.current_window_handle != owned_handle:
+        raise GeminiModelError("PRE_SEND_OWNED_GEMINI_TAB_CHANGED")
+    picker = _owned_picker(driver, owned_handle)
+    if (picker.get_attribute("aria-expanded") or "").lower() != "true":
+        return False
+    if _visible_model_options(driver):
+        return False
+    # Differentiate a truly stranded popover from normal asynchronous hydration.
+    time.sleep(0.35)
+    if _visible_model_options(driver):
+        return False
+    try:
+        picker.click()  # Close only the uniquely identified owned model picker.
+    except Exception as click_error:
+        # HP live 2 Dec: a unique expanded model picker may be obscured by
+        # Gemini's own compact-picker popup. A second click is NOT safe until
+        # the exact owned-tab popup has disappeared. Never send, navigate,
+        # select another tab, or treat a model name as a response.
+        from selenium.common.exceptions import ElementClickInterceptedException
+        from selenium.webdriver.common.by import By
+        if not isinstance(click_error, ElementClickInterceptedException):
+            raise
+        if (driver.current_window_handle != owned_handle or
+                not str(driver.current_url).startswith("https://gemini.google.com/")):
+            raise GeminiModelError("PRE_SEND_COMPACT_PICKER_FOREIGN_TAB_NO_SEND") from click_error
+        overlays=[el for el in driver.find_elements(
+            By.CSS_SELECTOR, "div.compact-picker") if el.is_displayed()]
+        active_stops=[el for el in driver.find_elements(
+            By.CSS_SELECTOR, 'button[aria-label*="Stop"]') if el.is_displayed()]
+        if len(overlays)!=1 or active_stops:
+            raise GeminiModelError(
+                "PRE_SEND_COMPACT_PICKER_UNSAFE_TO_DISMISS_NO_SEND") from click_error
+        # Only dispatch Escape, no click, input, prompt or provider Send.
+        # Some Angular versions hide the overlay but retain aria-expanded=true;
+        # in that case a now-unblocked ordinary click closes the same picker.
+        try:
+            for event in ("keyDown","keyUp"):
+                driver.execute_cdp_cmd("Input.dispatchKeyEvent", {
+                    "type":event,"key":"Escape","code":"Escape",
+                    "windowsVirtualKeyCode":27,"nativeVirtualKeyCode":27})
+        except Exception as exc:
+            raise GeminiModelError(
+                "PRE_SEND_COMPACT_PICKER_ESCAPE_UNAVAILABLE_NO_SEND") from exc
+        time.sleep(0.25)
+        if (driver.current_window_handle != owned_handle or
+                not str(driver.current_url).startswith("https://gemini.google.com/") or
+                any(el.is_displayed() for el in driver.find_elements(
+                    By.CSS_SELECTOR, "div.compact-picker"))):
+            raise GeminiModelError(
+                "PRE_SEND_COMPACT_PICKER_ESCAPE_UNVERIFIED_NO_SEND")
+        picker=_owned_picker(driver, owned_handle)
+        expanded=(picker.get_attribute("aria-expanded") or "").lower()
+        if expanded=="true":
+            try:
+                picker.click()
+            except Exception as exc:
+                raise GeminiModelError(
+                    "PRE_SEND_COMPACT_PICKER_STILL_INTERCEPTS_NO_SEND") from exc
+        elif expanded!="false":
+            raise GeminiModelError(
+                "PRE_SEND_COMPACT_PICKER_STATE_UNOBSERVABLE_NO_SEND")
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        if driver.current_window_handle != owned_handle:
+            raise GeminiModelError("PRE_SEND_OWNED_GEMINI_TAB_CHANGED")
+        picker = _owned_picker(driver, owned_handle)
+        if (picker.get_attribute("aria-expanded") or "").lower() == "false":
+            break
+        time.sleep(0.15)
+    else:
+        raise GeminiModelError("PRE_SEND_STALE_MODEL_MENU_COULD_NOT_CLOSE_NO_SEND")
+    from .gemini_thinking import (
+        _open_owned_mode_picker_with_verified_fallback, GeminiThinkingError)
+    try:
+        _open_owned_mode_picker_with_verified_fallback(
+            driver, owned_handle, picker, allow_model_switch=True)
+    except GeminiThinkingError as exc:
+        raise GeminiModelError(
+            "PRE_SEND_STALE_MODEL_MENU_COULD_NOT_REOPEN_NO_SEND") from exc
+    return True
+
+
 def select_owned_gemini_mode(driver, owned_handle: str | None, *,
                              mode: str = "flash", timeout: float = 15) -> str:
     """Select exactly the requested UI family *inside the owned tab*.
@@ -427,6 +517,10 @@ def select_owned_gemini_mode(driver, owned_handle: str | None, *,
         except GeminiThinkingError as exc:
             raise GeminiModelError(
                 "PRE_SEND_OWNED_MODEL_MENU_NOT_OPEN_VERIFIED_NO_SEND") from exc
+    # HP live reproduction (28 Nov): aria-expanded remained true while the
+    # popup had no selectable options. One owned close/reopen restored the
+    # positive Hydrogen/Neon/Carbon menu evidence without a model Send.
+    _reopen_owned_model_menu_if_empty(driver, owned_handle)
     deadline = time.monotonic() + timeout
     target = None
     while time.monotonic() < deadline:

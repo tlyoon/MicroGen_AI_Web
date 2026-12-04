@@ -4,8 +4,34 @@ selenium_pipeline/vendor_template_v2/** -whitespace
 # Original source-pinned catalog/tests must never undergo Windows CRLF conversion.
 development_specs/* -text
 development_specs/specs/*.py -text
+development_specs/yoga6_dev/** -text
 development_specs/g2g3_technical_requirement_rules_v1.json -text
 tests/fixtures/g3_pdf_caption_png_inventory_original_reply_v1.txt -text
 tests/fixtures/g3_caption_latex_original_ui_python_heading_v1.txt -text
 tests/fixtures/g3_wav_slide_alignment_v1_original_ui_python_v1.txt -text
 tests/fixtures/g3_mp4_page_alignment_v1_original_ui_python_v1.txt -text
+
+tests/fixtures/g3_highlight_speech_timing_original_ui_python_v1.txt -text
+
+# Original SHA-verified independent G3 tests, copied byte-for-byte.
+tests/test_g3_figure_caption_identity_v1.py -text
+tests/test_g3_narration_segment_page_index_v1.py -text
+tests/test_g3_captioned_png_asset_coverage_v1.py -text
+tests/test_yoga6_g2_integer_count_v2.py -text
+tests/test_yoga6_quarantine_integer_count_v2.py -text
+tests/test_yoga6_v7_*.py -text
+selenium_pipeline/development_academic_handoff_v6.py -text
+selenium_pipeline/development_continuity_executor_v71.py -text
+selenium_pipeline/development_continuity_recovery_registry_v71.json -text
+scripts/Invoke-Yoga6LongHorizonDEVV7.ps1 -text
+
+scripts/Invoke-Yoga6LongHorizonCodexAutoV8.ps1 -text
+scripts/Run-Yoga6V12AutonomousController.ps1 -text
+scripts/Run-Yoga6LongHorizonV8-Guard.ps1 -text
+scripts/Run-Yoga6LongHorizonV10-Guard.ps1 -text
+scripts/Yoga6ProtectedMergeAutoV1.py -text
+scripts/verified_git_integration_v1.py -text
+tests/test_yoga6_v12_continuation_pin.py -text
+
+scripts/Finalize-Yoga6V12-AfterProtectedMergeV1.py -text
+scripts/Run-Yoga6V12-PostMerge-Guard.ps1 -text

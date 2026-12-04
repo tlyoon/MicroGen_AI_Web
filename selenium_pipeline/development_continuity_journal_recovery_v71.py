@@ -126,15 +126,11 @@ def recover_journal(*,state_dir:Path,plan_path:Path,
         if not state_file.exists():
             return {"status":"NO_PRIOR_JOURNAL","provider_sends":0}
         _require(not state_file.is_symlink(),"Linked source journal")
-        if state_file.stat().st_size<trigger_bytes:
-            # Recheck historical byte-preserving archive even if the ENTIRE
-            # archive folder was deleted after a successful compaction.
-            _,current=_read_original(state_file)
-            _attest_existing_archive(state_dir,current)
-            return {"status":"JOURNAL_UNDER_THRESHOLD","provider_sends":0}
         original_bytes,data=_read_original(state_file)
         _verify_state(data,plan_path=plan_path)
         _attest_existing_archive(state_dir,data)
+        if len(original_bytes)<trigger_bytes:
+            return {"status":"JOURNAL_UNDER_THRESHOLD","provider_sends":0}
         original_events=data["events"]
         retained=[]
         removed=0

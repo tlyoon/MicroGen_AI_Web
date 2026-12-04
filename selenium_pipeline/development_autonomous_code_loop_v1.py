@@ -21,6 +21,7 @@ import time
 from .development_verified_candidate_promotion_v1 import promote
 from .development_certified_candidate_deploy_v1 import deploy
 from .development_source_pinned_next_job_v1 import select
+from .development_ci_merged_main_autocutover_v1 import catch_up
 from .three_pc_worker import LocalInstanceLock
 
 STATUS="MICROGEN_AUTONOMOUS_SOURCE_TO_PRODUCTION_V1"
@@ -59,7 +60,8 @@ def _owner_repo():
 
 def cycle(*,backlog_root:Path,control_root:Path,catalog_path:Path,
           template_root:Path,cutover_root:Path,main_repo:Path|None=None,
-          promote_fn=promote,deploy_fn=deploy,select_fn=select):
+          promote_fn=promote,deploy_fn=deploy,select_fn=select,
+          source_sync_fn=catch_up):
     backlog_root=Path(backlog_root).absolute()
     control_root=Path(control_root).absolute()
     template_root=Path(template_root).absolute()
@@ -68,6 +70,7 @@ def cycle(*,backlog_root:Path,control_root:Path,catalog_path:Path,
     if not all(p.is_dir() and not p.is_symlink()
                for p in (backlog_root,control_root,template_root,cutover_root)):
         raise ValueError("Original safe continuation storage missing")
+    native_source_owner=main_repo is None
     if main_repo is None:
         main_repo=_owner_repo()
     else:
@@ -123,6 +126,24 @@ def cycle(*,backlog_root:Path,control_root:Path,catalog_path:Path,
             from .development_verified_candidate_promotion_v1 import save
             save(previous,saved)
         return result
+    # Before staging code from a stale revision, reconcile unrelated,
+    # independently Windows-CI-certified protected GitHub main merges.
+    # The original source-tested model PR deployment above keeps priority.
+    if native_source_owner:
+        try:
+            upgrade=source_sync_fn(
+                old_repo=main_repo, controller_root=control_root,
+                cutover_root=cutover_root, template_root=template_root)
+        except (ValueError,KeyError,OSError,TypeError,
+                subprocess.TimeoutExpired) as exc:
+            result["source_sync"]={
+                "status":"CERTIFIED_MAIN_SOURCE_CUTOVER_HELD",
+                "error_class":type(exc).__name__, "model_sends":0,
+                "student_publication_authorized":False}
+            return result
+        result["source_sync"]=upgrade
+        if upgrade["status"]=="CERTIFIED_MAIN_SOURCE_AUTO_CUTOVER_DEPLOYED":
+            return result
     # Exactly one live PR per cycle. Avoid racing a new source commit with
     # pending exact-head Windows CI or a remote GitHub ambiguity.
     for job in jobs:
@@ -182,6 +203,34 @@ def cycle(*,backlog_root:Path,control_root:Path,catalog_path:Path,
         result["new_job"]={"status":"NEW_SOURCE_JOB_ADMISSION_HELD",
                            "error_class":type(exc).__name__,
                            "model_sends":0}
+    # An exhausted finite code catalog is not an acceptable academic steady
+    # state. Reconcile ACTUAL independently witnessed acceptance receipts and
+    # SHA-pinned original source quarantine, not just worker heartbeats.
+    # Do not invoke for synthetic/injected main owners or stale code.
+    if (native_source_owner
+            and result.get("new_job", {}).get("status")
+            == "SOURCE_G2G3_REQUIREMENT_TEST_JOBS_EXHAUSTED"
+            and result.get("source_sync", {}).get("status")
+            == "EXACT_PROTECTED_MAIN_CURRENT"):
+        try:
+            from .development_acceptance_frontier_v1 import assess
+            sha=subprocess.run(
+                ["git","-C",str(main_repo),"rev-parse","HEAD"],
+                capture_output=True,text=True,timeout=20,check=True
+            ).stdout.strip()
+            result["academic_frontier"]=assess(
+                acceptance_root=control_root.parent /
+                    "ACCEPTANCE_COMPLETION_SCHEDULER_V1",
+                backlog_root=backlog_root,control_root=control_root,
+                repo_root=main_repo,current_main_sha=sha)
+        except (ValueError,KeyError,OSError,TypeError,
+                subprocess.TimeoutExpired,subprocess.CalledProcessError) as exc:
+            result["academic_frontier"]={
+                "status":"ACADEMIC_FRONTIER_EVIDENCE_HELD",
+                "error_class":type(exc).__name__,
+                "provider_sends":0,"paid_api_requests":0,
+                "student_publication_authorized":False,
+            }
     return result
 
 
