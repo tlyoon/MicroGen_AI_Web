@@ -317,7 +317,11 @@ def test_unused_successor_recovers_certified_main_advance(sandbox, monkeypatch, 
     cmd(repo, "git", "switch", branch)
     proof = {"number": 691, "head": original, "merge": merged, "base": merged, "windows_run": 17}
     monkeypatch.setattr(m, "merged_proof", lambda *_: proof)
-    target = m.continue_branch(repo, journal, m.load(journal))["branch"]
+    rollover_result = m.continue_branch(repo, journal, m.load(journal))
+    target = rollover_result["branch"]
+    launch = rollover_result["next_task"]
+    assert launch["kind"] == "AUTHOR_AFTER_VERIFIED_ROLLOVER"
+    assert launch["base"] == merged and launch["branch"] == target
     initial = m.load(journal)["rollovers"][-1]
 
     cmd(repo, "git", "switch", "main")
@@ -365,6 +369,7 @@ def test_unused_successor_recovers_certified_main_advance(sandbox, monkeypatch, 
     result = m.continue_branch(repo, journal, m.load(journal))
     assert result["status"] == "SUCCESSOR_BASE_REFRESHED" and result["branch"] == target
     assert result["dispatched_task"]["head"] == latest
+    assert result["next_task"] == {**launch, "base": latest}
     state = m.load(journal)
     assert m.unused_branch_base(repo, state, target) == latest
     refresh, = state["rollovers"][-1]["base_refreshes"]
@@ -372,7 +377,9 @@ def test_unused_successor_recovers_certified_main_advance(sandbox, monkeypatch, 
     assert state["rollovers"][-1]["verified_task"] == initial["verified_task"]
     assert state["records"][0]["commit"] == cmd(repo, "git", "rev-parse", branch) == original
     prior = journal.read_bytes()
-    assert m.continue_branch(repo, journal, state)["status"] == "AWAITING_DISTINCT_TESTED_SOURCE"
+    idle = m.continue_branch(repo, journal, state)
+    assert idle["status"] == "AWAITING_DISTINCT_TESTED_SOURCE"
+    assert idle["next_task"] == result["next_task"]
     assert journal.read_bytes() == prior
 
 

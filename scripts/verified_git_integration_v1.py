@@ -29,12 +29,14 @@ REGISTRY = "selenium_pipeline/recovery_registry_v1.json"
 RECOVERY_KIND = "yoga6_dev_code_supervisor"
 ADVANCED_RESERVATION = "YOGA6_V9_RESERVED_ROLLOVER_MAIN_ADVANCED"
 REVIEW_BOUNDARY = "YOGA6_V10_DRAFT_AWAITING_PROTECTED_MERGE"
+WINDOWS_CI_HANDOFF = "YOGA6_V12_WINDOWS_CI_HEAD_CHANGED_BEFORE_REVIEW"
+SUCCESSOR_TASK_REPLAY = "YOGA6_V12_PROTECTED_BASE_MOVE_REQUALIFIES_SUCCESSOR"
 DRAFT_RECONCILIATION = "YOGA6_V10_RESERVED_DRAFT_OPERATOR_TRANSITION"
 UNUSED_SUCCESSOR_ADVANCED = "YOGA6_V11_UNUSED_SUCCESSOR_MAIN_ADVANCED"
 TESTED_SOURCE_DRIFT = "YOGA6_V11_TESTED_SOURCE_INVENTORY_DRIFT"
 CI_RECOVERY = "YOGA6_V11_EXACT_HEAD_WINDOWS_CI_FAILURE"
 CI_RECOVERY_MECHANISM = "RESERVE_ISOLATED_CI_REPAIR_AND_ATTEST_FAST_FORWARD"
-CI_REGISTRY_SHA = "10bb202d733f99d88ec1d5c776491bd120466b4b5156275c6346dcbc090810fa"
+CI_REGISTRY_SHA = "c3fbe9c7b24219c73eb515edc32ee492be386460c85a5cc21265b608cd3c356b"
 CI_WORKFLOW = "microgen-reliability-tests.yml"
 CI_WORKFLOW_NAME = "MicroGen reliability regressions"
 CI_WORKFLOW_PATH = f".github/workflows/{CI_WORKFLOW}"
@@ -732,7 +734,7 @@ def windows_ci(repo, pull):
     require(all(final[key] == live[key] for key in fields) and final["pull_requests"] == links,
             "Windows CI attempt changed while its jobs were being verified")
     if not failed:
-        return {"status": "AWAITING_PROTECTED_MERGE"}
+        return {"status": "AWAITING_PROTECTED_MERGE", "pr": pull["number"], "head": sha}
     return {"status": "CI_FAILED", "pr": pull["number"], "base": links[0]["base"]["sha"], "head": sha,
             "workflow": workflow_id, "run": run_id, "attempt": attempt,
             "jobs": {j["name"]: {"id": j["id"], "conclusion": j["conclusion"]} for j in jobs}}
@@ -904,6 +906,20 @@ def unused_branch_base(repo, state, branch):
     return head
 
 
+def successor_task(repo, roll, verified, registry):
+    path = repo / REGISTRY
+    require(sha(path) == verified["registry_sha256"]
+            and registry.lookup_mechanism(RECOVERY_KIND, SUCCESSOR_TASK_REPLAY, path=path)
+            == "ADMIT_ONE_AUTHOR_RESERVATION_PER_VERIFIED_SUCCESSOR",
+            "Author successor task is absent from the attested recovery registry")
+    proof = roll["proof"]
+    # The protected base may advance before QA. The originating merge still
+    # represents the same successor obligation and must keep its identity.
+    identity = {"kind": "AUTHOR_AFTER_VERIFIED_ROLLOVER", "branch": roll["to"],
+                "pr": proof["number"], "pr_head": proof["head"], "merge": proof["merge"]}
+    return {**identity, "id": evidence_hash(identity), "base": verified["head"]}
+
+
 def refresh_unused_successor(repo, state_path, state, roll):
     refreshes = roll.get("base_refreshes", [])
     pending = refreshes[-1] if refreshes and refreshes[-1]["phase"] == "RESERVED" else None
@@ -955,10 +971,11 @@ def refresh_unused_successor(repo, state_path, state, roll):
             and upstream(repo, "main") == target and not inventory(repo),
             "Refreshed successor no longer matches the protected checkout")
     result = registry_successor(repo, previous, target, registry.load_registry)
+    task = successor_task(repo, roll, result, registry)
     pending.update(phase="COMPLETE", verified_task=result, completed_utc=now())
     save(state_path, state)
     return {"status": "SUCCESSOR_BASE_REFRESHED", "branch": branch, "base": target,
-            "dispatched_task": result}
+            "dispatched_task": result, "next_task": task}
 
 
 def _ci_event(row, kind, data):
@@ -1374,7 +1391,7 @@ def continue_ci_review(repo, state_path, state, original, registry, verify_ci, *
             current = windows_ci(repo, pull)
             if current["status"] != "CI_FAILED":
                 require(not publish, "The originally failed Windows CI has been superseded")
-                return effective, {"status": current["status"], "branch": branch}
+                return effective, {**current, "branch": branch}
             old = pending["reservation"]
             observed_main = protected_base(repo, pull)
             if current != old["failure"] or observed_main != old["protected_main"]["head"]:
@@ -1401,7 +1418,7 @@ def continue_ci_review(repo, state_path, state, original, registry, verify_ci, *
     require(upstream(repo, branch) == effective["commit"], "Original PR and upstream ref disagree")
     failure = windows_ci(repo, pull)
     if failure["status"] != "CI_FAILED":
-        return effective, {"status": failure["status"], "branch": branch}
+        return effective, {**failure, "branch": branch}
     require(git(repo, "rev-parse", "HEAD").stdout.strip() == original["commit"] and not inventory(repo),
             "Original PR checkout must remain clean and fixed for CI repair")
     attest_original(repo, original)
@@ -1457,7 +1474,13 @@ def continue_branch(repo, state_path, state, *, ci_recovery=False, publish=False
         if files:
             return {"status": "PENDING_SOURCE_TEST", "branch": branch,
                     "source_fingerprint": source_fingerprint(parent, files)}
-        return {"status": "AWAITING_DISTINCT_TESTED_SOURCE", "branch": branch}
+        result = {"status": "AWAITING_DISTINCT_TESTED_SOURCE", "branch": branch}
+        if rolls:
+            roll = rolls[-1]
+            settled = (roll.get("base_refreshes") or [roll])[-1]
+            registry, _ = _trusted_package_import(repo)
+            result["next_task"] = successor_task(repo, roll, settled["verified_task"], registry)
+        return result
     record = state["records"][-1]
     require(record["phase"] == "COMPLETE", "Original integration is unsettled")
     registry, bridge = _trusted_package_import(repo)
@@ -1476,6 +1499,13 @@ def continue_branch(repo, state_path, state, *, ci_recovery=False, publish=False
             return {"status": "CI_SERVICE_UNAVAILABLE", "branch": branch}
         if result is not None:
             require(pending is None, "Reserved successor lost its original merge proof")
+            if result["status"] == "AWAITING_PROTECTED_MERGE":
+                require(git(repo, "diff", "--quiet", record["commit"], "--", REGISTRY,
+                            allow_failure=True).returncode == 0
+                        and registry.lookup_mechanism(RECOVERY_KIND, WINDOWS_CI_HANDOFF,
+                                                      path=repo / REGISTRY)
+                        == "BIND_WINDOWS_CI_TO_EXACT_PROTECTED_REVIEW_PR_HEAD",
+                        "Exact Windows CI handoff is absent from the trusted registry")
             return result
     proof = merged_proof(repo, branch, effective, bridge._verified_merged_ci)
     if proof is None:
@@ -1529,10 +1559,11 @@ def continue_branch(repo, state_path, state, *, ci_recovery=False, publish=False
             and not inventory(repo), "Unverified successor checkout or changed original branch")
     # This check is read-only and can safely be re-observed if its receipt was interrupted.
     result = registry_successor(repo, effective["commit"], proof["base"], registry.load_registry)
+    task = successor_task(repo, pending, result, registry)
     pending.update(phase="COMPLETE", verified_task=result, completed_utc=now())
     save(state_path, state)
     return {"status": "ROLLED_OVER", "branch": target, "base": proof["base"],
-            "dispatched_task": result}
+            "dispatched_task": result, "next_task": task}
 
 
 def main():

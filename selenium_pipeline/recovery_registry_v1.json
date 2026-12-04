@@ -2466,6 +2466,48 @@
       "environment": "Physical Yoga6 Windows, Python 3.12, native kill-on-close Windows Job Object",
       "retry_policy": "Reuse an attested native result. Retry one contained offline infrastructure interruption. Hold source drift, exhausted infrastructure errors and uncertain model requests independently.",
       "enabled": true
+    },
+    {
+      "id": "YOGA6_V12_AUTHOR_SUCCESSOR_NON_REPLAY_20261204",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_V12_PROTECTED_BASE_MOVE_REQUALIFIES_SUCCESSOR",
+      "mechanism": "ADMIT_ONE_AUTHOR_RESERVATION_PER_VERIFIED_SUCCESSOR",
+      "classification": "UNRELATED_PROTECTED_MAIN_UPDATE_REQUALIFIES_CONSUMED_AUTHORING_TASK",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Owner-pinned Windows continuation, journaled protected merge and successor registry proof, exact clean current base, original model ledger and receipts.",
+      "verification_test": "tests/test_yoga6_v7_verified_git_integration.py::test_unused_successor_recovers_certified_main_advance",
+      "last_verified_date": "2026-12-04",
+      "environment": "Physical Yoga6 Windows, native Git rollover and PowerShell restart fixtures",
+      "retry_policy": "Derive one authoring identity from the original merge and successor branch. Reconcile a legacy same-branch authoring receipt and retain any prior reservation across clean base refreshes. Independently test distinct dirty source.",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V12_WINDOWS_CI_HEAD_HANDOFF_20261204",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_V12_WINDOWS_CI_HEAD_CHANGED_BEFORE_REVIEW",
+      "mechanism": "BIND_WINDOWS_CI_TO_EXACT_PROTECTED_REVIEW_PR_HEAD",
+      "classification": "PROTECTED_REVIEW_COULD_INHERIT_ANOTHER_HEADS_WINDOWS_PASS",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Pinned native integration and review helper, journaled PR and latest attributable exact-head Windows CI evidence.",
+      "verification_test": "tests/test_yoga6_v12_autonomous_controller.py::test_new_pr_head_cannot_inherit_green_windows_attempt",
+      "last_verified_date": "2026-12-04",
+      "environment": "Physical Yoga6 Windows, offline GitHub review and native Git fault fixtures",
+      "retry_policy": "Compare the attested branch, PR and head to live state before review, then re-attest before submitting the exact-head protected request. A different head requires fresh evidence.",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_V13_NETWORK_TIMEOUT_DISTINCT_RECOVERY_20261204",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_V13_CODEX_WORKSPACE_ROUTING_DISCOVERY_TIMED_OUT",
+      "mechanism": "ADMIT_DISTINCT_SOURCE_REPAIR_AFTER_PROVEN_TERMINAL_TRANSPORT_FAILURE",
+      "classification": "CODEX_NETWORK_ROUTE_TIMEOUT_AFTER_PARTIAL_WRITES",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Exact prior native Codex receipt and exit=1, recorded retry-5 workspace-routing terminal error, no provider safety or quota refusal, source edits remain visible, original transcript sha is fixed, quota and independent QA remain mandatory.",
+      "verification_test": "tests/test_yoga6_v13_transport_recovery.py::test_known_terminal_transport_is_not_an_unclassified_failure",
+      "last_verified_date": "2026-12-04",
+      "environment": "Physical Yoga6 Windows and mocked isolated PowerShell signed guard regression",
+      "retry_policy": "Never replay uncertain model requests. Preserve evidence and independently QA a distinct, quota-accounted repair of existing source. Hold on unknown failures, safety or quota refusals, incomplete receipts, clean source or changed evidence.",
+      "enabled": true
     }
   ]
 }
