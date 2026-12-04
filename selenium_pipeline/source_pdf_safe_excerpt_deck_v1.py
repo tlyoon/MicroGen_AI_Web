@@ -47,6 +47,16 @@ RE_DISALLOWED = re.compile(
     flags=re.I,
 )
 RE_SECTION_TAG = re.compile(r"\s+")
+# A chapter's final numbered subsection is followed by unnumbered end matter,
+# not by (for example) 7.10.  Treat only standalone printed headings as
+# boundaries so an ordinary sentence containing "summary" or "problems" is
+# never mistaken for a structural marker.  The alternatives cover the chapter
+# end-matter headings used by the supported source families.
+RE_CHAPTER_END_HEADING = re.compile(
+    r"(?:Chapter\s+)?Summary|Review\s+Questions|Conceptual\s+Questions|"
+    r"Problems|Exercises|Think[\s\-\u2013\u2014]*Pair[\s\-\u2013\u2014]*Share",
+    flags=re.I,
+)
 STOP_WORDS = {"the","and","that","have","with","when","this","which","also",
     "from","into","there","where","their","been","they","about","these",
     "some","such","than","will","your","after","what","each","more",
@@ -98,6 +108,17 @@ def clean_source_text(text: str) -> str:
     return text
 
 
+def _is_chapter_end_heading(text: str) -> bool:
+    """Recognize an exact unnumbered chapter-end heading, never prose."""
+    return RE_CHAPTER_END_HEADING.fullmatch(clean_source_text(text)) is not None
+
+
+def _chapter_end_heading_match(raw: str):
+    """Return the earliest exact end-heading line match in extracted text."""
+    return next((match for match in re.finditer(r"(?m)^[^\S\n]*[^\n]+?[^\S\n]*$",raw)
+                 if _is_chapter_end_heading(match.group())),None)
+
+
 def figure_ids(figures: list[dict]) -> list[str]:
     return [str(x["id"]) for x in figures]
 
@@ -144,8 +165,10 @@ def scoped_page_text(source: Path, key: str) -> list[str]:
             following=re.search(
                 rf"(?m)^[^\S\n]*{re.escape(nxt)}[^\S\n]+[A-Z][^\n]{{5,110}}$",
                 raw)
-            if following:
-                raw=raw[:following.start()]
+            terminal=_chapter_end_heading_match(raw)
+            boundaries=[match for match in (following,terminal) if match]
+            if boundaries:
+                raw=raw[:min(boundaries,key=lambda match:match.start()).start()]
                 ended=True
             pages.append(raw)
     if not started:
@@ -192,11 +215,19 @@ def scoped_page_vertical_bounds(
                 started=True
             next_headings=[rect for rect,value,_ in blocks
                 if re.match(rf"^\s*{re.escape(nxt)}\s+[A-Z]",value)]
+            terminal_headings=[rect for rect,value,_ in blocks
+                if rect.y0>lower+0.5 and _is_chapter_end_heading(value)]
             upper=float(page.rect.y1)
             if next_headings:
                 # A running header is above the real heading.  The latter is
                 # the final matching heading on the first boundary page.
                 upper=max(next_headings,key=lambda rect:rect.y0).y0
+            if terminal_headings:
+                # Exact standalone matching excludes running headers such as
+                # "Think-Pair-Share 175".  The earliest real end-matter
+                # heading closes the numbered subsection.
+                upper=min(upper,min(rect.y0 for rect in terminal_headings))
+            if next_headings or terminal_headings:
                 ended=True
             if upper<=lower:
                 raise ValueError(f"Original subsection {key} geometry invalid")
@@ -359,6 +390,33 @@ def take_evenly_with_concept_coverage(
             covered(selected,concept) for _,concept in concepts):
         raise AssertionError("Concept-aware source sampling invariant failed")
     return [sentences[index] for index in sorted(selected)]
+
+
+def partition_source_statements(
+        statements: list[tuple[str,int]], frame_count: int
+        ) -> list[list[tuple[str,int]]]:
+    """Distribute one or two distinct source statements over each frame.
+
+    A short final subsection can contain enough literal teaching statements
+    for all frames without containing two per frame.  Repeating text or
+    borrowing chapter-summary prose would be scientifically worse than a
+    single complete source statement, so both underflow and overflow fail
+    closed while valid one/two-statement layouts remain deterministic.
+    """
+    if (frame_count<1 or len(statements)<frame_count
+            or len(statements)>2*frame_count):
+        raise ValueError("Source statements do not fit one or two per frame")
+    groups=[]
+    for index in range(frame_count):
+        start=index*len(statements)//frame_count
+        end=(index+1)*len(statements)//frame_count
+        group=statements[start:end]
+        if not 1<=len(group)<=2:
+            raise AssertionError("Source statement distribution invariant failed")
+        groups.append(group)
+    if [row for group in groups for row in group]!=statements:
+        raise AssertionError("Source statement distribution changed source order")
+    return groups
 
 
 def verify_text_within_slide_bounds(pdf_path: Path) -> None:
@@ -660,16 +718,20 @@ def render_source_deck(source: Path, work: Path, stage: Path,
     neqn=len(equations)
     ntext=17-nfig-neqn
     if ntext<6:raise ValueError("Insufficient room for teaching explanation after source images")
-    # Two complete, distinct source statements per content slide keeps
-    # text legible and makes short sections eligible without fabricating
-    # or repeating the author's words. Do not pad sparse sources.
-    nneeded=ntext*2
+    # Use one or two complete, distinct source statements per content slide.
+    # Never reach into chapter end matter merely to fill two bullets and never
+    # pad or repeat a sparse numbered subsection.
+    if len(statements)<ntext:
+        raise ValueError(
+            f"Too few complete source statements: {len(statements)} < {ntext}")
+    nneeded=min(len(statements),ntext*2)
     visible_source_context=" ".join(
         [section_title]+[clean_source_text(f.get("caption_text",""))
                          for f in figures])
     bullets=take_evenly_with_concept_coverage(
         statements,nneeded,required_concepts,
         visible_context=visible_source_context)
+    text_frames=partition_source_statements(bullets,ntext)
     # Title + 17 teaching frames, original figures each shown on one.
     figure_names=figure_ids(figures)
     fig_by_id={str(f["id"]):f for f in figures}
@@ -710,7 +772,7 @@ def render_source_deck(source: Path, work: Path, stage: Path,
     used_figures=[]
     for idx,(kind,value) in enumerate(tasks,start=1):
         if kind=="text":
-            chunk=bullets[2*value:2*value+2]
+            chunk=text_frames[value]
             topic=_topic(" ".join(x[0] for x in chunk),section_title)
             page=chunk[0][1]
             latex.append(frame(f"{topic} — source discussion {value+1}/{ntext}",
