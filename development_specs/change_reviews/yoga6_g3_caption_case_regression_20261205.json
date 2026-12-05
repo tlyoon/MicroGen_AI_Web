@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "new_capability",
+  "summary": "Add independent test-only G3 PDF caption-to-PNG inventory case-distinction regression coverage, preserving nonacceptance for scientific review and student publication.",
+  "independent_test": "tests/test_g3_caption_inventory_case_distinction_v1.py",
+  "why_not_blocker_repair": "This is a test-only technical regression enhancement; no existing runtime blocker, handler, protected merge gate, or production source implementation is changed.",
+  "review_evidence": "Independent Yoga6 Windows test run on 2026-12-05: 9/9 tests passed for the new and baseline PDF-caption inventory suites; tests cover Fig_12A versus Fig_12a and enforce no inferred scientific or student-publication acceptance.",
+  "source_task_id": "codex-565eb16e376d1df87944b433e7fbe9cad25eb637282682d1",
+  "generated_code_safety": "Source-only isolated Codex worker exited 0; exactly one new untracked test file; no model replay, academic acceptance, or student publication.",
+  "protected_base": "906a37fd888557de861444f29615798f5f988300"
+}
