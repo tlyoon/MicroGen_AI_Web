@@ -377,3 +377,66 @@ def test_real_source_only_g3_qa_is_cached_without_provider(fx):
     result.with_name("pytest.log").write_text("changed evidence", encoding="utf-8")
     with pytest.raises(ContinuityHold, match="RECEIPT_CHANGED"):
         lane.run_qa(ROOT, fx.path, MAIN, fx.task)
+
+
+def test_postworker_exit_is_reconciled_through_existing_protected_pr_without_resend(fx):
+    fx.approve()
+    terminal=fx.cycle()
+    assert terminal["status"]=="MODEL_EXITED"
+    assert fx.calls.count("launch")==1
+    review_calls=[]
+    def pending(task,evidence,main):
+        review_calls.append(("pending",task["id"],main))
+        return {"status":"WAIT_PROTECTED_POSTWORKER_PR","pr":736}
+    first=fx.cycle(promote=pending,launch=forbidden,claim=forbidden)
+    second=fx.cycle(promote=pending,launch=forbidden,claim=forbidden)
+    assert first==second
+    assert first["status"]=="POSTWORKER_PROMOTION_PENDING"
+    assert len(review_calls)==2
+    assert fx.calls.count("launch")==1
+    fx.files[fx.task["target"]]=b"reviewable source"
+    def merged(task,evidence,main):
+        return {
+          "status":"PROTECTED_POSTWORKER_INTEGRATED",
+          "result_sha256":evidence["result_sha256"],
+          "pr":736,
+          "merge_sha":"c"*40,
+          "ci_run":1337,
+          "owner_refresh":"CLEAN_EXACT_MAIN_SOURCE_ONLY_NO_NATIVE_DELTA"
+        }
+    settled=fx.cycle(promote=merged,launch=forbidden,claim=forbidden)
+    assert settled["status"]=="WAIT_FRESH_APPROVED_TASK"
+    assert fx.calls.count("launch")==1
+    with closing(sqlite3.connect(fx.db_path)) as db:
+        phase,raw=db.execute("SELECT phase,evidence FROM tasks WHERE id=?",
+                             (fx.task_id,)).fetchone()
+        assert phase=="INTEGRATED"
+        receipt=json.loads(raw)
+        assert receipt["protected_pr"]==736
+        assert receipt["exact_head_windows_ci"]==1337
+        assert receipt["student_publication_authorized"] is False
+
+
+def test_postworker_dry_run_never_promotes_or_writes_to_github(fx):
+    fx.approve()
+    assert fx.cycle()["status"]=="MODEL_EXITED"
+    dry=fx.cycle(dry_run=True,promote=forbidden,claim=forbidden,launch=forbidden)
+    assert dry["status"]=="DRY_RUN_POSTWORKER_RECONCILIATION_REQUIRED"
+    assert fx.calls.count("launch")==1
+
+
+def test_invalid_postworker_merge_attestation_fails_closed_without_replay(fx):
+    fx.approve()
+    assert fx.cycle()["status"]=="MODEL_EXITED"
+    def bad_promote(task,evidence,main):
+        return {
+          "status":"PROTECTED_POSTWORKER_INTEGRATED",
+          "result_sha256":"0"*64,
+          "pr":736,"merge_sha":"c"*40,"ci_run":1337,
+          "owner_refresh":"CLEAN_EXACT_MAIN_SOURCE_ONLY_NO_NATIVE_DELTA"
+        }
+    with pytest.raises(ContinuityHold,match="POSTWORKER_PROTECTED_RESULT_UNATTESTED"):
+        fx.cycle(promote=bad_promote,claim=forbidden,launch=forbidden)
+    with closing(sqlite3.connect(fx.db_path)) as db:
+        assert db.execute("SELECT phase FROM tasks WHERE id=?",
+                          (fx.task_id,)).fetchone()[0]=="MODEL_EXITED"

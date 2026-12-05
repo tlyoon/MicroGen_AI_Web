@@ -19,6 +19,8 @@ from .development_five_gates_v1 import (
 )
 from .development_global_task_claim_v1 import reserve_task
 from .development_session_bootstrap_v2 import gh_api
+from .development_yoga6_postworker_v1 import (guarded_owner_refresh_for_test_only,
+                                             verify_or_prepare_pr)
 from .development_universal_integration_contract_v1 import ContractViolation
 from .recovery_registry import lookup_mechanism
 
@@ -215,7 +217,7 @@ def verify_claim(receipt, task_id, main):
 
 def select_and_dispatch(*, ledger, main, parent, catalog, approvals, settlements, pin,
                         recheck, qa, budget, review, claim, prepare, launch, observe_claim,
-                        dry_run=False):
+                        dry_run=False, promote=None):
     """The production adapters are installed only by the native owner entrypoint."""
     active = ledger.active()
     verified_claim = None
@@ -228,15 +230,47 @@ def select_and_dispatch(*, ledger, main, parent, catalog, approvals, settlements
                                              ref_observation=observation))
         if phase == "CLAIM_VERIFIED" and evidence["main_sha"] == main:
             verified_claim = evidence
-        elif phase != "MODEL_EXITED" or settlements.get(task_id) != evidence.get("result_sha256"):
-            return ledger.checkpoint(outcome("HELD_TASK_RECONCILIATION", task_id=task_id, phase=phase))
+        elif phase == "MODEL_EXITED":
+            if settlements.get(task_id) == evidence.get("result_sha256"):
+                if dry_run:
+                    return outcome("DRY_RUN_SETTLEMENT_READY", task_id=task_id)
+                require(sha(pin(target)) == settlements[task_id],
+                        "CODEX_MERGED_TASK_RESULT_CHANGED")
+                ledger.transition(task_id, phase, "INTEGRATED",
+                                  outcome("INTEGRATED", task_id=task_id, main_sha=main,
+                                          result_sha256=settlements[task_id]))
+            elif promote is not None:
+                task = catalog.get(task_id)
+                require(task is not None and task["target"] == target,
+                        "POSTWORKER_TASK_CATALOG_CHANGED")
+                # A dry-run may inspect but cannot submit another GitHub write.
+                if dry_run:
+                    return outcome("DRY_RUN_POSTWORKER_RECONCILIATION_REQUIRED", task_id=task_id)
+                report = promote(task, evidence, main)
+                require(type(report) is dict and type(report.get("status")) is str,
+                        "POSTWORKER_RECONCILIATION_RESULT_INVALID")
+                if report["status"] != "PROTECTED_POSTWORKER_INTEGRATED":
+                    return ledger.checkpoint(outcome("POSTWORKER_PROMOTION_PENDING",
+                                                     task_id=task_id, phase=phase, promotion=report))
+                require(report.get("result_sha256") == evidence["result_sha256"]
+                        and matches(SOURCE_SHA, report.get("merge_sha"))
+                        and type(report.get("ci_run")) is int,
+                        "POSTWORKER_PROTECTED_RESULT_UNATTESTED")
+                require(sha(pin(target)) == evidence["result_sha256"],
+                        "POSTWORKER_MERGED_RESULT_BYTES_CHANGED")
+                ledger.transition(task_id, phase, "INTEGRATED",
+                                  outcome("INTEGRATED", task_id=task_id, main_sha=main,
+                                          result_sha256=evidence["result_sha256"],
+                                          protected_pr=report["pr"],
+                                          protected_merge=report["merge_sha"],
+                                          exact_head_windows_ci=report["ci_run"],
+                                          owner_source_refresh=report["owner_refresh"]))
+            else:
+                return ledger.checkpoint(outcome("HELD_TASK_RECONCILIATION",
+                                                 task_id=task_id, phase=phase))
         else:
-            if dry_run:
-                return outcome("DRY_RUN_SETTLEMENT_READY", task_id=task_id)
-            require(sha(pin(target)) == settlements[task_id], "CODEX_MERGED_TASK_RESULT_CHANGED")
-            ledger.transition(task_id, phase, "INTEGRATED",
-                              outcome("INTEGRATED", task_id=task_id, main_sha=main,
-                                      result_sha256=settlements[task_id]))
+            return ledger.checkpoint(outcome("HELD_TASK_RECONCILIATION",
+                                             task_id=task_id, phase=phase))
 
     integrated = {row[0] for row in ledger.db.execute("SELECT id FROM tasks WHERE phase='INTEGRATED'")}
     consumed, targets = ledger.consumed()
@@ -522,6 +556,26 @@ def owner_cycle(state, dry_run):
     require(sys.platform == "win32" and os.environ.get("COMPUTERNAME") == OWNER
             and len(identity_row) == 1 and identity_row[0][-1] == SID, "CODEX_YOGA6_OWNER_REQUIRED")
     main = github_main()
+    if git(repo, "rev-parse", "HEAD") != main:
+        # The protected PR has merged, but the owner may still be on its
+        # historical main. Only a fully verified TEST-ONLY merge may refresh
+        # source automatically; native executable releases use other guards.
+        require((state / LEDGER).is_file(), "POSTWORKER_REFRESH_TASK_JOURNAL_MISSING")
+        with closing(sqlite3.connect(f"file:{state / LEDGER}?mode=ro", uri=True)) as db:
+            active = db.execute(
+                "SELECT id,target,phase,evidence FROM tasks WHERE phase != 'INTEGRATED'"
+            ).fetchone()
+        require(active is not None and active[2] == "MODEL_EXITED",
+                "POSTWORKER_MAIN_ADVANCE_NOT_REVIEWED_TASK")
+        old_main = git(repo, "rev-parse", "HEAD")
+        catalog_bytes = pinned_blob(repo, old_main, CATALOG)
+        prior_catalog = json.loads(catalog_bytes)
+        tasks = {entry["id"]: entry for entry in prior_catalog["candidates"]}
+        task = tasks.get(active[0])
+        require(task is not None and task["target"] == active[1]
+                and task["id"] == active[0], "POSTWORKER_REFRESH_TASK_IDENTITY_CHANGED")
+        guarded_owner_refresh_for_test_only(
+            repo, state, main, task, json.loads(active[3]))
     owner_ledger = OWNER_ROOT / "automatic_continuation_v1.json"
     owner_sha = sha(read_file(owner_ledger))
 
@@ -538,6 +592,10 @@ def owner_cycle(state, dry_run):
     compare_contract(repo, main, read_blob=pin)
     require(lookup_mechanism("yoga6_dev_code_supervisor", SIGNATURE) == MECHANISM,
             "CODEX_NEXT_TASK_RECOVERY_NOT_REGISTERED")
+    require(lookup_mechanism("yoga6_dev_code_supervisor",
+                             "CODEX_MODEL_EXITED_WITH_UNMERGED_SOURCE_ONLY_TEST")
+            == "AUTOMATE_REVIEWED_RESULT_TO_PROTECTED_PR_AND_SETTLE_EXACT_HEAD",
+            "CODEX_POSTWORKER_AUTONOMOUS_PROMOTION_NOT_REGISTERED")
     integrator = INTEGRATION / "verified_git_integration_v1.py"
     require(read_file(integrator) == pin("scripts/verified_git_integration_v1.py"),
             "CODEX_NATIVE_INTEGRATOR_REQUIRES_GUARDED_REFRESH")
@@ -563,7 +621,9 @@ def owner_cycle(state, dry_run):
                                                         verified_main_sha=base, main_reader=github_main),
                 prepare=lambda task: prepare_worktree(repo, state, main, task),
                 launch=lambda task, worktree, started: launch_codex(task, worktree, started, state=state, main=main),
-                observe_claim=observe_remote_claim, dry_run=dry_run)
+                observe_claim=observe_remote_claim, dry_run=dry_run,
+                promote=lambda task, evidence, pinned_main: verify_or_prepare_pr(
+                    repo, state, pinned_main, task, evidence))
         except (ContinuityHold, ContractViolation, OSError, ValueError, subprocess.SubprocessError) as exc:
             reason = str(exc) if isinstance(exc, (ContinuityHold, ContractViolation)) else type(exc).__name__
             return ledger.checkpoint(outcome("HELD", main_sha=main, reason=reason))

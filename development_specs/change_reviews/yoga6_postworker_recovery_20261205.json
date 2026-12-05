@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Repair the autonomous Yoga6 post-Codex MODEL_EXITED reconciliation deadlock by independently reviewing safe test-only output, reconciling an existing PR or performing idempotent PR submission, then witnessing exact-head CI, protected merge, and guarded main refresh before marking the model task integrated.",
+  "independent_test": "tests/test_development_yoga6_postworker_v1.py",
+  "registered_rule": "YOGA6_CODEX_POSTWORKER_PR_RECONCILIATION_20261205",
+  "observed_incident": {
+    "task_id": "codex-565eb16e376d1df87944b433e7fbe9cad25eb637282682d1",
+    "prior_phase": "MODEL_EXITED",
+    "old_status": "HELD_TASK_RECONCILIATION",
+    "observed_nonprogress_cycles": 253,
+    "prior_main": "906a37fd888557de861444f29615798f5f988300",
+    "verified_pr": 736,
+    "verified_pr_merge": "41394b303ffaf64cedd6ec8ec0b85d537293e72c"
+  },
+  "review_conclusions": [
+    "Codex itself exited 0; source-only output remained unintegrated because the selector lacked post-worker review, PR and CI operations.",
+    "Technical AST review applies only to a narrow G3 test-only allowlist and rejects arbitrary source statements or changes to science/publication flags.",
+    "GitHub PR inventory is paginated and checked for duplicate task claims. Existing merged PR #736 was independently matched to exact worker-result SHA and both successful Windows CI jobs.",
+    "Uncertain model Sends are not replayed. Protected merge and clean owner checkout are required before emitting integrated status.",
+    "Other classes of blocked work still require separately reviewed task eligibility, fault injection and authorization. This repair must not be advertised as universal scientific or academic acceptance."
+  ],
+  "student_publication_authorized": false,
+  "paid_gemini_fallback_authorized": false,
+  "no_worker_replay": true
+}
