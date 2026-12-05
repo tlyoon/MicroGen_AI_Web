@@ -13,6 +13,42 @@
       "owner_pc": "YOGA6",
       "purpose": "APPROVED_CODEX_MODEL_SEND",
       "student_publication_authorized": false
+    },
+    {
+      "task_id": "codex-b05350335fcec159d32e9997c050ed5717f26c98d1784157",
+      "task_sha256": "85626a88c839bc8ac1b085865ee64cc0e7012e73b938e3f76a50f51c8218ec5e",
+      "reviewed_base": "b534640aaa5e3149a37e02a2232e11166e7bff4b",
+      "reviewer": "chatgpt-source-review-20261205",
+      "review_file": "development_specs/source_reviews/yoga6_g3_caption_latex_case_drift_regression_v1_20261205.json",
+      "review_sha256": "2137733b29deedcd471d932a8b982e9e2053f6c8bf0b6860c55768300b29b326",
+      "owner_sid": "S-1-5-21-3136185603-1853341429-1595714501-1001",
+      "owner_pc": "YOGA6",
+      "purpose": "APPROVED_CODEX_MODEL_SEND",
+      "student_publication_authorized": false
+    },
+    {
+      "task_id": "codex-53393a3bd6ed5fba6bdb39457ec86fd18c5770df99d4b777",
+      "task_sha256": "5781bfbf8f026209e8faa28e2e5559308868fcac69ece02a22e646f9886e6183",
+      "reviewed_base": "b534640aaa5e3149a37e02a2232e11166e7bff4b",
+      "reviewer": "chatgpt-source-review-20261205",
+      "review_file": "development_specs/source_reviews/yoga6_g3_wav_slide_tail_mismatch_regression_v1_20261205.json",
+      "review_sha256": "5e3ee2b206622ffe7e11068e67daca496c5eedf2ab832bc664920851dee8756e",
+      "owner_sid": "S-1-5-21-3136185603-1853341429-1595714501-1001",
+      "owner_pc": "YOGA6",
+      "purpose": "APPROVED_CODEX_MODEL_SEND",
+      "student_publication_authorized": false
+    },
+    {
+      "task_id": "codex-25c28c4dd9949fd41e45c00cc1abe163b726372f8a992444",
+      "task_sha256": "fd0ed069c18bcf905e8acdbe834a6f12c86b743b4d8a794dd06332135d07cdbf",
+      "reviewed_base": "b534640aaa5e3149a37e02a2232e11166e7bff4b",
+      "reviewer": "chatgpt-source-review-20261205",
+      "review_file": "development_specs/source_reviews/yoga6_g3_mp4_page_order_boundary_regression_v1_20261205.json",
+      "review_sha256": "e4175913058eb1162848abbdc5422b6a90dac2d0891c6f7b11d5d3c88022b94f",
+      "owner_sid": "S-1-5-21-3136185603-1853341429-1595714501-1001",
+      "owner_pc": "YOGA6",
+      "purpose": "APPROVED_CODEX_MODEL_SEND",
+      "student_publication_authorized": false
     }
   ],
   "settlements": []

@@ -2620,6 +2620,20 @@
       "environment": "Yoga6 isolated Codex Windows owner, protected GitHub branch and deterministic fail-closed promotion tests",
       "retry_policy": "Read remote PR and branch before writes. Never replay model Send, mutate original history, assume CI passed, bypass main protections, or publish to students. Record genuine review/authorization holds with immutable evidence.",
       "enabled": true
+    },
+    {
+      "id": "YOGA6_REVIEWED_CATALOG_CONTINUATION_20261205",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_REVIEWED_QUEUE_EXHAUSTED_AFTER_PROTECTED_INTEGRATION",
+      "mechanism": "STAGE_DISTINCT_SOURCE_REVIEWED_G3_TASKS_WITH_VERIFIED_PROTECTED_REVIEW_ANCESTRY",
+      "classification": "REVIEWED_CODEX_SOURCE_QUEUE_CONSUMED_AND_REVIEW_BASE_STALE_AFTER_VALID_MERGE",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Clean exact protected GitHub main; each new task has source/test SHA pins and independent review, certified main ancestry, owner SID, budget and unique global claim.",
+      "verification_test": "tests/test_development_yoga6_next_task_v1.py::test_verified_review_base_ancestry_allows_next_distinct_task_after_merge",
+      "last_verified_date": "2026-12-05",
+      "environment": "Yoga6 Windows source-only Codex selector, protected GitHub main, independent offline fault-injection unit tests, original immutable owner ledger",
+      "retry_policy": "Dispatch only distinct reviewed G3 tests. Unknown main ancestry or changed source/test pins must hold. No model replay, bypass of protected Windows CI, unauthorized paid fallback or student publication.",
+      "enabled": true
     }
   ]
 }

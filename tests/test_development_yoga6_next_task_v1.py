@@ -25,6 +25,8 @@ class Fixture:
         self.path = path
         self.db_path = path / "selector.sqlite3"
         self.doc = json.loads((ROOT / lane.CATALOG).read_bytes())
+        # Fixture isolates the original one-task transition scenario.
+        self.doc['candidates'] = self.doc['candidates'][:1]
         self.permits = {"schema_version": 1, "kind": "YOGA6_REVIEWED_CODEX_AUTHORIZATIONS",
                         "approvals": [], "settlements": []}
         self.task = self.doc["candidates"][0]
@@ -440,3 +442,28 @@ def test_invalid_postworker_merge_attestation_fails_closed_without_replay(fx):
     with closing(sqlite3.connect(fx.db_path)) as db:
         assert db.execute("SELECT phase FROM tasks WHERE id=?",
                           (fx.task_id,)).fetchone()[0]=="MODEL_EXITED"
+
+def test_verified_review_base_ancestry_allows_next_distinct_task_after_merge(fx):
+    fx.approve()
+    first = fx.cycle()
+    assert first["status"] == "MODEL_EXITED"
+    next_task = {**fx.task, "objective": "reviewed_source_successor_v1",
+                 "requires": [fx.task_id], "target": "tests/test_reviewed_successor_v1.py"}
+    next_task["id"] = lane.identity(next_task["objective"])
+    fx.doc["candidates"].append(next_task)
+    fx.approve(next_task)
+    fx.permits["settlements"] = [{"task_id": fx.task_id, "result_sha256": first["result_sha256"]}]
+    fx.files[fx.task["target"]] = b"reviewable source"
+    fx.main, fx.parent = "c" * 40, MAIN
+    assert fx.cycle(claim=forbidden, launch=forbidden)["status"] == "WAIT_FRESH_APPROVED_TASK"
+    assert fx.cycle(reviewed_ancestor=lambda base: base == PARENT)["task_id"] == next_task["id"]
+    assert fx.calls == ["create", "launch", "create", "launch"]
+
+def test_unverified_ancestry_or_changed_source_cannot_launch(fx):
+    fx.approve()
+    fx.main, fx.parent = "c" * 40, MAIN
+    assert fx.cycle(reviewed_ancestor=lambda _: False,
+                    claim=forbidden, launch=forbidden)["status"] == "WAIT_FRESH_APPROVED_TASK"
+    fx.files[fx.task["source"]] += b"# changed after independent review"
+    with pytest.raises(ContinuityHold, match="HASH_CHANGED"):
+        fx.cycle(reviewed_ancestor=lambda _: True, claim=forbidden, launch=forbidden)

@@ -217,7 +217,7 @@ def verify_claim(receipt, task_id, main):
 
 def select_and_dispatch(*, ledger, main, parent, catalog, approvals, settlements, pin,
                         recheck, qa, budget, review, claim, prepare, launch, observe_claim,
-                        dry_run=False, promote=None):
+                         dry_run=False, promote=None, reviewed_ancestor=None):
     """The production adapters are installed only by the native owner entrypoint."""
     active = ledger.active()
     verified_claim = None
@@ -280,8 +280,12 @@ def select_and_dispatch(*, ledger, main, parent, catalog, approvals, settlements
         task = catalog.get(verified_claim["task_id"])
         require(task is not None and set(task["requires"]) <= integrated, "CODEX_CLAIMED_TASK_CHANGED")
         ready = [task]
+    # A source review survives only a separately verified protected-main
+    # ancestor chain; task SHA pins and independent review remain required.
     eligible = [task for task in ready if task["id"] in approvals
-                and approvals[task["id"]]["reviewed_base"] == parent]
+                and (approvals[task["id"]]["reviewed_base"] == parent
+                     or (reviewed_ancestor is not None and reviewed_ancestor(
+                         approvals[task["id"]]["reviewed_base"])))]
     if not eligible:
         require(verified_claim is None, "CODEX_CLAIMED_TASK_APPROVAL_CHANGED")
         recommendation = ready[0] if ready else None
@@ -596,10 +600,23 @@ def owner_cycle(state, dry_run):
                              "CODEX_MODEL_EXITED_WITH_UNMERGED_SOURCE_ONLY_TEST")
             == "AUTOMATE_REVIEWED_RESULT_TO_PROTECTED_PR_AND_SETTLE_EXACT_HEAD",
             "CODEX_POSTWORKER_AUTONOMOUS_PROMOTION_NOT_REGISTERED")
+    require(lookup_mechanism("yoga6_dev_code_supervisor",
+                             "YOGA6_REVIEWED_QUEUE_EXHAUSTED_AFTER_PROTECTED_INTEGRATION")
+            == "STAGE_DISTINCT_SOURCE_REVIEWED_G3_TASKS_WITH_VERIFIED_PROTECTED_REVIEW_ANCESTRY",
+            "CODEX_REVIEWED_QUEUE_RECOVERY_NOT_REGISTERED")
     integrator = INTEGRATION / "verified_git_integration_v1.py"
     require(read_file(integrator) == pin("scripts/verified_git_integration_v1.py"),
             "CODEX_NATIVE_INTEGRATOR_REQUIRES_GUARDED_REFRESH")
     settlement = verify_native_settlement(integrator, repo, main)
+    def protected_review_ancestor(base_sha):
+        if not matches(SOURCE_SHA, base_sha):
+            return False
+        def ancestor(before, after):
+            result = subprocess.run(["git", "merge-base", "--is-ancestor", before, after],
+                cwd=repo, capture_output=True, timeout=30, check=False)
+            return result.returncode == 0
+        return (ancestor(SETTLEMENT_MAIN, base_sha) and ancestor(base_sha, parent))
+
     selenium_jobs = json.loads(pin("development_specs/approved_source_jobs_v1.json"))["jobs"]
     catalog, approvals, settlements = load_catalog(
         json.loads(pin(CATALOG)), json.loads(pin(APPROVALS)), {row["job_id"] for row in selenium_jobs})
@@ -622,6 +639,7 @@ def owner_cycle(state, dry_run):
                 prepare=lambda task: prepare_worktree(repo, state, main, task),
                 launch=lambda task, worktree, started: launch_codex(task, worktree, started, state=state, main=main),
                 observe_claim=observe_remote_claim, dry_run=dry_run,
+                reviewed_ancestor=protected_review_ancestor,
                 promote=lambda task, evidence, pinned_main: verify_or_prepare_pr(
                     repo, state, pinned_main, task, evidence))
         except (ContinuityHold, ContractViolation, OSError, ValueError, subprocess.SubprocessError) as exc:

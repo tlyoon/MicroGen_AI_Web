@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Restore Yoga6 long-horizon coding progression after previous reviewed Codex candidate was integrated and the catalog exhausted, using separately reviewed source-only successors and certified review-base ancestry.",
+  "independent_test": "tests/test_development_yoga6_next_task_v1.py",
+  "recovery_registry_id": "YOGA6_REVIEWED_CATALOG_CONTINUATION_20261205",
+  "historical_reproduction": "Following PR #737 main remained at b534640 with the only original candidate INTEGRATED. V12 cycles repeatedly returned WAIT_FRESH_APPROVED_TASK with candidate_id null, despite clean scheduler exit 0.",
+  "scope": "Stage a bounded serial queue of three new synthetic G3 metadata test-only tasks and preserve prior independent source reviews across verified protected-main ancestor commits when SHA-pinned source/test evidence remains unchanged.",
+  "reviewer_origin": "ChatGPT source review; no GitHub human APPROVED review is asserted.",
+  "fail_closed": "Unverified protected ancestry, tampered source/test pins, insufficient owner budget, GitHub CI failure, stale native integration or pending protected merge must hold without model-send replay.",
+  "student_publication_authorized": false,
+  "paid_gemini_fallback_authorized": false,
+  "unbounded_self_authorization": false
+}
