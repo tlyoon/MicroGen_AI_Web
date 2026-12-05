@@ -600,6 +600,10 @@ def owner_cycle(state, dry_run):
                              "CODEX_MODEL_EXITED_WITH_UNMERGED_SOURCE_ONLY_TEST")
             == "AUTOMATE_REVIEWED_RESULT_TO_PROTECTED_PR_AND_SETTLE_EXACT_HEAD",
             "CODEX_POSTWORKER_AUTONOMOUS_PROMOTION_NOT_REGISTERED")
+    require(lookup_mechanism("yoga6_dev_code_supervisor",
+                             "YOGA6_REVIEWED_QUEUE_EXHAUSTED_AFTER_PROTECTED_INTEGRATION")
+            == "STAGE_DISTINCT_SOURCE_REVIEWED_G3_TASKS_WITH_VERIFIED_PROTECTED_REVIEW_ANCESTRY",
+            "CODEX_REVIEWED_QUEUE_RECOVERY_NOT_REGISTERED")
     integrator = INTEGRATION / "verified_git_integration_v1.py"
     require(read_file(integrator) == pin("scripts/verified_git_integration_v1.py"),
             "CODEX_NATIVE_INTEGRATOR_REQUIRES_GUARDED_REFRESH")
