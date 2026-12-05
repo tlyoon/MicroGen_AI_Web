@@ -12,6 +12,43 @@
       "test_sha256": "c2f952f9844743462da74f677eb236a497fb9659e1109cff335f30eae37de800",
       "target": "tests/test_g3_caption_inventory_case_distinction_v1.py",
       "requires": []
+    },
+    {
+      "id": "codex-b05350335fcec159d32e9997c050ed5717f26c98d1784157",
+      "objective": "g3_caption_latex_case_drift_regression_v1",
+      "instruction": "Add independent synthetic regression tests for case-distinct original source caption IDs versus Beamer LaTeX figure IDs. Test inventories containing both upper and lower-case IDs, a case-only missing/unexpected mismatch, and case-identical duplicate rejection. Assert exact result keys, sorted gaps, and false independent scientific and visual acceptance and student publication. Do not change production code.",
+      "source": "selenium_pipeline/g3_caption_latex_inventory_v1.py",
+      "source_sha256": "97527c07fa1de1f0d55126fbbd5c565f5284829f6fbc05770774e93bdb405316",
+      "test": "tests/test_g3_caption_latex_inventory_v1.py",
+      "test_sha256": "fdfd401c4a53db564cd12a3893792b62390cfc1d372546b0c2acc42888dda6d9",
+      "target": "tests/test_g3_caption_latex_case_drift_v1.py",
+      "requires": []
+    },
+    {
+      "id": "codex-53393a3bd6ed5fba6bdb39457ec86fd18c5770df99d4b777",
+      "objective": "g3_wav_slide_tail_mismatch_regression_v1",
+      "instruction": "Add independent synthetic regression tests for source-slide indices versus WAV narration segment indices. Test one-based mismatch positions for missing and extra tail segments and reordered pairs, invalid repeated IDs, bool values, zero and negative slide IDs. Assert exact result keys and false acoustic and scientific acceptance and student publication. Do not alter production code.",
+      "source": "selenium_pipeline/g3_wav_slide_alignment_v1.py",
+      "source_sha256": "41aebc60075688d1e45fb7a3f7ae9bccb7795ac9b4534026d665cde07974951e",
+      "test": "tests/test_g3_wav_slide_alignment_v1.py",
+      "test_sha256": "4970f8472478ba423a8152580c10bf2da3b7ca9556e4d3784d3a146c910cbf39",
+      "target": "tests/test_g3_wav_slide_tail_regression_v1.py",
+      "requires": [
+        "codex-b05350335fcec159d32e9997c050ed5717f26c98d1784157"
+      ]
+    },
+    {
+      "id": "codex-25c28c4dd9949fd41e45c00cc1abe163b726372f8a992444",
+      "objective": "g3_mp4_page_order_boundary_regression_v1",
+      "instruction": "Add independent synthetic regression tests for MP4 segment-to-source-page correspondence. Test swapped middle pages, missing and extra trailing pages, and invalid duplicate, nonpositive or bool page indices. Require exact one-based mismatch positions, result keys, and false independent video/scientific acceptance and publication. Do not change production code.",
+      "source": "selenium_pipeline/g3_mp4_page_alignment_v1.py",
+      "source_sha256": "c3ee938054fd33d893d948fda63952a18e2e6e8c1ab12d7b67d39095429489ff",
+      "test": "tests/test_g3_mp4_page_alignment_v1.py",
+      "test_sha256": "32945975128c161842746c115b8dd55cdc802409b337ea7c394a4dfa7c2fad16",
+      "target": "tests/test_g3_mp4_page_order_regression_v1.py",
+      "requires": [
+        "codex-53393a3bd6ed5fba6bdb39457ec86fd18c5770df99d4b777"
+      ]
     }
   ]
 }
