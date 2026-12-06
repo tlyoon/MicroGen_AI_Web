@@ -123,12 +123,14 @@ def append_reviewed_rule(repo, entry):
                     != (entry.get("match_type"),entry["signature"])
                     for row in parsed["entries"]),
             "NEW_REGISTRY_IDENTITY_COLLISION")
-    end=b"\\n  ]\\n}\\n"
-    # The last entry has no final comma; insert a comma and exactly one object.
-    end=end.replace(b"\\n",b"\n")
+    # Preserve the *existing* checked-out newline convention byte for byte.
+    # Windows GitHub Actions may supply CRLF even when the Git blob uses LF.
+    newline=(b"\r\n" if old.endswith(b"\r\n  ]\r\n}\r\n") else b"\n")
+    end=newline+b"  ]"+newline+b"}"+newline
     require(old.endswith(end), "REGISTRY_APPEND_BOUNDARY_INVALID")
-    new_entry=json.dumps(entry,indent=2,ensure_ascii=True).replace("\n","\n    ").encode("utf8")
-    proposed=old[:-len(end)]+b",\n    "+new_entry+end
+    new_entry=json.dumps(entry,indent=2,ensure_ascii=True).encode("utf8")
+    new_entry=new_entry.replace(b"\n",newline+b"    ")
+    proposed=old[:-len(end)]+b","+newline+b"    "+new_entry+end
     require(json.loads(proposed)["entries"]==parsed["entries"]+[entry],
             "REGISTRY_APPEND_ENTRY_ALTERED")
     stage=path.with_name(path.name+".append-reviewed.pending")

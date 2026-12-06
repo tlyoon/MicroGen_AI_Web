@@ -55,8 +55,11 @@ class NativePinGraphTests(unittest.TestCase):
             }
             appended=pin.append_reviewed_rule(repo,new_rule)
             self.assertEqual(appended["status"],"HISTORICAL_REGISTRY_BYTES_PRESERVED")
+            ending=(b"\r\n  ]\r\n}\r\n" if original_bytes.endswith(
+                    b"\r\n  ]\r\n}\r\n") else b"\n  ]\n}\n")
+            self.assertTrue(original_bytes.endswith(ending))
             self.assertTrue((repo/pin.REGISTRY).read_bytes().startswith(
-                original_bytes[:-len(b"\\n  ]\\n}\\n")]))
+                original_bytes[:-len(ending)]))
             # Old graph must fail before synchronization, then pass.
             with self.assertRaisesRegex(pin.IntegrityHold,"SHA_MISMATCH"):
                 pin.check(repo)
@@ -72,6 +75,32 @@ class NativePinGraphTests(unittest.TestCase):
             # Only explicit recovery of historically broken pins is allowed.
             self.assertEqual(pin.sync(repo,allow_existing=True)
                              ["new_reviewed_registry_rules"],0)
+
+    def test_append_preserves_windows_crlf_registry_checkout(self):
+        with tempfile.TemporaryDirectory(prefix="microgen_crlf_") as temp:
+            repo=Path(temp)
+            target=repo/pin.REGISTRY
+            target.parent.mkdir(parents=True,exist_ok=True)
+            raw=(ROOT/pin.REGISTRY).read_bytes().replace(b"\r\n",b"\n")
+            original=raw.replace(b"\n",b"\r\n")
+            target.write_bytes(original)
+            rule={
+                "id":"TEST_CRLF_APPEND_ONLY_REPAIR",
+                "signature":"TEST_CRLF_APPEND_ONLY",
+                "mechanism":"TEST_BYTE_PRESERVING_REGISTRY_APPEND",
+                "handler":"NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
+                "preconditions":"Isolated Windows CRLF registry fixture",
+                "verification_test":"tests/test_new_recovery.py::test_new_recovery",
+                "enabled":True,
+            }
+            result=pin.append_reviewed_rule(repo,rule)
+            self.assertEqual(result["status"],"HISTORICAL_REGISTRY_BYTES_PRESERVED")
+            updated=target.read_bytes()
+            ending=b"\r\n  ]\r\n}\r\n"
+            self.assertTrue(updated.startswith(original[:-len(ending)]))
+            self.assertEqual(updated.count(b"\r\n"),updated.count(b"\n"))
+            self.assertEqual(len(json.loads(updated)["entries"]),
+                             len(json.loads(original)["entries"])+1)
 
     def test_tampered_review_test_pin_is_detected(self):
         with tempfile.TemporaryDirectory(prefix="microgen_testpin_") as temp:
