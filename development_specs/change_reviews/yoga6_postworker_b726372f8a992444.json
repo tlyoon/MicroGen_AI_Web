@@ -1,0 +1,20 @@
+{
+  "codex_model_exit": 0,
+  "independent_scientific_acceptance": false,
+  "independent_test": "tests/test_g3_mp4_page_order_regression_v1.py",
+  "kind": "new_capability",
+  "reviewer_kind": "REVIEWED_BOUNDED_PYTEST_AST_V2",
+  "schema_version": 1,
+  "source_task_id": "codex-25c28c4dd9949fd41e45c00cc1abe163b726372f8a992444",
+  "student_publication_authorized": false,
+  "summary": "Independently reviewed, source-only G3 technical regression: g3_mp4_page_order_boundary_regression_v1",
+  "technical_review": {
+    "profile_task": "codex-25c28c4dd9949fd41e45c00cc1abe163b726372f8a992444",
+    "result_sha256": "04c5d5e5f7948c042c986e61722448d33ccd7f35ec1e3fe58956661940661297",
+    "review_kind": "REVIEWED_BOUNDED_PYTEST_AST_V2",
+    "scientific_acceptance": false,
+    "student_publication": false,
+    "tests": 5
+  },
+  "why_not_blocker_repair": "Only a new synthetic test is added; no runtime handler or existing source failure mechanism is modified."
+}
