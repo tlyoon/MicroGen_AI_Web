@@ -15,7 +15,7 @@ from selenium_pipeline.development_five_gates_v1 import ContinuityHold
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = json.loads((ROOT / "development_specs/yoga6_codex_candidates_v1.json").read_bytes())["candidates"]
 CAPTION, WAV, MP4 = CATALOG[1:4]
-WAV_BODY = (ROOT / "tests/fixtures/reviewed_g3_wav_original_v1.py.txt").read_bytes()
+WAV_BODY = (ROOT / "tests/fixtures/reviewed_g3_wav_original_v1.py.txt").read_bytes().replace(b"\r\n", b"\n")
 WAV_SHA = "d6f72fae4856251094e37c42fd74cfacce326773b1855f43fdd78efefd492760"
 
 
@@ -25,6 +25,12 @@ def evidence(body):
 
 def review(body, task=WAV):
     return postworker.trusted_test_only(task, evidence(body), body)
+
+
+def test_windows_checkout_crlf_and_git_lf_reconstruct_identical_original_model_bytes():
+    crlf = WAV_BODY.replace(b"\n", b"\r\n")
+    assert crlf.replace(b"\r\n", b"\n") == WAV_BODY
+    assert hashlib.sha256(crlf.replace(b"\r\n", b"\n")).hexdigest() == WAV_SHA
 
 
 def test_exact_original_wav_model_output_now_passes_without_model_replay():
