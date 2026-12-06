@@ -1,0 +1,20 @@
+{
+  "codex_model_exit": 0,
+  "independent_scientific_acceptance": false,
+  "independent_test": "tests/test_g3_caption_latex_case_drift_v1.py",
+  "kind": "new_capability",
+  "reviewer_kind": "DETERMINISTIC_G3_REVIEWED_PROFILE_AST_REVIEW",
+  "schema_version": 1,
+  "source_task_id": "codex-b05350335fcec159d32e9997c050ed5717f26c98d1784157",
+  "student_publication_authorized": false,
+  "summary": "Independently reviewed, source-only G3 technical regression: g3_caption_latex_case_drift_regression_v1",
+  "technical_review": {
+    "profile_task": "codex-b05350335fcec159d32e9997c050ed5717f26c98d1784157",
+    "result_sha256": "742ff0ffb1b73b562fba4effc413240f055080f9d9cd15b2aed358af00af2911",
+    "review_kind": "DETERMINISTIC_G3_REVIEWED_PROFILE_AST_REVIEW",
+    "scientific_acceptance": false,
+    "student_publication": false,
+    "tests": 3
+  },
+  "why_not_blocker_repair": "Only a new synthetic test is added; no runtime handler or existing source failure mechanism is modified."
+}
