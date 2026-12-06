@@ -19,6 +19,7 @@ from .development_five_gates_v1 import (
 )
 from .development_global_task_claim_v1 import reserve_task
 from .development_session_bootstrap_v2 import gh_api
+from .development_yoga6_automatic_admission_v1 import Discovery, PREFIX as AUTOMATIC_HOLD_PREFIX
 from .development_yoga6_postworker_v1 import (guarded_owner_refresh_for_test_only,
                                              verify_or_prepare_pr)
 from .development_universal_integration_contract_v1 import ContractViolation
@@ -217,10 +218,11 @@ def verify_claim(receipt, task_id, main):
 
 def select_and_dispatch(*, ledger, main, parent, catalog, approvals, settlements, pin,
                         recheck, qa, budget, review, claim, prepare, launch, observe_claim,
-                         dry_run=False, promote=None, reviewed_ancestor=None):
+                        dry_run=False, promote=None, reviewed_ancestor=None, automatic=None):
     """The production adapters are installed only by the native owner entrypoint."""
     active = ledger.active()
     verified_claim = None
+    pending_automatic = None
     if active:
         task_id, target, phase, raw = active
         evidence = json.loads(raw)
@@ -230,6 +232,10 @@ def select_and_dispatch(*, ledger, main, parent, catalog, approvals, settlements
                                              ref_observation=observation))
         if phase == "CLAIM_VERIFIED" and evidence["main_sha"] == main:
             verified_claim = evidence
+            if "automatic_admission" in evidence:
+                require(automatic is not None, "CODEX_AUTOMATIC_POLICY_UNAVAILABLE")
+                pending_automatic = automatic.restore(task_id, evidence)
+                require(pending_automatic.task["target"] == target, "CODEX_CLAIMED_TASK_CHANGED")
         elif phase == "MODEL_EXITED":
             if settlements.get(task_id) == evidence.get("result_sha256"):
                 if dry_run:
@@ -240,7 +246,11 @@ def select_and_dispatch(*, ledger, main, parent, catalog, approvals, settlements
                                   outcome("INTEGRATED", task_id=task_id, main_sha=main,
                                           result_sha256=settlements[task_id]))
             elif promote is not None:
-                task = catalog.get(task_id)
+                if "automatic_admission" in evidence:
+                    require(automatic is not None, "CODEX_AUTOMATIC_POLICY_UNAVAILABLE")
+                    task = automatic.restore(task_id, evidence).task
+                else:
+                    task = catalog.get(task_id)
                 require(task is not None and task["target"] == target,
                         "POSTWORKER_TASK_CATALOG_CHANGED")
                 # A dry-run may inspect but cannot submit another GitHub write.
@@ -276,19 +286,32 @@ def select_and_dispatch(*, ledger, main, parent, catalog, approvals, settlements
     consumed, targets = ledger.consumed()
     ready = [task for task in catalog.values() if task["id"] not in consumed and task["target"] not in targets
              and set(task["requires"]) <= integrated]
-    if verified_claim:
+    if verified_claim and pending_automatic is None:
         task = catalog.get(verified_claim["task_id"])
         require(task is not None and set(task["requires"]) <= integrated, "CODEX_CLAIMED_TASK_CHANGED")
         ready = [task]
+    reserved_targets = targets | {task["target"] for task in catalog.values()}
     # A source review survives only a separately verified protected-main
     # ancestor chain; task SHA pins and independent review remain required.
     eligible = [task for task in ready if task["id"] in approvals
                 and (approvals[task["id"]]["reviewed_base"] == parent
                      or (reviewed_ancestor is not None and reviewed_ancestor(
                          approvals[task["id"]]["reviewed_base"])))]
-    if not eligible:
+    derived = None
+    if automatic is not None and (pending_automatic is not None
+                                  or (not eligible and verified_claim is None)):
+        derived = automatic.select(consumed | catalog.keys(), reserved_targets,
+                                   pending=pending_automatic)
+    if not eligible and derived is None:
         require(verified_claim is None, "CODEX_CLAIMED_TASK_APPROVAL_CHANGED")
         recommendation = ready[0] if ready else None
+        if automatic is not None:
+            return ledger.checkpoint(outcome(
+                "HELD_REVIEW", main_sha=main,
+                reason=("CODEX_CANDIDATE_REQUIRES_SOURCE_REVIEW" if recommendation
+                        else "NO_VERIFIED_UNRESOLVED_AUTOMATIC_REQUIREMENT"),
+                candidate_id=recommendation["id"] if recommendation else None,
+            ))
         qa_sha = None
         if recommendation:
             verify_pins(pin, recommendation)
@@ -298,27 +321,45 @@ def select_and_dispatch(*, ledger, main, parent, catalog, approvals, settlements
                                          candidate_qa_log_sha256=qa_sha))
 
     ledger.check_budget(budget())
-    for selected in eligible:
+    if derived is not None:
+        selected = derived.task
         task_id = selected["id"]
-        approval = approvals[task_id]
-        verify_pins(pin, selected)
-        review_witness = review(approval)
-        qa_sha = qa(selected)
-        if matches(SHA256, qa_sha):
-            break
-        ledger.checkpoint(outcome("HELD_CODEX_TASK_QA", task_id=task_id, main_sha=main))
+        approval = derived.permit(main)
+        qa_sha = sha(encode(approval["qa"]))
+        review_witness = {"review_kind": approval["kind"], "policy_sha256": approval["policy_sha256"]}
     else:
-        return ledger.checkpoint(outcome("HELD_CODEX_APPROVED_TASKS_QA_UNACCEPTED", main_sha=main))
+        for selected in eligible:
+            task_id = selected["id"]
+            approval = approvals[task_id]
+            verify_pins(pin, selected)
+            review_witness = review(approval)
+            qa_sha = qa(selected)
+            if matches(SHA256, qa_sha):
+                break
+            ledger.checkpoint(outcome("HELD_CODEX_TASK_QA", task_id=task_id, main_sha=main))
+        else:
+            return ledger.checkpoint(outcome("HELD_CODEX_APPROVED_TASKS_QA_UNACCEPTED", main_sha=main))
+
+    def verify_selected():
+        if derived is None:
+            verify_pins(pin, selected)
+        else:
+            automatic.verify_unsent(derived)
+
     recheck()
-    verify_pins(pin, selected)
+    verify_selected()
     if dry_run:
-        return outcome("DRY_RUN_ELIGIBLE", task_id=task_id, main_sha=main)
+        details = {"automatic_admission": approval, "target": selected["target"]} if derived else {}
+        return outcome("DRY_RUN_ELIGIBLE", task_id=task_id, main_sha=main, **details)
 
     proof = {"task_sha256": sha(encode(selected)), "approval_sha256": sha(encode(approval)),
              "qa_log_sha256": qa_sha, "claim_ref": global_claim_ref(task_id),
              "review": review_witness}
+    if derived is not None:
+        proof["automatic_admission"] = approval
     worktree = prepare(selected)
     recheck()
+    verify_selected()
     if verified_claim:
         require(all(verified_claim.get(key) == value for key, value in proof.items())
                 and observe_claim(proof["claim_ref"], main) == "CLAIM_REF_AT_EXPECTED_MAIN",
@@ -329,7 +370,7 @@ def select_and_dispatch(*, ledger, main, parent, catalog, approvals, settlements
         verify_claim(receipt, task_id, main)
         ledger.transition(task_id, "CLAIM_INTENT", "CLAIM_VERIFIED", {**receipt, **proof})
     recheck()
-    verify_pins(pin, selected)
+    verify_selected()
     charge = budget()
     ledger.check_budget(charge)
     # This charge is durable even if the process dies before returning a PID.
@@ -554,13 +595,28 @@ def verify_native_settlement(integrator, repo, main):
     return settlement
 
 
+def owner_discovery(repo, state, main, principal, selenium_ids):
+    def target_blob(name):
+        entry = git(repo, "ls-tree", main, "--", name)
+        if entry:
+            return pinned_blob(repo, main, name)
+        require(not (repo / name).exists() and not (repo / name).is_symlink(),
+                AUTOMATIC_HOLD_PREFIX + "TARGET_ABSENCE_UNATTESTED")
+        return None
+
+    return Discovery(lambda name: pinned_blob(repo, main, name), target_blob, state, principal,
+                     excluded_ids={identity(job_id) for job_id in selenium_ids})
+
+
 def owner_cycle(state, dry_run):
     repo = OWNER_REPO.resolve(strict=True)
     identity_row = list(csv.reader(command(["whoami.exe", "/user", "/fo", "csv", "/nh"]).decode().splitlines()))
     require(sys.platform == "win32" and os.environ.get("COMPUTERNAME") == OWNER
             and len(identity_row) == 1 and identity_row[0][-1] == SID, "CODEX_YOGA6_OWNER_REQUIRED")
+    principal = (os.environ["COMPUTERNAME"], identity_row[0][-1])
     main = github_main()
     if git(repo, "rev-parse", "HEAD") != main:
+        require(not dry_run, "CODEX_MAIN_ADVANCED_OR_OWNER_REFRESH_REQUIRED")
         # The protected PR has merged, but the owner may still be on its
         # historical main. Only a fully verified TEST-ONLY merge may refresh
         # source automatically; native executable releases use other guards.
@@ -572,14 +628,17 @@ def owner_cycle(state, dry_run):
         require(active is not None and active[2] == "MODEL_EXITED",
                 "POSTWORKER_MAIN_ADVANCE_NOT_REVIEWED_TASK")
         old_main = git(repo, "rev-parse", "HEAD")
-        catalog_bytes = pinned_blob(repo, old_main, CATALOG)
-        prior_catalog = json.loads(catalog_bytes)
-        tasks = {entry["id"]: entry for entry in prior_catalog["candidates"]}
-        task = tasks.get(active[0])
+        evidence = json.loads(active[3])
+        if "automatic_admission" in evidence:
+            # V12's outer verified integrator must update source and its
+            # guarded successor journal together before the selector runs.
+            raise ContinuityHold("CODEX_AUTOMATIC_GUARDED_INTEGRATOR_REFRESH_REQUIRED")
+        prior_catalog = json.loads(pinned_blob(repo, old_main, CATALOG))
+        task = next((entry for entry in prior_catalog["candidates"] if entry["id"] == active[0]), None)
         require(task is not None and task["target"] == active[1]
                 and task["id"] == active[0], "POSTWORKER_REFRESH_TASK_IDENTITY_CHANGED")
         guarded_owner_refresh_for_test_only(
-            repo, state, main, task, json.loads(active[3]))
+            repo, state, main, task, evidence)
     owner_ledger = OWNER_ROOT / "automatic_continuation_v1.json"
     owner_sha = sha(read_file(owner_ledger))
 
@@ -618,8 +677,9 @@ def owner_cycle(state, dry_run):
         return (ancestor(SETTLEMENT_MAIN, base_sha) and ancestor(base_sha, parent))
 
     selenium_jobs = json.loads(pin("development_specs/approved_source_jobs_v1.json"))["jobs"]
+    selenium_ids = {row["job_id"] for row in selenium_jobs}
     catalog, approvals, settlements = load_catalog(
-        json.loads(pin(CATALOG)), json.loads(pin(APPROVALS)), {row["job_id"] for row in selenium_jobs})
+        json.loads(pin(CATALOG)), json.loads(pin(APPROVALS)), selenium_ids)
     try:
         state.mkdir()
     except FileExistsError:
@@ -640,11 +700,13 @@ def owner_cycle(state, dry_run):
                 launch=lambda task, worktree, started: launch_codex(task, worktree, started, state=state, main=main),
                 observe_claim=observe_remote_claim, dry_run=dry_run,
                 reviewed_ancestor=protected_review_ancestor,
+                automatic=owner_discovery(repo, state, main, principal, selenium_ids),
                 promote=lambda task, evidence, pinned_main: verify_or_prepare_pr(
                     repo, state, pinned_main, task, evidence))
         except (ContinuityHold, ContractViolation, OSError, ValueError, subprocess.SubprocessError) as exc:
             reason = str(exc) if isinstance(exc, (ContinuityHold, ContractViolation)) else type(exc).__name__
-            return ledger.checkpoint(outcome("HELD", main_sha=main, reason=reason))
+            status = "HELD_REVIEW" if reason.startswith(AUTOMATIC_HOLD_PREFIX) else "HELD"
+            return ledger.checkpoint(outcome(status, main_sha=main, reason=reason))
 
 
 def main():
