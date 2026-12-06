@@ -14,17 +14,23 @@ from selenium_pipeline.development_five_gates_v1 import ContinuityHold
 from tests.test_development_yoga6_next_task_v1 import Fixture, LOG_HASH, ROOT, forbidden
 
 
+def protected_blob(path):
+    # Match production: SHA-pinned Git object bytes, not checkout CRLF conversion.
+    return subprocess.check_output(
+        ["git", "-C", str(ROOT), "cat-file", "blob", "HEAD:" + path])
+
+
 @pytest.fixture
 def exhausted(tmp_path):
     fx = Fixture(tmp_path)
     fx.doc = json.loads((ROOT / lane.CATALOG).read_bytes())
-    fx.files.update({name: (ROOT / name).read_bytes()
+    fx.files.update({name: protected_blob(name)
                      for name in (automatic.POLICY, automatic.MANIFEST)})
     policy = json.loads(fx.files[automatic.POLICY])
     for name, profile in policy["profiles"].items():
         for path in (f"selenium_pipeline/{name}.py", f"tests/test_{name}.py",
                      *profile["existing_tests"]):
-            fx.files[path] = (ROOT / path).read_bytes()
+            fx.files[path] = protected_blob(path)
     with closing(sqlite3.connect(fx.db_path)) as db, db:
         lane.DispatchLedger(db)
         db.executemany("INSERT INTO tasks VALUES (?, ?, 'INTEGRATED', ?, ?)", [
