@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Eliminate recurring Yoga6 task-selector stalls caused by clean Git checkouts whose raw CRLF bytes differ from the exact protected-main Git blob, and keep SHA-native dependencies synchronized.",
+  "independent_test": "tests/test_development_yoga6_pinned_eol_recovery_v1.py",
+  "recovery_registry_id": "YOGA6_PROTECTED_MAIN_CRLF_ONLY_CHECKOUT_RECONCILIATION_20261206",
+  "historical_reproduction": "PR #663 installed a CRLF-only recovery in candidate promotion, not the Codex selector. After PR #738 six files needed manual byte restoration. After PR #749 the selector again held at CODEX_PINNED_FILE_BYTES_CHANGED for G2 source/test files while Git reported clean. The first PR #750 CI attempt also caught the registry SHA dependency graph not yet refreshed.",
+  "scope": "The task selector returns authoritative protected Git object bytes only for an exact CRLF-only checkout conversion with clean Git status and matching main HEAD. Two affected G2 paths use text eol=lf. The reviewed append-only recovery rule is accompanied by full native SHA dependency refresh using the repository's verified synchronizer.",
+  "review_lineage": "Historical PR #663 _equal_except_crlf in candidate promotion, source review of protected PRs #738 and #749, and the Yoga6 V12 scheduler's preserved blocker log. Fresh GitHub CI reviews the exact new PR head and changed registry prefix.",
+  "fail_closed": "Changed Python code, BOM/bare CR, dirty worktree, altered main, foreign source or unverified Git object still hold. Do not mutate local files in selection. Never bypass protected Windows CI, source-review manifest, native hash graph, scientific acceptance, provider no-replay or cost guards.",
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false
+}

@@ -85,8 +85,26 @@ def command(args, *, cwd=None, timeout=60):
 
 
 def pinned_blob(repo, main, path):
+    """Use the protected Git blob; distinguish checkout CRLF from source changes.
+
+    Git can consider an old Windows CRLF checkout clean even after a protected
+    .gitattributes update. Previous one-off file rewrites reintroduced this
+    hold on the next merge. Never rewrite files or relax the authoritative
+    Git source/test hash: only an exact LF -> CRLF checkout conversion may
+    differ, and only for a clean checkout of the requested protected commit.
+    """
     body = command(["git", "cat-file", "blob", f"{main}:{path}"], cwd=repo)
-    require(read_file(repo / path) == body, "CODEX_PINNED_FILE_BYTES_CHANGED")
+    local = read_file(repo / path)
+    if local == body:
+        return body
+    crlf_only = (b"\r\n" in local and b"\r" not in body
+                 and b"\r" not in local.replace(b"\r\n", b"")
+                 and local.replace(b"\r\n", b"\n") == body)
+    require(crlf_only, "CODEX_PINNED_FILE_BYTES_CHANGED")
+    require(git(repo, "rev-parse", "HEAD") == main
+            and not git(repo, "--no-optional-locks", "status",
+                        "--porcelain=v1", "--untracked-files=all"),
+            "CODEX_PINNED_FILE_BYTES_CHANGED")
     return body
 
 
