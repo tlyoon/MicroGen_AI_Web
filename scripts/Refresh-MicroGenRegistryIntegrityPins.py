@@ -100,8 +100,63 @@ def _replace_pin(repo,parent,consumer,new_hash):
     need(verified.group(1)==new_hash,
          "PIN_OPERAND_WRITE_NOT_VERIFIED_"+consumer)
 
+def append_reviewed_rule(repo, entry):
+    """Append one reviewed recovery rule without reformatting historical bytes.
+
+    Never dump the whole JSON registry: several prior protected tests pin its
+    exact original bytes, not just the semantic list of entries.
+    """
+    repo=Path(repo).resolve(strict=True)
+    verify_historical_registry_prefix(repo)
+    require=need
+    require(type(entry) is dict and entry.get("enabled") is True
+            and all(type(entry.get(k)) is str and entry[k]
+                    for k in ("id","signature","mechanism","handler",
+                              "preconditions","verification_test")),
+            "NEW_REGISTRY_ENTRY_UNREVIEWED")
+    path=repo/REGISTRY
+    old=read(repo,REGISTRY)
+    parsed=json.loads(old.decode("utf8"))
+    require(type(parsed.get("entries")) is list and len(parsed["entries"]) < 200
+            and all(row.get("id")!=entry["id"] and
+                    (row.get("match_type"),row.get("signature"))
+                    != (entry.get("match_type"),entry["signature"])
+                    for row in parsed["entries"]),
+            "NEW_REGISTRY_IDENTITY_COLLISION")
+    end=b"\\n  ]\\n}\\n"
+    # The last entry has no final comma; insert a comma and exactly one object.
+    end=end.replace(b"\\n",b"\n")
+    require(old.endswith(end), "REGISTRY_APPEND_BOUNDARY_INVALID")
+    new_entry=json.dumps(entry,indent=2,ensure_ascii=True).replace("\n","\n    ").encode("utf8")
+    proposed=old[:-len(end)]+b",\n    "+new_entry+end
+    require(json.loads(proposed)["entries"]==parsed["entries"]+[entry],
+            "REGISTRY_APPEND_ENTRY_ALTERED")
+    stage=path.with_name(path.name+".append-reviewed.pending")
+    need(not stage.exists(),"REGISTRY_APPEND_PENDING_FILE_EXISTS")
+    with stage.open("xb") as stream:
+        stream.write(proposed);stream.flush()
+        import os
+        os.fsync(stream.fileno())
+    import os
+    os.replace(stage,path)
+    need(read(repo,REGISTRY)==proposed,"REGISTRY_APPEND_READBACK_CHANGED")
+    verify_historical_registry_prefix(repo)
+    return {"status":"HISTORICAL_REGISTRY_BYTES_PRESERVED","new_entries":1}
+
+
+def verify_historical_registry_prefix(repo):
+    """Refuse registry reserialization before generating new native SHA pins."""
+    raw = canonical_reg(read(repo, REGISTRY))
+    marker = b',\n    {\n      "id": "YOGA6_V11_EXACT_HEAD_WINDOWS_CI_FAILURE_20261203"'
+    need(marker in raw
+         and hashlib.sha256(raw.split(marker, 1)[0]).hexdigest()
+         == "33fa8411496cf1b646dfa368ba968be3ee0e74b7ee1d35dcd726682fd83158ae",
+         "HISTORICAL_REGISTRY_PREFIX_BYTES_CHANGED")
+
+
 def check(repo):
     repo=Path(repo).resolve(strict=True)
+    verify_historical_registry_prefix(repo)
     registry=sha(canonical_reg(read(repo,REGISTRY))).lower()
     content=read(repo,INTEGRATOR).decode("utf8")
     matches=PIN_PATTERN.findall(content)
@@ -118,6 +173,7 @@ def check(repo):
             "dependency_edges":sum(len(x[1]) for x in EDGES)}
 def sync(repo,*,allow_existing=False):
     repo=Path(repo).resolve(strict=True)
+    verify_historical_registry_prefix(repo)
     current=json.loads(read(repo,REGISTRY).decode("utf8"))
     prior=json.loads(old(repo,REGISTRY).decode("utf8"))
     if current==prior:

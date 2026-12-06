@@ -1371,7 +1371,7 @@
       "preconditions": "Exact raw original PDF script source WAV and approved sync receipt hashes, valid stage-only and preview manifest, no completed-lecture receipt, explicit no-highlights and no-publication scope",
       "verification_test": "tests/test_ch11_stage_only_pdf_text_parity_v1.py",
       "last_verified_date": "2026-11-23",
-      "environment": "Dell-115 actual Serway \u00a7\u00a711.1 11.3 11.5 source byte identical with 13/15, 6/15, and 6/10 only derived page-text hashes differing",
+      "environment": "Dell-115 actual Serway §§11.1 11.3 11.5 source byte identical with 13/15, 6/15, and 6/10 only derived page-text hashes differing",
       "retry_policy": "Allow original stage-only technical preview attestation without modifying publisher PDFs or permitting claimed full G3 scientific/highlight acceptance; never relax original completed lecture validator",
       "enabled": true
     },
@@ -1497,7 +1497,7 @@
       "preconditions": "Two original exact model responses saved, Neon High provenance retained, same unresolved science claim, original source and old review hashes unchanged",
       "verification_test": "tests/test_g3_semantic_context_recovery_v2.py, Dell live Serway Example 8.3 source context and prior regression",
       "last_verified_date": "2026-11-23",
-      "environment": "Dell-115 G3 \u00a78.2 original publisher Example 8.3, original source/reviewer PDF source and existing two independent unresolved replies",
+      "environment": "Dell-115 G3 §8.2 original publisher Example 8.3, original source/reviewer PDF source and existing two independent unresolved replies",
       "retry_policy": "Extract only contiguous source PDF original lines, never replay historical or distinct original Send, no scientific/audio/video/student promotion",
       "enabled": true
     },
@@ -1539,7 +1539,7 @@
       "preconditions": "Actual original source-claim directory in immutable G3 state; source PDF and exact original reviewer transcript must never be replayed under new campaign",
       "verification_test": "tests/test_g3_cross_campaign_no_replay_v1.py and Dell real original 8.2/8.3 G3 state source-only inventory",
       "last_verified_date": "2026-11-24",
-      "environment": "Dell-115 original \u00a78.2 source G3 scope a711ab74057f; registered Gemini Send with no verified model reply",
+      "environment": "Dell-115 original §8.2 source G3 scope a711ab74057f; registered Gemini Send with no verified model reply",
       "retry_policy": "Skip original per-scope status SUBMITTED_OR_UNCERTAIN, NO_RESPONSE_UNRESOLVED, rejected/legacy, missing claim and invalid prior request state before any new campaign budget is reserved; process independent source units",
       "enabled": true
     },

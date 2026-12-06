@@ -43,9 +43,8 @@ class NativePinGraphTests(unittest.TestCase):
             git(repo,"config","user.email","pin-check@example.invalid")
             git(repo,"add",".")
             git(repo,"commit","-m","Original reviewed fixture")
-            original=json.loads((repo/pin.REGISTRY).read_text("utf8"))
-            changed=dict(original)
-            changed["entries"]=list(original["entries"])+[{
+            original_bytes=(repo/pin.REGISTRY).read_bytes()
+            new_rule={
                 "id":"TEST_DISTINCT_NEW_RECOVERY",
                 "signature":"TEST_BLOCKER_EXACT",
                 "mechanism":"TEST_BOUNDED_REUSE",
@@ -53,9 +52,11 @@ class NativePinGraphTests(unittest.TestCase):
                 "preconditions":"Test-only independent evidence",
                 "verification_test":"tests/test_new_recovery.py::test_new_recovery",
                 "enabled":True,
-            }]
-            (repo/pin.REGISTRY).write_text(
-                json.dumps(changed,indent=2)+"\n",encoding="utf8")
+            }
+            appended=pin.append_reviewed_rule(repo,new_rule)
+            self.assertEqual(appended["status"],"HISTORICAL_REGISTRY_BYTES_PRESERVED")
+            self.assertTrue((repo/pin.REGISTRY).read_bytes().startswith(
+                original_bytes[:-len(b"\\n  ]\\n}\\n")]))
             # Old graph must fail before synchronization, then pass.
             with self.assertRaisesRegex(pin.IntegrityHold,"SHA_MISMATCH"):
                 pin.check(repo)
