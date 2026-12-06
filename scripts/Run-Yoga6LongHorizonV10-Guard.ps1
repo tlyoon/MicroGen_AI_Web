@@ -19,7 +19,7 @@ try {
 if ($signer -ine $SignerCertificateSha256) { throw 'OWNER_SIGNER_CHANGED' }
 
 $bootstrap = Join-Path $PSScriptRoot 'Run-Yoga6LongHorizonV8-Guard.ps1'
-$expected = '81BCCF8D104CEAA5EA77A3B0A9C0B38395B33C1D0BC5D1D6EF52D6BC886ACAFE'
+$expected = '61DD9C6B868A45547639CD1D7BF4734A0DB8BA62B6F9AC8D2689D5B5A1D98D1E'
 if (!(Test-Path -LiteralPath $bootstrap -PathType Leaf) -or
     (Get-FileHash -LiteralPath $bootstrap -Algorithm SHA256).Hash -cne $expected) {
     throw 'SIGNED_CONTINUATION_PACKAGE_CHANGED'

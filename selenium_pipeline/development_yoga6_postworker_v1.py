@@ -18,6 +18,21 @@ import sys
 
 from .development_five_gates_v1 import ContinuityHold, require
 from .development_session_bootstrap_v2 import gh_api
+from .development_g3_reviewed_test_ast_v1 import (
+    PROFILES as SOURCE_REVIEWED_PROFILES,
+    approved_profile as independently_reviewed_source_profile,
+    review as review_approved_source_test,
+)
+from .development_g3_reviewed_test_ast_v1 import (
+    PROFILES as SOURCE_REVIEWED_PROFILES,
+    approved_profile as independently_reviewed_source_profile,
+    review as review_approved_source_test,
+)
+from .development_g3_reviewed_test_ast_v1 import (
+    PROFILES as SOURCE_REVIEWED_PROFILES,
+    approved_profile as independently_reviewed_source_profile,
+    review as review_approved_source_test,
+)
 
 REPO = "tlyoon/MicroGen_AI_Web"
 CHECKS = {"offline-regressions", "Full offline suite (Windows, Python 3.12)"}
@@ -47,6 +62,12 @@ def g(repo, *arguments):
 
 def trusted_test_only(task, evidence, body):
     """Deterministic independent AST review; never execute arbitrary model code."""
+    if task.get("id") in SOURCE_REVIEWED_PROFILES:
+        return review_approved_source_test(task, evidence, body)
+    if task.get("id") in SOURCE_REVIEWED_PROFILES:
+        return review_approved_source_test(task, evidence, body)
+    if task.get("id") in SOURCE_REVIEWED_PROFILES:
+        return review_approved_source_test(task, evidence, body)
     require(task["source"] == SOURCE and task["test"] == BASELINE
             and task["target"].startswith("tests/test_g3_")
             and task["target"].endswith(".py")
@@ -216,13 +237,13 @@ def verify_pr(api, task, evidence, pr, expected_main):
 def reviewed_manifest(task, evidence, review):
     return {
         "schema_version": 1, "kind": "new_capability",
-        "summary": "Independently reviewed, test-only G3 caption case-distinction regression",
+        "summary": "Independently reviewed, source-only G3 technical regression: " + task["objective"],
         "independent_test": task["target"], "source_task_id": task["id"],
         "why_not_blocker_repair": (
             "Only a new synthetic test is added; no runtime handler or existing "
             "source failure mechanism is modified."),
         "technical_review": review,
-        "reviewer_kind": "DETERMINISTIC_INDEPENDENT_TECHNICAL_AST_REVIEW",
+        "reviewer_kind": review["review_kind"],
         "codex_model_exit": evidence["exit"],
         "student_publication_authorized": False,
         "independent_scientific_acceptance": False,
@@ -294,7 +315,7 @@ def verify_or_prepare_pr(repo, state, main, task, evidence, *, api=gh_api):
                 "Scientific acceptance and student publication remain false.")
         execute(["gh", "pr", "create", "--repo", REPO, "--base", "main",
                  "--head", branch, "--title",
-                 "Add reviewed Yoga6 G3 caption case-distinction tests",
+                 "Add reviewed Yoga6 G3 source-only tests for " + task["objective"],
                  "--body", body], cwd=repo, timeout=90)
         return {"status": "POSTWORKER_PR_CREATE_SUBMITTED_RECHECK_REMOTE",
                 "branch": branch, "head": local_head}
@@ -333,7 +354,7 @@ def verify_or_prepare_pr(repo, state, main, task, evidence, *, api=gh_api):
     require(set(g(worktree, "diff", "--cached", "--name-only").splitlines())
             == {task["target"], manifest}, "POSTWORKER_STAGED_SOURCE_CHANGED")
     execute(["git", "diff", "--cached", "--check"], cwd=worktree)
-    execute(["git", "commit", "-m", "Add independently reviewed G3 case-distinction regressions"],
+    execute(["git", "commit", "-m", "Add independently reviewed G3 source-only test " + task["objective"]],
             cwd=worktree)
     require(digest(execute(["git", "cat-file", "blob", f"HEAD:{task['target']}"],
                            cwd=worktree)) == evidence["result_sha256"]
@@ -367,8 +388,9 @@ def guarded_owner_refresh_for_test_only(repo, state, main, task, evidence, *, ap
     if current == main:
         return {"status": "ALREADY_ON_PROTECTED_MAIN", "main_sha": main}
     require(current == evidence.get("main_sha")
-            and task["source"] == SOURCE and task["test"] == BASELINE
-            and task["target"].startswith("tests/test_g3_"),
+            and ((task["source"] == SOURCE and task["test"] == BASELINE
+                  and task["target"].startswith("tests/test_g3_"))
+                 or independently_reviewed_source_profile(task) is not None),
             "POSTWORKER_UNREVIEWED_MAIN_ADVANCE")
     prs = candidate_prs(api, task["id"])
     require(len(prs) == 1, "POSTWORKER_MERGED_PR_NOT_IDENTIFIED")

@@ -1,0 +1,3 @@
+# Yoga6 G3 postworker profile repair
+
+The previous reviewer accepted only the old caption/PDF inventory source. The following independently approved G3 caption/LaTeX Codex task exited successfully but stalled the integration loop. The AST validator now binds each of three reviewed tasks to exact SHA-pinned source, baseline and target and permits only restricted static assertions, approved comparator calls and pytest parameterization. No arbitrary model code is run during AST review. Protected main, Windows CI, independent test-only QA and no-replay claims remain in force. No scientific acceptance, paid fallback or student publication is authorized. The queue remains bounded.

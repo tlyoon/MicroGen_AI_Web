@@ -1371,7 +1371,7 @@
       "preconditions": "Exact raw original PDF script source WAV and approved sync receipt hashes, valid stage-only and preview manifest, no completed-lecture receipt, explicit no-highlights and no-publication scope",
       "verification_test": "tests/test_ch11_stage_only_pdf_text_parity_v1.py",
       "last_verified_date": "2026-11-23",
-      "environment": "Dell-115 actual Serway §§11.1 11.3 11.5 source byte identical with 13/15, 6/15, and 6/10 only derived page-text hashes differing",
+      "environment": "Dell-115 actual Serway \u00a7\u00a711.1 11.3 11.5 source byte identical with 13/15, 6/15, and 6/10 only derived page-text hashes differing",
       "retry_policy": "Allow original stage-only technical preview attestation without modifying publisher PDFs or permitting claimed full G3 scientific/highlight acceptance; never relax original completed lecture validator",
       "enabled": true
     },
@@ -1497,7 +1497,7 @@
       "preconditions": "Two original exact model responses saved, Neon High provenance retained, same unresolved science claim, original source and old review hashes unchanged",
       "verification_test": "tests/test_g3_semantic_context_recovery_v2.py, Dell live Serway Example 8.3 source context and prior regression",
       "last_verified_date": "2026-11-23",
-      "environment": "Dell-115 G3 §8.2 original publisher Example 8.3, original source/reviewer PDF source and existing two independent unresolved replies",
+      "environment": "Dell-115 G3 \u00a78.2 original publisher Example 8.3, original source/reviewer PDF source and existing two independent unresolved replies",
       "retry_policy": "Extract only contiguous source PDF original lines, never replay historical or distinct original Send, no scientific/audio/video/student promotion",
       "enabled": true
     },
@@ -1539,7 +1539,7 @@
       "preconditions": "Actual original source-claim directory in immutable G3 state; source PDF and exact original reviewer transcript must never be replayed under new campaign",
       "verification_test": "tests/test_g3_cross_campaign_no_replay_v1.py and Dell real original 8.2/8.3 G3 state source-only inventory",
       "last_verified_date": "2026-11-24",
-      "environment": "Dell-115 original §8.2 source G3 scope a711ab74057f; registered Gemini Send with no verified model reply",
+      "environment": "Dell-115 original \u00a78.2 source G3 scope a711ab74057f; registered Gemini Send with no verified model reply",
       "retry_policy": "Skip original per-scope status SUBMITTED_OR_UNCERTAIN, NO_RESPONSE_UNRESOLVED, rejected/legacy, missing claim and invalid prior request state before any new campaign budget is reserved; process independent source units",
       "enabled": true
     },
@@ -2633,6 +2633,20 @@
       "last_verified_date": "2026-12-05",
       "environment": "Yoga6 Windows source-only Codex selector, protected GitHub main, independent offline fault-injection unit tests, original immutable owner ledger",
       "retry_policy": "Dispatch only distinct reviewed G3 tests. Unknown main ancestry or changed source/test pins must hold. No model replay, bypass of protected Windows CI, unauthorized paid fallback or student publication.",
+      "enabled": true
+    },
+    {
+      "id": "YOGA6_POSTWORKER_APPROVED_G3_PROFILE_REPAIR_20261206",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_NEW_APPROVED_G3_TEST_REJECTED_BY_PREVIOUS_CAPTION_ONLY_REVIEW",
+      "mechanism": "REVIEW_THREE_SHA_PINNED_G3_TEST_PROFILES_WITH_SAFE_AST_AND_WINDOWS_QA",
+      "classification": "POSTWORKER_COMPLETED_CODEX_FILE_HELD_BEFORE_TECHNICAL_REVIEW",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Protected main, immutable Codex exit-0 evidence, exact reviewed task/source/test SHA and new test-only file; deny unknown AST operations, imports and approval flags; require Windows QA and protected CI.",
+      "verification_test": "tests/test_development_g3_reviewed_ast_v1.py::test_original_successful_codex_output_reconciles_without_new_model_send",
+      "last_verified_date": "2026-12-06",
+      "environment": "Yoga6 Windows owner, AST historical fault injection, protected GitHub PR and CI",
+      "retry_policy": "Reconcile existing MODEL_EXITED without resend. Reject unknown calls and scientific flags. Require source-only independent Windows testing, protected merge and guarded native refresh.",
       "enabled": true
     }
   ]
