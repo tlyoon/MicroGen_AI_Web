@@ -156,6 +156,30 @@ def trusted_test_only(task, evidence, body):
             "scientific_acceptance": False, "student_publication": False}
 
 
+def verified_source_review_ancestry(repo, task, reviewed_base, current_main):
+    """Admit only an approved completed test across a protected unrelated repair.
+
+    The caller separately verifies the GitHub protected-main identity, exact-head
+    CI and clean checkout. Here independently prove Git ancestry and unchanged
+    source/test bytes; NEVER permit new model sends, source edits or publication.
+    """
+    if reviewed_base == current_main:
+        return {"status": "EXACT_ORIGINAL_REVIEWED_BASE"}
+    require(independently_reviewed_source_profile(task) is not None
+            and HEX40.fullmatch(reviewed_base or "")
+            and HEX40.fullmatch(current_main or ""),
+            "POSTWORKER_UNREVIEWED_SOURCE_MAIN_ADVANCE")
+    execute(["git", "merge-base", "--is-ancestor", reviewed_base, current_main],
+            cwd=repo, timeout=40)
+    for key in ("source", "test"):
+        pinned = execute(["git", "cat-file", "blob", current_main + ":" + task[key]],
+                         cwd=repo, timeout=40)
+        require(digest(pinned) == task[key + "_sha256"],
+                "POSTWORKER_REVIEWED_SOURCE_CHANGED_AFTER_MERGE")
+    return {"status": "PROTECTED_ANCESTOR_SOURCE_PINS_MATCH",
+            "reviewed_base": reviewed_base, "current_main": current_main}
+
+
 def get_file(api, path, commit):
     row = api(API_PREFIX + "/contents/" + path + "?ref=" + commit)
     require(row.get("encoding") == "base64" and type(row.get("content")) is str
@@ -319,7 +343,7 @@ def verify_or_prepare_pr(repo, state, main, task, evidence, *, api=gh_api):
                  "--body", body], cwd=repo, timeout=90)
         return {"status": "POSTWORKER_PR_CREATE_SUBMITTED_RECHECK_REMOTE",
                 "branch": branch, "head": local_head}
-    require(main == evidence["main_sha"], "POSTWORKER_SOURCE_BASE_ADVANCED_REVIEW")
+    verified_source_review_ancestry(repo, task, evidence["main_sha"], main)
     dirty = set(g(worktree, "status", "--porcelain=v1", "--untracked-files=all").splitlines())
     require(dirty == {"?? " + task["target"]}, "POSTWORKER_UNREVIEWED_WORKTREE_DELTA")
     # Only this reviewed synthetic test is safe for automatic independent execution.
@@ -379,7 +403,7 @@ def guarded_owner_refresh_for_test_only(repo, state, main, task, evidence, *, ap
 
     This does not install native executables or grant science/publication acceptance.
     Code PRs, dirty source, altered tests, ambiguous CI and unrelated new main
-    revisions remain blocked for independently reviewed owner cutover.
+    revisions require verified ancestry and unmodified SHA-pinned reviewed source.
     """
     current = g(repo, "rev-parse", "HEAD")
     require(g(repo, "branch", "--show-current") == "work/yoga6-outcome-longhorizon-v12"
@@ -387,11 +411,11 @@ def guarded_owner_refresh_for_test_only(repo, state, main, task, evidence, *, ap
             "POSTWORKER_GUARDED_OWNER_DIRTY_OR_WRONG_BRANCH")
     if current == main:
         return {"status": "ALREADY_ON_PROTECTED_MAIN", "main_sha": main}
-    require(current == evidence.get("main_sha")
-            and ((task["source"] == SOURCE and task["test"] == BASELINE
-                  and task["target"].startswith("tests/test_g3_"))
-                 or independently_reviewed_source_profile(task) is not None),
+    require(((task["source"] == SOURCE and task["test"] == BASELINE
+               and task["target"].startswith("tests/test_g3_"))
+             or independently_reviewed_source_profile(task) is not None),
             "POSTWORKER_UNREVIEWED_MAIN_ADVANCE")
+    verified_source_review_ancestry(repo, task, evidence.get("main_sha"), current)
     prs = candidate_prs(api, task["id"])
     require(len(prs) == 1, "POSTWORKER_MERGED_PR_NOT_IDENTIFIED")
     pr = api(API_PREFIX + f"/pulls/{prs[0]['number']}")

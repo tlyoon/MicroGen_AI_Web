@@ -70,3 +70,40 @@ def test_wrong_source_sha_and_unknown_task_id_refused():
 
 def test_original_legacy_task_remains_excluded_from_new_reviewer():
  assert safe.approved_profile(TASKS[0]) is None
+
+def test_source_only_successor_survives_unrelated_verified_protected_merge(tmp_path):
+ import subprocess
+ def run(*args):
+  return subprocess.check_output(["git",*args],cwd=tmp_path,stderr=subprocess.STDOUT).decode().strip()
+ run("init")
+ run("config","user.email","reviewer@example.test")
+ run("config","user.name","Review Test")
+ run("config","core.autocrlf","input")
+ for field in ("source","test"):
+  name=CAPTION[field]
+  target=tmp_path/name
+  target.parent.mkdir(parents=True,exist_ok=True)
+  original=subprocess.check_output(["git","cat-file","blob","HEAD:"+name],cwd=ROOT)
+  target.write_bytes(original)
+ run("add",".")
+ run("commit","-m","reviewed source")
+ old_sha=run("rev-parse","HEAD")
+ note=tmp_path/"unrelated_repair.txt"
+ note.write_text("guarded unrelated repair",encoding="utf8")
+ run("add",".")
+ run("commit","-m","unrelated merged code repair")
+ new_sha=run("rev-parse","HEAD")
+ verified=old.verified_source_review_ancestry(tmp_path,CAPTION,old_sha,new_sha)
+ assert verified["status"]=="PROTECTED_ANCESTOR_SOURCE_PINS_MATCH"
+ assert old.verified_source_review_ancestry(tmp_path,CAPTION,old_sha,old_sha)["status"]=="EXACT_ORIGINAL_REVIEWED_BASE"
+ for field in ("source","test"):
+  p=tmp_path/CAPTION[field]
+  p.write_bytes(p.read_bytes()+b"\n# tampered\n")
+  run("add",".")
+  run("commit","-m","changed approved source")
+  tampered_sha=run("rev-parse","HEAD")
+  with pytest.raises(ContinuityHold,match="REVIEWED_SOURCE_CHANGED_AFTER_MERGE"):
+   old.verified_source_review_ancestry(tmp_path,CAPTION,old_sha,tampered_sha)
+  run("reset","--hard",new_sha)
+ with pytest.raises(ContinuityHold,match="UNREVIEWED_SOURCE_MAIN_ADVANCE"):
+  old.verified_source_review_ancestry(tmp_path,{**CAPTION,"id":"codex-"+"0"*48},old_sha,new_sha)
