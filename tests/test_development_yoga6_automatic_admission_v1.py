@@ -1,6 +1,7 @@
-"""Offline simulation using real pinned alignment sources and Windows pytest."""
+"""Offline simulation using protected source blobs and real Windows pytest."""
 from contextlib import closing
 from copy import deepcopy
+from dataclasses import replace
 import json
 import sqlite3
 import subprocess
@@ -13,11 +14,13 @@ from selenium_pipeline import development_yoga6_postworker_v1 as postworker
 from selenium_pipeline.development_five_gates_v1 import ContinuityHold
 from tests.test_development_yoga6_next_task_v1 import Fixture, LOG_HASH, ROOT, forbidden
 
+PREVIOUS_MAIN = "75ecb49f5dda85e6b53996c27ad223c0909fe17d"
+
 
 def protected_blob(path):
     # Match production: SHA-pinned Git object bytes, not checkout CRLF conversion.
     return subprocess.check_output(
-        ["git", "-C", str(ROOT), "cat-file", "blob", "HEAD:" + path])
+        ["git", "-C", str(ROOT), "cat-file", "blob", PREVIOUS_MAIN + ":" + path])
 
 
 @pytest.fixture
@@ -41,8 +44,31 @@ def exhausted(tmp_path):
     return fx
 
 
-def test_exhausted_catalog_stages_and_dispatches_distinct_requirements_after_integration(exhausted):
+@pytest.fixture
+def exhausted_set_coverage(exhausted):
     fx = exhausted
+    old_candidates = automatic.candidates(fx.files.__getitem__, automatic.OWNER)
+    with closing(sqlite3.connect(fx.db_path)) as db, db:
+        for candidate in old_candidates.values():
+            task = candidate.task
+            body = protected_blob(task["target"])
+            assert body == candidate.target_body
+            fx.files[task["target"]] = body
+            db.execute("INSERT INTO tasks VALUES (?, ?, 'INTEGRATED', ?, ?)", (
+                task["id"], task["target"], fx.day,
+                lane.encode(dict(historical=task["id"], result_sha256=lane.sha(body))),
+            ))
+    fx.files[automatic.POLICY] = (ROOT / automatic.POLICY).read_bytes()
+    all_candidates = automatic.candidates(fx.files.__getitem__, automatic.OWNER)
+    for candidate in all_candidates.values():
+        for path in candidate.inputs:
+            fx.files[path] = protected_blob(path)
+    fx.discover.audit = lambda candidate, options: automatic.audit_reviewed_tree(
+        ROOT, PREVIOUS_MAIN, candidate, options)
+    return fx
+
+
+def simulate_successors(fx, expected):
     source_catalog = deepcopy(fx.doc)
     with closing(sqlite3.connect(fx.db_path)) as db:
         historical = db.execute("SELECT * FROM tasks ORDER BY rowid").fetchall()
@@ -85,7 +111,7 @@ def test_exhausted_catalog_stages_and_dispatches_distinct_requirements_after_int
                 "merge_sha": main, "ci_run": 123, "pr": 999,
                 "owner_refresh": "CLEAN_EXACT_MAIN_SOURCE_ONLY_NO_NATIVE_DELTA"}
 
-    for index, candidate in enumerate(proposals.values()):
+    for index, candidate in enumerate(expected):
         fx.main = str(index + 1) * 40
         result = fx.cycle(automatic=fx.discover, prepare=prepare, launch=launch, promote=promote)
         assert result["status"] == "MODEL_EXITED"
@@ -95,12 +121,245 @@ def test_exhausted_catalog_stages_and_dispatches_distinct_requirements_after_int
     held = fx.cycle(automatic=fx.discover, promote=promote, launch=forbidden, claim=forbidden)
     assert held["status"] == "HELD_REVIEW"
     assert held["reason"] == "NO_VERIFIED_UNRESOLVED_AUTOMATIC_REQUIREMENT"
-    assert launched == merged == list(proposals)
-    assert len(fx.refs) == len(proposals)
+    assert launched == merged == [candidate.task["id"] for candidate in expected]
+    assert len(fx.refs) == len(expected)
     assert fx.doc == source_catalog
-    assert len([r for r in fx.checkpoints() if r["status"] == "PROCESS_STARTED"]) == len(proposals)
+    checkpoints = fx.checkpoints()
+    assert len([r for r in checkpoints if r["status"] == "PROCESS_STARTED"]) == len(expected)
+    assert all(r["student_publication_authorized"] is r["academic_progress"] is False
+               for r in checkpoints if r["status"] in {"PROCESS_STARTED", "HELD_REVIEW", "INTEGRATED"})
     with closing(sqlite3.connect(fx.db_path)) as db:
-        assert db.execute("SELECT * FROM tasks ORDER BY rowid").fetchall()[:len(historical)] == historical
+        rows = db.execute("SELECT * FROM tasks ORDER BY rowid").fetchall()
+    assert rows[:len(historical)] == historical
+    assert len(rows) == len(historical) + len(expected)
+    assert all(row[2] == "INTEGRATED" for row in rows)
+
+
+def test_exhausted_catalog_stages_and_dispatches_distinct_requirements_after_integration(exhausted):
+    simulate_successors(exhausted, list(automatic.candidates(exhausted.files.__getitem__,
+                                                            automatic.OWNER).values()))
+
+
+def test_eight_integrated_tasks_discover_and_settle_g2_and_g3_set_coverage(exhausted_set_coverage):
+    fx = exhausted_set_coverage
+    with closing(sqlite3.connect(fx.db_path)) as db:
+        assert db.execute("SELECT phase, COUNT(*) FROM tasks GROUP BY phase").fetchall() == [
+            ("INTEGRATED", 8)]
+    proposals = [row for row in automatic.candidates(fx.files.__getitem__, automatic.OWNER).values()
+                 if row.reviewed_base is not None]
+    expected = [row for row in proposals if row.task["objective"].endswith("_missing_only_v1")]
+    covered = [row for row in proposals if row not in expected]
+    assert [row.task["objective"][:2] for row in expected] == ["g2", "g3"]
+    assert len(covered) == 2
+    for row in covered:
+        assert not automatic.has_coverage_gap(row, fx.files.__getitem__, fx.path)
+    simulate_successors(fx, expected)
+
+
+def first_set_candidate(fx):
+    return next(row for row in automatic.candidates(fx.files.__getitem__, automatic.OWNER).values()
+                if row.reviewed_base is not None)
+
+
+@pytest.mark.parametrize("tamper, reason", [
+    ("source", "SOURCE_OR_TEST_PIN_CHANGED"),
+    ("test", "SOURCE_OR_TEST_PIN_CHANGED"),
+    ("target", "TARGET_BYTES_UNREVIEWED"),
+    ("owner", "OWNER_REQUIRED"),
+    ("unreviewed_family", "REQUIREMENT_OUTSIDE_REVIEWED_GRAMMAR"),
+    ("acceptance_schema", "REQUIREMENT_OUTSIDE_REVIEWED_GRAMMAR"),
+    ("review_base", "REVIEW_BASE_OR_TEST_INVENTORY_UNVERIFIED"),
+])
+def test_set_coverage_rejects_unreviewed_inputs_before_claim(exhausted_set_coverage, tamper, reason):
+    fx = exhausted_set_coverage
+    candidate = first_set_candidate(fx)
+    policy = json.loads(fx.files[automatic.POLICY])
+    scope = policy["set_coverage"]
+    if tamper in {"source", "test", "target"}:
+        path = candidate.task[tamper]
+        fx.files[path] = fx.files.get(path, b"") + b"\n# changed bytes"
+    elif tamper == "owner":
+        fx.discover.owner = (automatic.OWNER[0], "S-1-5-21-0")
+    elif tamper == "unreviewed_family":
+        scope["profiles"]["g2_two_pass_source_provenance_v1"] = next(iter(scope["profiles"].values()))
+    elif tamper == "acceptance_schema":
+        spec = json.loads(fx.files[automatic.MANIFEST])
+        rule = next(row for row in spec["requirements"] if row["kind"] == "set_coverage")
+        rule["false_flags"][-1] = "scientific_acceptance_authorized"
+        fx.files[automatic.MANIFEST] = lane.encode(spec)
+        policy["requirements_sha256"] = lane.sha(fx.files[automatic.MANIFEST])
+    elif tamper == "review_base":
+        scope["reviewed_base"] = "0" * 40
+    fx.files[automatic.POLICY] = lane.encode(policy)
+    with pytest.raises(ContinuityHold, match=reason):
+        fx.cycle(automatic=fx.discover, claim=forbidden, prepare=forbidden, launch=forbidden)
+    assert not fx.refs and not fx.calls
+
+
+def test_set_coverage_rejects_later_unreviewed_duplicate_and_accepts_exact_oracle(
+        exhausted_set_coverage, tmp_path):
+    fx = exhausted_set_coverage
+    candidate = first_set_candidate(fx)
+    repo = tmp_path / "offline-git-evidence"
+    repo.mkdir()
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=repo).decode().strip()
+
+    def commit(message):
+        git("add", "--all")
+        git("commit", "-m", message)
+        return git("rev-parse", "HEAD")
+
+    git("init")
+    git("config", "user.name", "Mutation QA Fixture")
+    git("config", "user.email", "mutation@example.test")
+    git("config", "core.autocrlf", "input")
+    for path, body in candidate.read_inputs(fx.files.__getitem__).items():
+        target = repo / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(body)
+    base = commit("Frozen suite")
+    candidate = replace(candidate, reviewed_base=base)
+    assert automatic.audit_reviewed_tree(repo, base, candidate, [candidate]) == {}
+    duplicate = repo / "tests/test_duplicate_coverage.py"
+    duplicate.write_bytes(candidate.target_body)
+    head = commit("Later unreviewed duplicate")
+    with pytest.raises(ContinuityHold, match="UNREVIEWED_SET_COVERAGE_TEST"):
+        automatic.audit_reviewed_tree(repo, head, candidate, [candidate])
+
+    target = repo / candidate.task["target"]
+    duplicate.rename(target)
+    head = commit("Later exact reviewed oracle")
+    assert automatic.audit_reviewed_tree(repo, head, candidate, [candidate]) == {}
+    target.write_bytes(b"def test_modified():\n    assert True\n")
+    head = commit("Later modified oracle")
+    with pytest.raises(ContinuityHold, match="TARGET_BYTES_UNREVIEWED"):
+        automatic.audit_reviewed_tree(repo, head, candidate, [candidate])
+
+
+def test_set_coverage_resume_reuses_claim_and_holds_uncertain_model_send(exhausted_set_coverage):
+    fx = exhausted_set_coverage
+    fx.budget = (fx.day, 10, 15)
+    with pytest.raises(ContinuityHold, match="DAILY_QUOTA_EXHAUSTED"):
+        fx.cycle(automatic=fx.discover, claim=forbidden, prepare=forbidden, launch=forbidden)
+    fx.budget = (fx.day, 0, 15)
+
+    def interrupt_after_claim():
+        if fx.refs:
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        fx.cycle(automatic=fx.discover, recheck=interrupt_after_claim, launch=forbidden)
+
+    def uncertain_launch(task, _, started):
+        fx.launch(task, _, started)
+        raise subprocess.TimeoutExpired("stub model transport", 1)
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        fx.cycle(automatic=fx.discover, claim=forbidden, launch=uncertain_launch)
+    held = fx.cycle(automatic=fx.discover, claim=forbidden, prepare=forbidden, launch=forbidden)
+    assert held["status"] == "HELD_TASK_RECONCILIATION" and held["phase"] == "PROCESS_STARTED"
+    assert fx.calls == ["create", "launch"]
+    assert held["student_publication_authorized"] is held["academic_progress"] is False
+
+
+def test_set_coverage_postworker_independently_commits_two_files_and_holds_uncertain_writes(
+        exhausted_set_coverage, monkeypatch):
+    fx = exhausted_set_coverage
+    initial = first_set_candidate(fx)
+    worktree = fx.path / "offline-postworker"
+    worktree.mkdir()
+    execute = postworker.execute
+
+    def git(*args):
+        return execute(["git", *args], cwd=worktree).decode().strip()
+
+    git("init", "-b", "work/yoga6-reviewed-" + initial.task["id"])
+    git("config", "user.name", "Mutation QA Fixture")
+    git("config", "user.email", "mutation@example.test")
+    git("config", "core.autocrlf", "true")
+    git("config", "core.longpaths", "true")
+    (worktree / ".gitattributes").write_bytes((ROOT / ".gitattributes").read_bytes())
+    for path, body in initial.read_inputs(fx.files.__getitem__).items():
+        target = worktree / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(body)
+    git("add", "--all")
+    git("commit", "-m", "Frozen set coverage baseline")
+    policy = json.loads(fx.files[automatic.POLICY])
+    policy["set_coverage"]["reviewed_base"] = git("rev-parse", "HEAD")
+    (worktree / automatic.POLICY).write_bytes(lane.encode(policy))
+    git("add", "--", automatic.POLICY)
+    git("commit", "-m", "Simulated protected policy")
+    main = git("rev-parse", "HEAD")
+    (worktree / "development_specs/change_reviews").mkdir()
+    candidate = automatic.candidates(lambda path: (worktree / path).read_bytes(),
+                                     automatic.OWNER)[initial.task["id"]]
+    task = candidate.task
+    permit = candidate.permit(main)
+    log = b"isolated successful worker log"
+    (fx.path / (task["id"] + ".log")).write_bytes(log)
+    (worktree / task["target"]).write_bytes(candidate.target_body)
+    evidence = {"task_id": task["id"], "main_sha": main, "worktree": str(worktree), "exit": 0,
+                "automatic_admission": permit, "approval_sha256": lane.sha(lane.encode(permit)),
+                "task_sha256": permit["task_sha256"], "result_sha256": permit["target_sha256"],
+                "qa_log_sha256": lane.sha(lane.encode(permit["qa"])), "log_sha256": lane.sha(log)}
+    forged = deepcopy(evidence)
+    forged["automatic_admission"]["student_publication_authorized"] = 0
+    with pytest.raises(ContinuityHold, match="STAGED_APPROVAL_CHANGED"):
+        postworker.verify_or_prepare_pr(worktree, fx.path, main, task, forged, api=forbidden)
+
+    writes = []
+    remote = b""
+
+    def intercept(args, **kwargs):
+        if args[:2] == ["git", "ls-remote"]:
+            return remote
+        if args[:2] == ["git", "push"] or args[:3] == ["gh", "pr", "create"]:
+            writes.append(args)
+            raise subprocess.TimeoutExpired(args, 90)
+        return execute(args, **kwargs)
+
+    monkeypatch.setattr(postworker, "candidate_prs", lambda *_: [])
+    monkeypatch.setattr(postworker, "execute", intercept)
+    args = worktree, fx.path, main, task, evidence
+    with pytest.raises(subprocess.TimeoutExpired):
+        postworker.verify_or_prepare_pr(*args, api=forbidden)
+    head = git("rev-parse", "HEAD")
+    assert head != main
+    delta = git("diff", "--name-status", main, head).splitlines()
+    assert len(delta) == 2 and all(row.startswith("A\t") for row in delta)
+    assert "A\t" + task["target"] in delta
+    manifest = next(row[2:] for row in delta if "change_reviews/" in row)
+    review_bytes = (worktree / manifest).read_bytes()
+    assert json.loads(review_bytes) == postworker.reviewed_manifest(
+        task, evidence, postworker.automatic_test_review(evidence["result_sha256"]))
+    assert not git("status", "--porcelain")
+
+    def pr_files(_):
+        return [{"filename": path, "status": "added", "sha": postworker.git_blob(body)}
+                for path, body in ((task["target"], candidate.target_body), (manifest, review_bytes))]
+
+    remote_review = {task["target"]: candidate.target_body, manifest: review_bytes}
+    monkeypatch.setattr(postworker, "get_file", lambda api, path, sha: remote_review[path])
+    pr = {"number": 1, "state": "open", "merged": False, "base": {"ref": "main", "sha": main},
+          "head": {"repo": {"full_name": postworker.REPO}, "sha": head}}
+    assert postworker.verify_pr(pr_files, task, evidence, pr, main)["status"] == "WAIT_PROTECTED_POSTWORKER_PR"
+    invalid_review = json.loads(review_bytes)
+    invalid_review["technical_review"]["scientific_acceptance"] = 0
+    remote_review[manifest] = lane.encode(invalid_review)
+    with pytest.raises(ContinuityHold, match="AUTOMATIC_REVIEW_LINEAGE_CHANGED"):
+        postworker.verify_pr(pr_files, task, evidence, pr, main)
+
+    with pytest.raises(ContinuityHold, match="REMOTE_HEAD_NOT_RECONCILED"):
+        postworker.verify_or_prepare_pr(*args, api=forbidden)
+    remote = head.encode()
+    with pytest.raises(subprocess.TimeoutExpired):
+        postworker.verify_or_prepare_pr(*args, api=forbidden)
+    with pytest.raises(ContinuityHold, match="UNCERTAIN_NO_REPLAY"):
+        postworker.verify_or_prepare_pr(*args, api=forbidden)
+    assert [row[:2] for row in writes] == [["git", "push"], ["gh", "pr"]]
 
 
 def test_empty_catalog_and_already_covered_fault_selects_nothing(exhausted):

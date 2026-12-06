@@ -19,6 +19,12 @@ tests/test_g3_narration_segment_page_index_v1.py -text
 tests/test_g3_captioned_png_asset_coverage_v1.py -text
 tests/test_g3_pdf_caption_png_inventory_v1.py -text
 tests/test_g3_*_alignment_auto_*_v1.py -text
+tests/test_g[23]_*_auto_set_*_v1.py -text
+selenium_pipeline/g2_reviewer_source_coverage_v1.py -text
+selenium_pipeline/g3_caption_latex_inventory_v1.py -text
+tests/test_g2_reviewer_source_coverage_v1.py -text
+tests/test_g3_caption_latex_inventory_v1.py -text
+tests/test_g3_caption_latex_case_drift_v1.py -text
 selenium_pipeline/g3_pdf_caption_png_inventory_v1.py -text
 tests/test_yoga6_g2_integer_count_v2.py -text
 tests/test_yoga6_quarantine_integer_count_v2.py -text

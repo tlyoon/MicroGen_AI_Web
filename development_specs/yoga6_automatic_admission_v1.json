@@ -1,8 +1,8 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "owner_pc": "YOGA6",
   "owner_sid": "S-1-5-21-3136185603-1853341429-1595714501-1001",
-  "purpose": "SOURCE_ONLY_G3_ORDERED_ALIGNMENT_COVERAGE",
+  "purpose": "SOURCE_ONLY_G2G3_TECHNICAL_COVERAGE",
   "student_publication_authorized": false,
   "paid_fallback_authorized": false,
   "requirements_sha256": "c64f8083d0c3e4a4903387fa75c36a8fe3a115d69d8d46de0f9aa6372b276616",
@@ -19,6 +19,23 @@
       "baseline_sha256": "32945975128c161842746c115b8dd55cdc802409b337ea7c394a4dfa7c2fad16",
       "existing_tests": {
         "tests/test_g3_mp4_page_order_regression_v1.py": "04c5d5e5f7948c042c986e61722448d33ccd7f35ec1e3fe58956661940661297"
+      }
+    }
+  },
+  "set_coverage": {
+    "reviewed_base": "75ecb49f5dda85e6b53996c27ad223c0909fe17d",
+    "profiles": {
+      "g2_reviewer_source_coverage_v1": {
+        "source_sha256": "51017c3e5364b0cafcd4ebbd0b4202347e0b33ebb0b41d88a798b0b24d2e5c36",
+        "baseline_sha256": "331b0ae33db4837a64ebe22f3b89b53a587247b4e39762bf03f91146d4d529a5",
+        "existing_tests": {}
+      },
+      "g3_caption_latex_inventory_v1": {
+        "source_sha256": "97527c07fa1de1f0d55126fbbd5c565f5284829f6fbc05770774e93bdb405316",
+        "baseline_sha256": "fdfd401c4a53db564cd12a3893792b62390cfc1d372546b0c2acc42888dda6d9",
+        "existing_tests": {
+          "tests/test_g3_caption_latex_case_drift_v1.py": "742ff0ffb1b73b562fba4effc413240f055080f9d9cd15b2aed358af00af2911"
+        }
       }
     }
   }
