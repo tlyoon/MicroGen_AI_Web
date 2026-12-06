@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Restore reviewed Yoga6 successor discovery when the Codex catalog is consumed.",
+  "independent_test": "tests/test_development_yoga6_automatic_admission_v1.py",
+  "recovery_registry_id": "YOGA6_CODEX_POLICY_BOUND_DISCOVERY_20261206",
+  "historical_reproduction": "PR #738 supplied a finite set of reviewed successors. With all four original tasks integrated through PR #743, selection returned WAIT_FRESH_APPROVED_TASK without a candidate.",
+  "scope": "Derive test-only candidates from pinned ordered-alignment requirements when isolated mutation QA proves a coverage gap. Admit one exact oracle through the original budget and claim ledger, followed by independent postworker review, exact-head Windows CI and guarded source refresh.",
+  "review_lineage": "The automatic admission receipt identifies the protected policy, base commit, input hashes, compiled target hash, owner and deterministic QA disposition. The source review of this repair remains part of its protected PR.",
+  "fail_closed": "Unknown scope, altered source or policy, unverified QA, changed target bytes, lost claim, ambiguous GitHub write or unverified protected CI requires a hold.",
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false
+}

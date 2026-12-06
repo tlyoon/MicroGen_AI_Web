@@ -17,7 +17,12 @@ import subprocess
 import sys
 
 from .development_five_gates_v1 import ContinuityHold, require
+from .development_ci_gated_merge_v1 import inspect as inspect_exact_head
+from .development_pending_merge_restart_bridge_v1 import _verified_merged_ci
 from .development_session_bootstrap_v2 import gh_api
+from .development_yoga6_automatic_admission_v1 import (
+    OWNER as AUTOMATIC_OWNER, has_coverage_gap, restored_candidate,
+)
 from .development_g3_reviewed_test_ast_v1 import (
     PROFILES as SOURCE_REVIEWED_PROFILES,
     approved_profile as independently_reviewed_source_profile,
@@ -51,8 +56,15 @@ def g(repo, *arguments):
     return execute(["git", *arguments], cwd=repo).decode().strip()
 
 
-def trusted_test_only(task, evidence, body):
-    """Deterministic independent AST review; never execute arbitrary model code."""
+def trusted_test_only(task, evidence, body, *, automatic=None):
+    """Review exact oracle bytes or the legacy deterministic AST profiles."""
+    if "automatic_admission" in evidence:
+        require(automatic is not None and automatic.task == task
+                and evidence.get("exit") == 0 and digest(body) == evidence.get("result_sha256")
+                and body == automatic.target_body, "POSTWORKER_AUTOMATIC_ORACLE_BYTES_CHANGED")
+        return {"review_kind": "INDEPENDENT_PROTECTED_POLICY_ORACLE_BYTE_MATCH",
+                "result_sha256": digest(body), "scientific_acceptance": False,
+                "student_publication": False}
     if task.get("id") in SOURCE_REVIEWED_PROFILES:
         # Preserve the strict legacy review, but accept ordinary static pytest
         # forms for the two approved remaining G3 successor profiles.
@@ -229,6 +241,12 @@ def verify_pr(api, task, evidence, pr, expected_main):
             and type(review.get("why_not_blocker_repair")) is str
             and len(review["why_not_blocker_repair"]) > 16,
             "POSTWORKER_REVIEW_MANIFEST_INVALID")
+    automatic = evidence.get("automatic_admission")
+    if automatic is not None:
+        require(review.get("automatic_admission") == automatic
+                and review.get("student_publication_authorized") is False
+                and review.get("independent_scientific_acceptance") is False,
+                "POSTWORKER_AUTOMATIC_REVIEW_LINEAGE_CHANGED")
     if pr["merged"] is not True:
         require(pr["state"] == "open" and pr.get("base", {}).get("sha") == expected_main,
                 "POSTWORKER_PR_BASE_DRIFT_REQUIRES_REVIEW")
@@ -236,6 +254,21 @@ def verify_pr(api, task, evidence, pr, expected_main):
                 "result_sha256": evidence["result_sha256"]}
     merge = pr.get("merge_commit_sha")
     require(HEX40.fullmatch(merge or ""), "POSTWORKER_PROTECTED_MERGE_MISSING")
+    if automatic is not None:
+        # The protected squash may follow a certified unrelated main advance.
+        # Derive its actual parent and match the full PR-head and merge trees.
+        merged = api(API_PREFIX + "/git/commits/" + merge)
+        parents = merged.get("parents", [])
+        require(len(parents) == 1 and HEX40.fullmatch(parents[0].get("sha", "")),
+                "POSTWORKER_AUTOMATIC_SQUASH_PARENT_UNVERIFIED")
+        run_id = _verified_merged_ci(
+            pr_number=number, head_sha=head, base_sha=parents[0]["sha"],
+            merged_sha=merge, branch=pr["head"]["ref"], fetch=api,
+            observed_main_sha=expected_main,
+        )
+        return {"status": "PROTECTED_POSTWORKER_MERGE_VERIFIED", "pr": number,
+                "head": head, "merge_sha": merge, "ci_run": run_id,
+                "result_sha256": evidence["result_sha256"]}
     runs = api(API_PREFIX + f"/actions/runs?head_sha={head}&event=pull_request&per_page=100")
     matches = [r for r in runs.get("workflow_runs", [])
                if r.get("head_sha") == head
@@ -254,7 +287,7 @@ def verify_pr(api, task, evidence, pr, expected_main):
 
 
 def reviewed_manifest(task, evidence, review):
-    return {
+    manifest = {
         "schema_version": 1, "kind": "new_capability",
         "summary": "Independently reviewed, source-only G3 technical regression: " + task["objective"],
         "independent_test": task["target"], "source_task_id": task["id"],
@@ -267,6 +300,22 @@ def reviewed_manifest(task, evidence, review):
         "student_publication_authorized": False,
         "independent_scientific_acceptance": False,
     }
+    if "automatic_admission" in evidence:
+        manifest["automatic_admission"] = evidence["automatic_admission"]
+    return manifest
+
+
+def reserve_automatic_write(state, task, evidence, operation, proof):
+    if "automatic_admission" not in evidence:
+        return
+    intent = state / f"{task['id']}.{operation}.intent.json"
+    try:
+        with intent.open("xb") as stream:
+            stream.write(json.dumps(proof, sort_keys=True).encode())
+            stream.flush()
+            os.fsync(stream.fileno())
+    except FileExistsError as exc:
+        raise ContinuityHold("POSTWORKER_AUTOMATIC_WRITE_UNCERTAIN_NO_REPLAY") from exc
 
 
 def verify_or_prepare_pr(repo, state, main, task, evidence, *, api=gh_api):
@@ -284,7 +333,14 @@ def verify_or_prepare_pr(repo, state, main, task, evidence, *, api=gh_api):
     require(target.is_file() and not target.is_symlink()
             and digest(target.read_bytes()) == evidence["result_sha256"],
             "POSTWORKER_RESULT_FILE_CHANGED")
-    review = trusted_test_only(task, evidence, target.read_bytes())
+    automatic = None
+    if "automatic_admission" in evidence:
+        def pin(name):
+            return execute(["git", "cat-file", "blob", f"{main}:{name}"], cwd=repo)
+
+        execute(["git", "merge-base", "--is-ancestor", evidence["main_sha"], main], cwd=repo)
+        automatic = restored_candidate(pin, AUTOMATIC_OWNER, task["id"], evidence)
+    review = trusted_test_only(task, evidence, target.read_bytes(), automatic=automatic)
     prs = candidate_prs(api, task["id"])
     if prs:
         detail = api(API_PREFIX + f"/pulls/{prs[0]['number']}")
@@ -293,6 +349,17 @@ def verify_or_prepare_pr(repo, state, main, task, evidence, *, api=gh_api):
             # Protected GitHub branch rules, not a caller-supplied CI assertion,
             # decide whether auto-merge may settle the exact reviewed head.
             if detail.get("auto_merge") is None and detail.get("state") == "open":
+                if automatic is not None:
+                    try:
+                        ci = inspect_exact_head(pr_number=detail["number"], fetch=api)
+                    except ValueError:
+                        return {**result, "status": "WAIT_EXACT_HEAD_WINDOWS_CI"}
+                    protected = api(API_PREFIX + "/branches/main")
+                    require(ci["head_sha"] == result["head"] and ci["base_sha"] == main
+                            and protected.get("protected") is True
+                            and protected.get("commit", {}).get("sha") == main,
+                            "POSTWORKER_AUTOMATIC_PROTECTED_CI_SOURCE_CHANGED")
+                    reserve_automatic_write(state, task, evidence, "merge", ci)
                 execute(["gh", "pr", "merge", str(detail["number"]), "--repo", REPO,
                          "--auto", "--squash", "--match-head-commit", result["head"]],
                         cwd=repo, timeout=90)
@@ -311,6 +378,9 @@ def verify_or_prepare_pr(repo, state, main, task, evidence, *, api=gh_api):
         return {**result, "status": "PROTECTED_POSTWORKER_INTEGRATED",
                 "owner_refresh": "CLEAN_EXACT_MAIN_SOURCE_ONLY_NO_NATIVE_DELTA",
                 "scientific_acceptance": False, "student_publication": False}
+    if automatic is not None:
+        require(not g(repo, "ls-tree", main, "--", task["target"]),
+                "POSTWORKER_AUTOMATIC_TARGET_PRESENT_WITHOUT_REVIEWED_PR")
     branch = "feature/yoga6-postworker-" + task["id"][-16:]
     local_head = g(worktree, "rev-parse", "HEAD")
     original_branch = "work/yoga6-reviewed-" + task["id"]
@@ -332,13 +402,15 @@ def verify_or_prepare_pr(repo, state, main, task, evidence, *, api=gh_api):
                 ". Independent deterministic review, Windows tests, exact-head "
                 "CI, protected squash merge and guarded owner refresh required. "
                 "Scientific acceptance and student publication remain false.")
+        reserve_automatic_write(state, task, evidence, "pr", {"branch": branch, "head": local_head})
         execute(["gh", "pr", "create", "--repo", REPO, "--base", "main",
                  "--head", branch, "--title",
                  "Add reviewed Yoga6 G3 source-only tests for " + task["objective"],
                  "--body", body], cwd=repo, timeout=90)
         return {"status": "POSTWORKER_PR_CREATE_SUBMITTED_RECHECK_REMOTE",
                 "branch": branch, "head": local_head}
-    verified_source_review_ancestry(repo, task, evidence["main_sha"], main)
+    if automatic is None:
+        verified_source_review_ancestry(repo, task, evidence["main_sha"], main)
     dirty = set(g(worktree, "status", "--porcelain=v1", "--untracked-files=all").splitlines())
     require(dirty == {"?? " + task["target"]}, "POSTWORKER_UNREVIEWED_WORKTREE_DELTA")
     # Only this reviewed synthetic test is safe for automatic independent execution.
@@ -347,7 +419,12 @@ def verify_or_prepare_pr(repo, state, main, task, evidence, *, api=gh_api):
     for key in ("PYTEST_ADDOPTS", "PYTEST_PLUGINS", "PYTHONPATH"):
         env.pop(key, None)
     receipt_path = state / (task["id"] + ".independent-review.json")
-    if receipt_path.is_file():
+    if automatic is not None:
+        # Reproduce the witness from pinned main in fresh scratch. The worker
+        # checkout can contain ignored files, so do not import tests from it.
+        require(has_coverage_gap(automatic, pin, state),
+                "POSTWORKER_AUTOMATIC_INDEPENDENT_QA_CHANGED")
+    elif receipt_path.is_file():
         receipt = json.loads(receipt_path.read_bytes())
         require(receipt["sha256"] == evidence["result_sha256"] and receipt["tests_passed"] is True,
                 "POSTWORKER_INDEPENDENT_REVIEW_RECEIPT_CHANGED")

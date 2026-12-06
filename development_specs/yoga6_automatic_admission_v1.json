@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "owner_pc": "YOGA6",
+  "owner_sid": "S-1-5-21-3136185603-1853341429-1595714501-1001",
+  "purpose": "SOURCE_ONLY_G3_ORDERED_ALIGNMENT_COVERAGE",
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false,
+  "requirements_sha256": "c64f8083d0c3e4a4903387fa75c36a8fe3a115d69d8d46de0f9aa6372b276616",
+  "profiles": {
+    "g3_wav_slide_alignment_v1": {
+      "source_sha256": "41aebc60075688d1e45fb7a3f7ae9bccb7795ac9b4534026d665cde07974951e",
+      "baseline_sha256": "4970f8472478ba423a8152580c10bf2da3b7ca9556e4d3784d3a146c910cbf39",
+      "existing_tests": {
+        "tests/test_g3_wav_slide_tail_regression_v1.py": "d6f72fae4856251094e37c42fd74cfacce326773b1855f43fdd78efefd492760"
+      }
+    },
+    "g3_mp4_page_alignment_v1": {
+      "source_sha256": "c3ee938054fd33d893d948fda63952a18e2e6e8c1ab12d7b67d39095429489ff",
+      "baseline_sha256": "32945975128c161842746c115b8dd55cdc802409b337ea7c394a4dfa7c2fad16",
+      "existing_tests": {
+        "tests/test_g3_mp4_page_order_regression_v1.py": "04c5d5e5f7948c042c986e61722448d33ccd7f35ec1e3fe58956661940661297"
+      }
+    }
+  }
+}

@@ -2662,6 +2662,20 @@
       "environment": "Physical Yoga6 owner, immutable successful Codex test result, restricted AST, protected Windows CI",
       "retry_policy": "Reconcile prior MODEL_EXITED without re-Send. Allow simple helper kwargs and stacked pytest only; reject imports, dynamic calls, source edits and protected flags. Verify independently before protected merge.",
       "enabled": true
+    },
+    {
+      "id": "YOGA6_CODEX_POLICY_BOUND_DISCOVERY_20261206",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_REVIEWED_CODEX_TASKS_CONSUMED_WITH_UNTESTED_TECHNICAL_REQUIREMENT",
+      "mechanism": "DISCOVER_AND_VERIFY_SOURCE_PINNED_ALIGNMENT_COVERAGE_BEFORE_ONE_CODEX_SEND",
+      "classification": "YOGA6_EXHAUSTED_REVIEWED_QUEUE_WITH_TESTABLE_ALIGNMENT_COVERAGE_GAP",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Certified clean protected main and Yoga6 owner, exhausted eligible Codex catalog, exact approved requirement and source/test pins, an independent Windows mutation witness, and an absent single-use test target.",
+      "verification_test": "tests/test_development_yoga6_automatic_admission_v1.py::test_exhausted_catalog_stages_and_dispatches_distinct_requirements_after_integration",
+      "last_verified_date": "2026-12-06",
+      "environment": "Yoga6 Windows reviewed selector and isolated no-provider pytest fault injection.",
+      "retry_policy": "Require a distinct task, exact QA, verified claim and budget before Send. Hold changed scope and reconcile uncertain sends or writes by read-back only. Require protected exact-head Windows CI and guarded refresh.",
+      "enabled": true
     }
   ]
 }
