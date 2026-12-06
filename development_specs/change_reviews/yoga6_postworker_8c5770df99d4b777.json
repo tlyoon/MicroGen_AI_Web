@@ -1,0 +1,20 @@
+{
+  "codex_model_exit": 0,
+  "independent_scientific_acceptance": false,
+  "independent_test": "tests/test_g3_wav_slide_tail_regression_v1.py",
+  "kind": "new_capability",
+  "reviewer_kind": "REVIEWED_BOUNDED_PYTEST_AST_V2",
+  "schema_version": 1,
+  "source_task_id": "codex-53393a3bd6ed5fba6bdb39457ec86fd18c5770df99d4b777",
+  "student_publication_authorized": false,
+  "summary": "Independently reviewed, source-only G3 technical regression: g3_wav_slide_tail_mismatch_regression_v1",
+  "technical_review": {
+    "profile_task": "codex-53393a3bd6ed5fba6bdb39457ec86fd18c5770df99d4b777",
+    "result_sha256": "d6f72fae4856251094e37c42fd74cfacce326773b1855f43fdd78efefd492760",
+    "review_kind": "REVIEWED_BOUNDED_PYTEST_AST_V2",
+    "scientific_acceptance": false,
+    "student_publication": false,
+    "tests": 3
+  },
+  "why_not_blocker_repair": "Only a new synthetic test is added; no runtime handler or existing source failure mechanism is modified."
+}
