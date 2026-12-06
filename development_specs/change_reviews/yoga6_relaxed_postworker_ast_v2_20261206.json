@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Fix repeated reviewer rejection of normal keyword-only helper, stacked parametrization, static locals and pytest.param in a completed approved WAV/slide regression.",
+  "independent_test": "tests/test_development_g3_relaxed_ast_v2.py",
+  "recovery_registry_id": "YOGA6_POSTWORKER_RELAXED_BOUNDED_PYTEST_V2_20261206",
+  "historical_reproduction": "After protected PR 740 merge, task codex-53393a... exited 0 but V12 scheduler repeatedly held POSTWORKER_G3_UNTRUSTED_FUNCTION_SIGNATURE despite exact recorded model SHA.",
+  "repair": "Constrained flexible AST for source-pinned WAV and MP4 G3 pytest, rejecting unreviewed imports/calls/statements; preserve caption strict AST, no model resend.",
+  "validation": "Immutable 2,935-byte WAV Codex output replay, safe MP4 surrogate, fault injection for dynamic calls, imports, forbidden code and publishing flags.",
+  "student_publication_authorized": false,
+  "paid_gemini_authorized": false,
+  "model_replay_authorized": false
+}
