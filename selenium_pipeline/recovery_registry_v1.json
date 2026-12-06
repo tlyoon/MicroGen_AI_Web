@@ -2634,6 +2634,20 @@
       "environment": "Yoga6 Windows source-only Codex selector, protected GitHub main, independent offline fault-injection unit tests, original immutable owner ledger",
       "retry_policy": "Dispatch only distinct reviewed G3 tests. Unknown main ancestry or changed source/test pins must hold. No model replay, bypass of protected Windows CI, unauthorized paid fallback or student publication.",
       "enabled": true
+    },
+    {
+      "id": "YOGA6_POSTWORKER_APPROVED_G3_PROFILE_REPAIR_20261206",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_NEW_APPROVED_G3_TEST_REJECTED_BY_PREVIOUS_CAPTION_ONLY_REVIEW",
+      "mechanism": "REVIEW_THREE_SHA_PINNED_G3_TEST_PROFILES_WITH_SAFE_AST_AND_WINDOWS_QA",
+      "classification": "POSTWORKER_COMPLETED_CODEX_FILE_HELD_BEFORE_TECHNICAL_REVIEW",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Protected main, immutable Codex exit-0 evidence, exact reviewed task/source/test SHA and new test-only file; deny unknown AST operations, imports and approval flags; require Windows QA and protected CI.",
+      "verification_test": "tests/test_development_g3_reviewed_ast_v1.py::test_original_successful_codex_output_reconciles_without_new_model_send",
+      "last_verified_date": "2026-12-06",
+      "environment": "Yoga6 Windows owner, AST historical fault injection, protected GitHub PR and CI",
+      "retry_policy": "Reconcile existing MODEL_EXITED without resend. Reject unknown calls and scientific flags. Require source-only independent Windows testing, protected merge and guarded native refresh.",
+      "enabled": true
     }
   ]
 }

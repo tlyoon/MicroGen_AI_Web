@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Repair Yoga6 post-Codex review deadlock: a completed source-only G3 caption/LaTeX regression was rejected by the former caption-PNG-only AST allowlist.",
+  "independent_test": "tests/test_development_g3_reviewed_ast_v1.py",
+  "recovery_registry_id": "YOGA6_POSTWORKER_APPROVED_G3_PROFILE_REPAIR_20261206",
+  "historical_reproduction": "Codex b053503... MODEL_EXITED (exit 0), result SHA 742ff0ff; 32+ scheduler cycles held POSTWORKER_OUTPUT_NOT_PINNED_TEST_ONLY on GitHub main 76c9c0f.",
+  "repair": "Three exact independently reviewed successor source/test/target SHA-bound profiles with safe AST allowlist, static pytest parameterization, false science/publication flags; preserve original reviewer.",
+  "validation": "Historical worker result, future WAV and MP4 sources, adversarial import/eval/flag/decorator and metadata tamper tests.",
+  "student_publication_authorized": false,
+  "paid_gemini_authorized": false,
+  "model_replay_authorized": false
+}
