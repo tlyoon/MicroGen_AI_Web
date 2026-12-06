@@ -1,0 +1,40 @@
+{
+  "automatic_admission": {
+    "input_sha256": {
+      "selenium_pipeline/g3_mp4_page_alignment_v1.py": "c3ee938054fd33d893d948fda63952a18e2e6e8c1ab12d7b67d39095429489ff",
+      "tests/test_g3_mp4_page_alignment_v1.py": "32945975128c161842746c115b8dd55cdc802409b337ea7c394a4dfa7c2fad16",
+      "tests/test_g3_mp4_page_order_regression_v1.py": "04c5d5e5f7948c042c986e61722448d33ccd7f35ec1e3fe58956661940661297"
+    },
+    "kind": "PROTECTED_POLICY_AND_INDEPENDENT_MUTATION_QA",
+    "main_sha": "41a09395a3f3d1c39b0c74fba8d549cceabb527d",
+    "owner_pc": "YOGA6",
+    "owner_sid": "S-1-5-21-3136185603-1853341429-1595714501-1001",
+    "paid_fallback_authorized": false,
+    "policy_sha256": "657721f00739de73b7dd02679cc85b5b23e1139f6dc5977cf5ef53ed4c430773",
+    "qa": {
+      "compiled_test_with_fault": "EXPECTED_ASSERTION_FAILED",
+      "existing_suite_with_fault": "PASSED_COVERAGE_GAP",
+      "healthy_suite": "PASSED",
+      "injected_fault_sha256": "e2b773034c04e2083bf984e8790dabfbddd23ae063d39ceb4133213a2448299b"
+    },
+    "student_publication_authorized": false,
+    "target_sha256": "2121fbce273c1a625434f98f0ef964f056d32e778d840b1dfc7512f1499fa94b",
+    "task_sha256": "31d431486ce4d1e4383c6b1fdc07414d4142bf49e0d8124d661901c03ef34647"
+  },
+  "codex_model_exit": 0,
+  "independent_scientific_acceptance": false,
+  "independent_test": "tests/test_g3_mp4_page_alignment_auto_rendered_float_v1.py",
+  "kind": "new_capability",
+  "reviewer_kind": "INDEPENDENT_PROTECTED_POLICY_ORACLE_BYTE_MATCH",
+  "schema_version": 1,
+  "source_task_id": "codex-fece3c8d0a0398059e9a0dda509cb2a842a3d7fcb8c19688",
+  "student_publication_authorized": false,
+  "summary": "Independently reviewed, source-only G3 technical regression: g3_mp4_page_alignment_auto_rendered_float_v1",
+  "technical_review": {
+    "result_sha256": "2121fbce273c1a625434f98f0ef964f056d32e778d840b1dfc7512f1499fa94b",
+    "review_kind": "INDEPENDENT_PROTECTED_POLICY_ORACLE_BYTE_MATCH",
+    "scientific_acceptance": false,
+    "student_publication": false
+  },
+  "why_not_blocker_repair": "Only a new synthetic test is added; no runtime handler or existing source failure mechanism is modified."
+}
