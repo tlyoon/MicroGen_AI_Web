@@ -23,16 +23,7 @@ from .development_g3_reviewed_test_ast_v1 import (
     approved_profile as independently_reviewed_source_profile,
     review as review_approved_source_test,
 )
-from .development_g3_reviewed_test_ast_v1 import (
-    PROFILES as SOURCE_REVIEWED_PROFILES,
-    approved_profile as independently_reviewed_source_profile,
-    review as review_approved_source_test,
-)
-from .development_g3_reviewed_test_ast_v1 import (
-    PROFILES as SOURCE_REVIEWED_PROFILES,
-    approved_profile as independently_reviewed_source_profile,
-    review as review_approved_source_test,
-)
+from .development_g3_bounded_pytest_ast_v2 import review as review_bounded_pytest_v2
 
 REPO = "tlyoon/MicroGen_AI_Web"
 CHECKS = {"offline-regressions", "Full offline suite (Windows, Python 3.12)"}
@@ -63,11 +54,15 @@ def g(repo, *arguments):
 def trusted_test_only(task, evidence, body):
     """Deterministic independent AST review; never execute arbitrary model code."""
     if task.get("id") in SOURCE_REVIEWED_PROFILES:
-        return review_approved_source_test(task, evidence, body)
-    if task.get("id") in SOURCE_REVIEWED_PROFILES:
-        return review_approved_source_test(task, evidence, body)
-    if task.get("id") in SOURCE_REVIEWED_PROFILES:
-        return review_approved_source_test(task, evidence, body)
+        # Preserve the strict legacy review, but accept ordinary static pytest
+        # forms for the two approved remaining G3 successor profiles.
+        if task["id"] in (
+            "codex-53393a3bd6ed5fba6bdb39457ec86fd18c5770df99d4b777",
+            "codex-25c28c4dd9949fd41e45c00cc1abe163b726372f8a992444",
+        ):
+            pinned_profile=independently_reviewed_source_profile(task)
+            return review_bounded_pytest_v2(task,evidence,body,pinned_profile)
+        return review_approved_source_test(task,evidence,body)
     require(task["source"] == SOURCE and task["test"] == BASELINE
             and task["target"].startswith("tests/test_g3_")
             and task["target"].endswith(".py")

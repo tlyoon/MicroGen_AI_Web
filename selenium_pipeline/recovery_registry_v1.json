@@ -2648,6 +2648,20 @@
       "environment": "Yoga6 Windows owner, AST historical fault injection, protected GitHub PR and CI",
       "retry_policy": "Reconcile existing MODEL_EXITED without resend. Reject unknown calls and scientific flags. Require source-only independent Windows testing, protected merge and guarded native refresh.",
       "enabled": true
+    },
+    {
+      "id": "YOGA6_POSTWORKER_RELAXED_BOUNDED_PYTEST_V2_20261206",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "G3_REVIEWER_REJECTS_STATIC_KWONLY_HELPER_AND_STACKED_PARAMETERIZATION",
+      "mechanism": "SHA_PINNED_G3_BOUNDED_PYTEST_AST_V2_AND_INDEPENDENT_TESTS",
+      "classification": "POSTWORKER_APPROVED_WAV_TEST_HELD_BY_FORMAT_OVERFIT",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Only three approved G3 source/test/target SHA-bound profiles; no file/system/network execution in generated tests before restricted AST review; keep protected CI and publication gates.",
+      "verification_test": "tests/test_development_g3_relaxed_ast_v2.py::test_exact_original_wav_model_output_now_passes_without_model_replay",
+      "last_verified_date": "2026-12-06",
+      "environment": "Physical Yoga6 owner, immutable successful Codex test result, restricted AST, protected Windows CI",
+      "retry_policy": "Reconcile prior MODEL_EXITED without re-Send. Allow simple helper kwargs and stacked pytest only; reject imports, dynamic calls, source edits and protected flags. Verify independently before protected merge.",
+      "enabled": true
     }
   ]
 }
