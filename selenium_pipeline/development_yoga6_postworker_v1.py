@@ -21,7 +21,7 @@ from .development_ci_gated_merge_v1 import inspect as inspect_exact_head
 from .development_pending_merge_restart_bridge_v1 import _verified_merged_ci
 from .development_session_bootstrap_v2 import gh_api
 from .development_yoga6_automatic_admission_v1 import (
-    OWNER as AUTOMATIC_OWNER, has_coverage_gap, restored_candidate,
+    OWNER as AUTOMATIC_OWNER, audit_reviewed_tree, candidates, has_coverage_gap, restored_candidate,
 )
 from .development_g3_reviewed_test_ast_v1 import (
     PROFILES as SOURCE_REVIEWED_PROFILES,
@@ -62,9 +62,7 @@ def trusted_test_only(task, evidence, body, *, automatic=None):
         require(automatic is not None and automatic.task == task
                 and evidence.get("exit") == 0 and digest(body) == evidence.get("result_sha256")
                 and body == automatic.target_body, "POSTWORKER_AUTOMATIC_ORACLE_BYTES_CHANGED")
-        return {"review_kind": "INDEPENDENT_PROTECTED_POLICY_ORACLE_BYTE_MATCH",
-                "result_sha256": digest(body), "scientific_acceptance": False,
-                "student_publication": False}
+        return automatic_test_review(digest(body))
     if task.get("id") in SOURCE_REVIEWED_PROFILES:
         # Preserve the strict legacy review, but accept ordinary static pytest
         # forms for the two approved remaining G3 successor profiles.
@@ -243,9 +241,8 @@ def verify_pr(api, task, evidence, pr, expected_main):
             "POSTWORKER_REVIEW_MANIFEST_INVALID")
     automatic = evidence.get("automatic_admission")
     if automatic is not None:
-        require(review.get("automatic_admission") == automatic
-                and review.get("student_publication_authorized") is False
-                and review.get("independent_scientific_acceptance") is False,
+        expected_review = reviewed_manifest(task, evidence, automatic_test_review(evidence["result_sha256"]))
+        require(json.dumps(review, sort_keys=True) == json.dumps(expected_review, sort_keys=True),
                 "POSTWORKER_AUTOMATIC_REVIEW_LINEAGE_CHANGED")
     if pr["merged"] is not True:
         require(pr["state"] == "open" and pr.get("base", {}).get("sha") == expected_main,
@@ -286,10 +283,17 @@ def verify_pr(api, task, evidence, pr, expected_main):
             "result_sha256": evidence["result_sha256"]}
 
 
+def automatic_test_review(result_sha):
+    return {"review_kind": "INDEPENDENT_PROTECTED_POLICY_ORACLE_BYTE_MATCH",
+            "result_sha256": result_sha, "scientific_acceptance": False,
+            "student_publication": False}
+
+
 def reviewed_manifest(task, evidence, review):
+    gate = task["objective"][:2].upper()
     manifest = {
         "schema_version": 1, "kind": "new_capability",
-        "summary": "Independently reviewed, source-only G3 technical regression: " + task["objective"],
+        "summary": f"Independently reviewed, source-only {gate} technical regression: " + task["objective"],
         "independent_test": task["target"], "source_task_id": task["id"],
         "why_not_blocker_repair": (
             "Only a new synthetic test is added; no runtime handler or existing "
@@ -334,13 +338,17 @@ def verify_or_prepare_pr(repo, state, main, task, evidence, *, api=gh_api):
             and digest(target.read_bytes()) == evidence["result_sha256"],
             "POSTWORKER_RESULT_FILE_CHANGED")
     automatic = None
+    prior = None
     if "automatic_admission" in evidence:
         def pin(name):
             return execute(["git", "cat-file", "blob", f"{main}:{name}"], cwd=repo)
 
         execute(["git", "merge-base", "--is-ancestor", evidence["main_sha"], main], cwd=repo)
         automatic = restored_candidate(pin, AUTOMATIC_OWNER, task["id"], evidence)
+        if automatic.reviewed_base is not None:
+            prior = audit_reviewed_tree(repo, main, automatic, candidates(pin, AUTOMATIC_OWNER).values())
     review = trusted_test_only(task, evidence, target.read_bytes(), automatic=automatic)
+    gate = task["objective"][:2].upper()
     prs = candidate_prs(api, task["id"])
     if prs:
         detail = api(API_PREFIX + f"/pulls/{prs[0]['number']}")
@@ -398,14 +406,14 @@ def verify_or_prepare_pr(repo, state, main, task, evidence, *, api=gh_api):
                 "POSTWORKER_REMOTE_HEAD_NOT_RECONCILED")
         # A unique remote branch is immutable for this task identity; before
         # any new PR write, refresh the complete PR inventory above.
-        body = ("Protected source-only G3 regression from Codex task " + task["id"] +
+        body = (f"Protected source-only {gate} regression from Codex task " + task["id"] +
                 ". Independent deterministic review, Windows tests, exact-head "
                 "CI, protected squash merge and guarded owner refresh required. "
                 "Scientific acceptance and student publication remain false.")
         reserve_automatic_write(state, task, evidence, "pr", {"branch": branch, "head": local_head})
         execute(["gh", "pr", "create", "--repo", REPO, "--base", "main",
                  "--head", branch, "--title",
-                 "Add reviewed Yoga6 G3 source-only tests for " + task["objective"],
+                 f"Add reviewed Yoga6 {gate} source-only tests for " + task["objective"],
                  "--body", body], cwd=repo, timeout=90)
         return {"status": "POSTWORKER_PR_CREATE_SUBMITTED_RECHECK_REMOTE",
                 "branch": branch, "head": local_head}
@@ -422,7 +430,7 @@ def verify_or_prepare_pr(repo, state, main, task, evidence, *, api=gh_api):
     if automatic is not None:
         # Reproduce the witness from pinned main in fresh scratch. The worker
         # checkout can contain ignored files, so do not import tests from it.
-        require(has_coverage_gap(automatic, pin, state),
+        require(has_coverage_gap(automatic, pin, state, prior=prior),
                 "POSTWORKER_AUTOMATIC_INDEPENDENT_QA_CHANGED")
     elif receipt_path.is_file():
         receipt = json.loads(receipt_path.read_bytes())
@@ -450,7 +458,7 @@ def verify_or_prepare_pr(repo, state, main, task, evidence, *, api=gh_api):
     require(set(g(worktree, "diff", "--cached", "--name-only").splitlines())
             == {task["target"], manifest}, "POSTWORKER_STAGED_SOURCE_CHANGED")
     execute(["git", "diff", "--cached", "--check"], cwd=worktree)
-    execute(["git", "commit", "-m", "Add independently reviewed G3 source-only test " + task["objective"]],
+    execute(["git", "commit", "-m", f"Add independently reviewed {gate} source-only test " + task["objective"]],
             cwd=worktree)
     require(digest(execute(["git", "cat-file", "blob", f"HEAD:{task['target']}"],
                            cwd=worktree)) == evidence["result_sha256"]
@@ -461,8 +469,7 @@ def verify_or_prepare_pr(repo, state, main, task, evidence, *, api=gh_api):
     if remote_ref:
         require(remote_ref.split()[0] == current, "POSTWORKER_REMOTE_BRANCH_COLLISION")
     else:
-        # Before retrying an uncertain push, the next invocation must first
-        # independently re-observe the remote branch and exact local head.
+        reserve_automatic_write(state, task, evidence, "push", {"branch": branch, "head": current})
         execute(["git", "push", "github", "HEAD:refs/heads/" + branch],
                 cwd=worktree, timeout=120)
     return {"status": "POSTWORKER_BRANCH_SUBMITTED", "branch": branch,

@@ -12,16 +12,19 @@ import sys
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
 
-from .development_five_gates_v1 import require
-from .development_g2g3_requirement_task_factory_v1 import MANIFEST
+from .development_five_gates_v1 import ContinuityHold, require
+from .development_g2g3_requirement_task_factory_v1 import MANIFEST, STATUS as REQUIREMENT_STATUS
 from .recovery_registry import lookup_mechanism
 
 POLICY = "development_specs/yoga6_automatic_admission_v1.json"
 SIGNATURE = "YOGA6_REVIEWED_CODEX_TASKS_CONSUMED_WITH_UNTESTED_TECHNICAL_REQUIREMENT"
 MECHANISM = "DISCOVER_AND_VERIFY_SOURCE_PINNED_ALIGNMENT_COVERAGE_BEFORE_ONE_CODEX_SEND"
+SET_SIGNATURE = "YOGA6_ALIGNMENT_EXHAUSTED_WITH_UNTESTED_SET_COVERAGE"
+SET_MECHANISM = "DISCOVER_SOURCE_PINNED_G2G3_SET_COVERAGE_BEFORE_ONE_CODEX_SEND"
 OWNER = ("YOGA6", "S-1-5-21-3136185603-1853341429-1595714501-1001")
 PREFIX = "YOGA6_AUTOMATIC_"
 SHA = re.compile(r"[a-f0-9]{64}\Z")
+COMMIT = re.compile(r"[a-f0-9]{40}\Z")
 PROBE_TEST = "test_rejects_alignment_regression"
 MARKER = "YOGA6_INDEPENDENT_ALIGNMENT_WITNESS"
 
@@ -38,20 +41,26 @@ def hold_unless(condition, reason):
     require(condition, PREFIX + reason)
 
 
+def witness_names(is_set):
+    if is_set:
+        return "test_rejects_set_coverage_regression", "YOGA6_INDEPENDENT_SET_COVERAGE_WITNESS"
+    return PROBE_TEST, MARKER
+
+
 @dataclass(frozen=True)
 class Probe:
     observed: list
     invalid: bool
-    positions: list
+    differences: dict
     mutation: str
 
 
 # Each mutation models a specific violation of the existing ordered-alignment
 # contract. Existing tests must miss it and the independently compiled test
 # must detect it. None of this code is written to protected source by the probe.
-PROBES = {
+ALIGNMENT_PROBES = {
     "single_replacement": Probe(
-        [17, 43, 1], False, [2],
+        [17, 43, 1], False, {"mismatched_positions": [2]},
         """
     if not result["invalid_input"] and len(expected) == len(observed):
         if len(result["mismatched_positions"]) == 1:
@@ -59,12 +68,32 @@ PROBES = {
 """,
     ),
     "rendered_float": Probe(
-        [17.0, 42, 1], True, [],
+        [17.0, 42, 1], True, {"mismatched_positions": []},
         """
     if type(observed) is list:
         observed = [int(item) if type(item) is float and item.is_integer()
                     else item for item in observed]
     result = _original(expected, observed)
+""",
+    ),
+}
+
+# Both set directions come from the same contract. The original tests already
+# catch the added-ID fault. Only an uncovered direction may produce a task.
+SET_IDS = ["Fig_8-4", "8.3A"]
+SET_PROBES = {
+    "set_missing_only": Probe(
+        ["Fig_8-4"], False, {"missing_ids": ["8.3A"], "unexpected_ids": []},
+        """
+    if result["missing_ids"] and not result["unexpected_ids"]:
+        return {**result, "__MATCH__": True, "missing_ids": []}
+""",
+    ),
+    "set_unexpected_only": Probe(
+        ["8.3A", "Fig_8-4", "8.7"], False, {"missing_ids": [], "unexpected_ids": ["8.7"]},
+        """
+    if result["unexpected_ids"] and not result["missing_ids"]:
+        return {**result, "__MATCH__": True, "unexpected_ids": []}
 """,
     ),
 }
@@ -77,17 +106,21 @@ class Candidate:
     policy_sha: str
     inputs: dict
     fault: bytes
+    reviewed_base: str | None = None
 
     def read_inputs(self, pin):
-        pinned = {path: pin(path) for path in self.inputs}
+        try:
+            pinned = {path: pin(path) for path in self.inputs}
+        except (KeyError, OSError, subprocess.SubprocessError) as exc:
+            raise ContinuityHold(PREFIX + "SOURCE_OR_TEST_PIN_UNAVAILABLE") from exc
         hold_unless(all(digest(pinned[path]) == sha for path, sha in self.inputs.items()),
                     "SOURCE_OR_TEST_PIN_CHANGED")
         return pinned
 
     def permit(self, main):
-        hold_unless(type(main) is str and re.fullmatch(r"[a-f0-9]{40}", main),
+        hold_unless(type(main) is str and COMMIT.fullmatch(main),
                     "MAIN_SHA_UNVERIFIED")
-        return {
+        permit = {
             "kind": "PROTECTED_POLICY_AND_INDEPENDENT_MUTATION_QA",
             "main_sha": main,
             "task_sha256": digest(encoded(self.task)),
@@ -105,34 +138,44 @@ class Candidate:
                 "injected_fault_sha256": digest(self.fault),
             },
         }
+        if self.reviewed_base is not None:
+            permit["reviewed_base_sha"] = self.reviewed_base
+        return permit
 
 
-def compile_candidate(rule, profile, policy_sha, case, probe):
+def compile_candidate(rule, profile, policy_sha, case, probe, *, reviewed_base=None,
+                      requirements_sha=None):
     name, function, match, flags = (
         rule["id"], rule["function"], rule["output"], rule["false_flags"])
     source = f"selenium_pipeline/{name}.py"
     baseline = f"tests/test_{name}.py"
     objective = f"{name[:-3]}_auto_{case}_v1"
     target = f"tests/test_{objective}.py"
-    expected = [17, 42, 1]
+    is_set = rule["kind"] == "set_coverage"
+    expected = SET_IDS if is_set else [17, 42, 1]
+    control = SET_IDS[::-1] if is_set else expected
+    control_name = "test_unchanged_set_coverage_control" if is_set else "test_unchanged_alignment_control"
+    probe_test, marker = witness_names(is_set)
 
-    def test_body(test_name, observed, *, matched, invalid, positions, message=""):
+    def test_body(test_name, observed, *, matched, invalid, differences, message=""):
         return (
             f"def {test_name}():\n"
             f"    result = {function}({expected!r}, {observed!r})\n"
             f"    assert result[{match!r}] is {matched!r}{message}\n"
             f"    assert result['invalid_input'] is {invalid!r}{message}\n"
-            f"    assert result['mismatched_positions'] == {positions!r}{message}\n"
-            f"    assert sorted(result) == {sorted([match, 'invalid_input', 'mismatched_positions', *flags])!r}\n"
+            + "".join(f"    assert result[{key!r}] == {value!r}{message}\n"
+                      for key, value in differences.items())
+            + f"    assert sorted(result) == {sorted([match, 'invalid_input', *differences, *flags])!r}\n"
             + "".join(f"    assert result[{flag!r}] is False\n" for flag in flags)
         )
 
     body = (
         f"from selenium_pipeline.{name} import {function}\n\n\n"
-        + test_body("test_unchanged_alignment_control", expected, matched=True, invalid=False, positions=[])
+        + test_body(control_name, control, matched=True, invalid=False,
+                    differences=dict.fromkeys(probe.differences, []))
         + "\n\n"
-        + test_body(PROBE_TEST, probe.observed, matched=False, invalid=probe.invalid,
-                    positions=probe.positions, message=f", {MARKER!r}")
+        + test_body(probe_test, probe.observed, matched=False, invalid=probe.invalid,
+                    differences=probe.differences, message=f", {marker!r}")
     )
     task = {
         "id": "codex-" + digest(objective.encode())[:48],
@@ -148,6 +191,8 @@ def compile_candidate(rule, profile, policy_sha, case, probe):
     }
     inputs = {source: task["source_sha256"], baseline: task["test_sha256"],
               **profile["existing_tests"]}
+    if is_set:
+        inputs[MANIFEST] = requirements_sha
     fault = (
         f"\n\n_original = {function}\n\n\n"
         f"def {function}(expected, observed):\n"
@@ -155,7 +200,7 @@ def compile_candidate(rule, profile, policy_sha, case, probe):
         + probe.mutation.replace("__MATCH__", match)
         + "    return result\n"
     )
-    return Candidate(task, body.encode(), policy_sha, inputs, fault.encode())
+    return Candidate(task, body.encode(), policy_sha, inputs, fault.encode(), reviewed_base)
 
 
 def candidates(pin, owner):
@@ -164,44 +209,86 @@ def candidates(pin, owner):
                 "RECOVERY_NOT_REGISTERED")
     raw = pin(POLICY)
     policy = json.loads(raw)
-    hold_unless(type(policy) is dict and policy.keys() == {
+    common = {
         "schema_version", "owner_pc", "owner_sid", "purpose", "requirements_sha256",
         "student_publication_authorized", "paid_fallback_authorized", "profiles",
-    } and policy["schema_version"] == 1
+    }
+    hold_unless(type(policy) is dict and type(policy.get("schema_version")) is int
+                and ((policy["schema_version"] == 1 and policy.keys() == common
+                      and policy["purpose"] == "SOURCE_ONLY_G3_ORDERED_ALIGNMENT_COVERAGE")
+                     or (policy["schema_version"] == 2 and policy.keys() == common | {"set_coverage"}
+                         and policy["purpose"] == "SOURCE_ONLY_G2G3_TECHNICAL_COVERAGE"))
                 and (policy["owner_pc"], policy["owner_sid"]) == OWNER
-                and policy["purpose"] == "SOURCE_ONLY_G3_ORDERED_ALIGNMENT_COVERAGE"
                 and policy["student_publication_authorized"] is False
-                and policy["paid_fallback_authorized"] is False
-                and type(policy["profiles"]) is dict and len(policy["profiles"]) <= 4,
+                and policy["paid_fallback_authorized"] is False,
                 "POLICY_SCOPE_UNATTESTED")
     requirements = pin(MANIFEST)
     hold_unless(digest(requirements) == policy["requirements_sha256"], "REQUIREMENT_PIN_CHANGED")
-    rules = {rule["id"]: rule for rule in json.loads(requirements)["requirements"]
-             if rule["kind"] == "ordered_alignment"}
+    spec = json.loads(requirements)
+    hold_unless(type(spec) is dict and spec.get("status") == REQUIREMENT_STATUS
+                and type(spec.get("schema_version")) is int and spec["schema_version"] == 1
+                and spec.get("paid_api_authorized") is False
+                and spec.get("student_publication_authorized") is False
+                and type(spec.get("requirements")) is list and 1 <= len(spec["requirements"]) <= 16,
+                "REQUIREMENT_SCHEMA_UNATTESTED")
+    rules = {rule["id"]: rule for rule in spec["requirements"] if type(rule) is dict
+             and type(rule.get("id")) is str}
+    hold_unless(len(rules) == len(spec["requirements"]), "REQUIREMENT_IDENTITY_INVALID")
+    policy_sha = digest(raw)
+    compiled = compile_profiles(rules, policy["profiles"], policy_sha)
+    if policy["schema_version"] == 2:
+        hold_unless(lookup_mechanism("yoga6_dev_code_supervisor", SET_SIGNATURE) == SET_MECHANISM,
+                    "SET_COVERAGE_RECOVERY_NOT_REGISTERED")
+        scoped = policy["set_coverage"]
+        hold_unless(type(scoped) is dict and scoped.keys() == {"reviewed_base", "profiles"}
+                    and type(scoped["reviewed_base"]) is str and COMMIT.fullmatch(scoped["reviewed_base"]),
+                    "SET_COVERAGE_REVIEW_BASE_UNATTESTED")
+        compiled.update(compile_profiles(rules, scoped["profiles"], policy_sha,
+                                         reviewed_base=scoped["reviewed_base"],
+                                         requirements_sha=policy["requirements_sha256"]))
+    return compiled
+
+
+def compile_profiles(rules, profiles, policy_sha, *, reviewed_base=None, requirements_sha=None):
+    is_set = reviewed_base is not None
+    hold_unless(type(profiles) is dict and len(profiles) <= 4, "POLICY_SCOPE_UNATTESTED")
     compiled = {}
-    for name, profile in sorted(policy["profiles"].items()):
+    for name, profile in sorted(profiles.items()):
         rule = rules.get(name)
-        hold_unless(rule is not None and re.fullmatch(r"g3_[a-z0-9_]{1,36}_alignment_v1", name)
-                    and rule["function"] == "compare_" + name[:-3]
+        name_pattern = r"g[23]_[a-z0-9_]{1,40}_v1" if is_set else r"g3_[a-z0-9_]{1,36}_alignment_v1"
+        kind = "set_coverage" if is_set else "ordered_alignment"
+        gate = "g2_source_review_evidence_open" if name.startswith("g2_") else "g3_source_complete_qa_open"
+        if is_set:
+            independent = ("independent_reviewer_agreement_established" if name.startswith("g2_")
+                           else "independent_visual_semantic_acceptance")
+            alternatives = {independent}
+        else:
+            alternatives = {"independent_acoustic_acceptance", "independent_video_acceptance"}
+        flags = rule.get("false_flags") if rule else None
+        hold_unless(rule is not None and re.fullmatch(name_pattern, name)
+                    and rule.get("kind") == kind and rule.get("gate") == gate
+                    and rule.get("function") == "compare_" + name[:-3]
+                    and type(rule.get("output")) is str
                     and re.fullmatch(r"technical_[a-z0-9_]{1,40}_match", rule["output"])
-                    and set(rule["false_flags"]) in (
-                        {"independent_scientific_acceptance", "student_publication_authorized",
-                         "independent_acoustic_acceptance"},
-                        {"independent_scientific_acceptance", "student_publication_authorized",
-                         "independent_video_acceptance"},
-                    ), "REQUIREMENT_OUTSIDE_REVIEWED_GRAMMAR")
+                    and type(flags) is list and len(flags) == 3
+                    and all(type(flag) is str for flag in flags)
+                    and any(set(flags) == {"independent_scientific_acceptance",
+                                           "student_publication_authorized", independent}
+                            for independent in alternatives), "REQUIREMENT_OUTSIDE_REVIEWED_GRAMMAR")
         hold_unless(type(profile) is dict and profile.keys() == {
             "source_sha256", "baseline_sha256", "existing_tests"
         } and type(profile["existing_tests"]) is dict and len(profile["existing_tests"]) <= 8
-                    and all(re.fullmatch(r"tests/test_g3_[a-z0-9_]+\.py", path)
+                    and all(re.fullmatch(rf"tests/test_{name[:2]}_[a-z0-9_]+\.py", path)
                             and path != f"tests/test_{name}.py"
+                            and (not is_set or "_auto_set_" not in path)
                             for path in profile["existing_tests"])
                     and all(isinstance(sha, str) and SHA.fullmatch(sha) for sha in (
                         profile["source_sha256"], profile["baseline_sha256"],
                         *profile["existing_tests"].values())),
                     "POLICY_INPUT_PINS_INVALID")
-        for case, probe in PROBES.items():
-            candidate = compile_candidate(rule, profile, digest(raw), case, probe)
+        for case, probe in (SET_PROBES if is_set else ALIGNMENT_PROBES).items():
+            candidate = compile_candidate(rule, profile, policy_sha, case, probe,
+                                          reviewed_base=reviewed_base, requirements_sha=requirements_sha)
             compiled[candidate.task["id"]] = candidate
     return compiled
 
@@ -223,7 +310,41 @@ def pytest_cases(root, paths, env, label):
     return len(cases), failed
 
 
-def has_coverage_gap(candidate, pin, scratch):
+def audit_reviewed_tree(repo, main, candidate, options):
+    """Check the frozen set-coverage basis and account for later direct tests."""
+    base = candidate.reviewed_base
+    hold_unless(type(main) is str and COMMIT.fullmatch(main), "MAIN_SHA_UNVERIFIED")
+
+    def git(*args, grep=False):
+        proc = subprocess.run(["git", *args], cwd=repo, capture_output=True, timeout=30)
+        hold_unless(proc.returncode in ((0, 1) if grep else (0,)),
+                    "REVIEW_BASE_OR_TEST_INVENTORY_UNVERIFIED")
+        return proc.stdout
+
+    git("merge-base", "--is-ancestor", base, main)
+    candidate.read_inputs(lambda path: git("cat-file", "blob", f"{base}:{path}"))
+    test_dirs = ("tests", "selenium_pipeline/tests")
+    changed = set(git("diff", "--no-ext-diff", "--name-only", "-z", "--diff-filter=ACMRT",
+                      base, main, "--", *test_dirs).decode().split("\0"))
+    module = Path(candidate.task["source"]).stem
+    references = git("grep", "--full-name", "-lzaF", "-e", f"selenium_pipeline.{module}",
+                     "-e", "compare_" + module[:-3], main, "--",
+                     *(f":(glob){path}/**/test_*.py" for path in test_dirs), grep=True)
+    direct_tests = {entry.removeprefix(main + ":") for entry in
+                    references.decode().split("\0") if entry}
+    oracles = {row.task["target"]: row.target_body for row in options
+               if row.task["source"] == candidate.task["source"]}
+    prior = {}
+    for path in sorted((direct_tests | oracles.keys()) & changed - candidate.inputs.keys()):
+        hold_unless(path in oracles, "UNREVIEWED_SET_COVERAGE_TEST")
+        body = git("cat-file", "blob", f"{main}:{path}")
+        hold_unless(body == oracles[path], "TARGET_BYTES_UNREVIEWED")
+        if path != candidate.task["target"]:
+            prior[path] = body
+    return prior
+
+
+def has_coverage_gap(candidate, pin, scratch, *, prior=None):
     """Run green and deliberately red witnesses against isolated exact inputs."""
     pinned = candidate.read_inputs(pin)
     task = candidate.task
@@ -232,22 +353,28 @@ def has_coverage_gap(candidate, pin, scratch):
         env.pop(key, None)
     with TemporaryDirectory(prefix="y6-admission-", dir=scratch) as path:
         root = Path(path)
-        for name, value in {**pinned, task["target"]: candidate.target_body,
+        tests = {name: body for name, body in pinned.items() if name.startswith("tests/")}
+        tests.update(prior or {})
+        for name, value in {**tests, task["source"]: pinned[task["source"]],
+                            task["target"]: candidate.target_body,
                             "selenium_pipeline/__init__.py": b"",
                             "pytest.ini": b"[pytest]\n"}.items():
             destination = root / name
-            destination.parent.mkdir(exist_ok=True)
+            destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes(value)
-        paths = [name for name in pinned if name != task["source"]] + [task["target"]]
+        paths = [*tests, task["target"]]
         green_count, green_failed = pytest_cases(root, paths, env, "healthy")
         hold_unless(green_count > 2 and not green_failed, "HEALTHY_QA_FAILED")
         (root / task["source"]).write_bytes(pinned[task["source"]] + candidate.fault)
         red_count, failures = pytest_cases(root, paths, env, "fault")
-    expected = (Path(task["target"]).stem, PROBE_TEST)
-    hold_unless(red_count == green_count and any(
-        (module.rsplit(".", 1)[-1], name) == expected and msg.startswith("AssertionError: " + MARKER)
-        for module, name, msg in failures
-    ), "RED_WITNESS_NOT_REPRODUCED")
+    probe_test, marker = witness_names(candidate.reviewed_base is not None)
+    target_module = Path(task["target"]).stem
+    target_failures = [(name, msg) for module, name, msg in failures
+                       if module.rsplit(".", 1)[-1] == target_module]
+    hold_unless(red_count == green_count and len(target_failures) == 1
+                and target_failures[0][0] == probe_test
+                and target_failures[0][1].startswith("AssertionError: " + marker),
+                "RED_WITNESS_NOT_REPRODUCED")
     return len(failures) == 1
 
 
@@ -255,7 +382,7 @@ def restored_candidate(pin, owner, task_id, evidence):
     candidate = candidates(pin, owner).get(task_id)
     hold_unless(candidate is not None, "STAGED_TASK_IDENTITY_CHANGED")
     permit = candidate.permit(evidence.get("main_sha"))
-    hold_unless(evidence.get("automatic_admission") == permit
+    hold_unless(encoded(evidence.get("automatic_admission")) == encoded(permit)
                 and evidence.get("task_sha256") == permit["task_sha256"]
                 and evidence.get("approval_sha256") == digest(encoded(permit))
                 and evidence.get("qa_log_sha256") == digest(encoded(permit["qa"])),
@@ -267,12 +394,13 @@ def restored_candidate(pin, owner, task_id, evidence):
 class Discovery:
     """An owner-scoped view of the verified main tree and isolated QA scratch."""
 
-    def __init__(self, pin, target_blob, scratch, owner, excluded_ids=frozenset()):
+    def __init__(self, pin, target_blob, scratch, owner, excluded_ids=frozenset(), *, audit=None):
         self.pin = pin
         self.target_blob = target_blob
         self.scratch = scratch
         self.owner = owner
         self.excluded_ids = excluded_ids
+        self.audit = audit
 
     def restore(self, task_id, evidence):
         return restored_candidate(self.pin, self.owner, task_id, evidence)
@@ -286,17 +414,26 @@ class Discovery:
 
     def select(self, consumed, targets, *, pending=None):
         consumed = consumed | self.excluded_ids
-        options = [pending] if pending else candidates(self.pin, self.owner).values()
+        compiled = candidates(self.pin, self.owner)
+        options = [pending] if pending else compiled.values()
         for candidate in options:
             task = candidate.task
-            if pending is None and (task["id"] in consumed or task["target"] in targets):
+            is_set = candidate.reviewed_base is not None
+            reserved = task["id"] in consumed or task["target"] in targets
+            if pending is None and reserved and not is_set:
                 continue
             existing = self.target_blob(task["target"])
             if existing is not None:
                 hold_unless(pending is None and existing == candidate.target_body,
                             "TARGET_BYTES_UNREVIEWED")
                 continue
-            if has_coverage_gap(candidate, self.pin, self.scratch):
+            if pending is None and reserved:
+                continue
+            prior = None
+            if is_set:
+                hold_unless(self.audit is not None, "REVIEWED_TEST_INVENTORY_UNAVAILABLE")
+                prior = self.audit(candidate, compiled.values())
+            if has_coverage_gap(candidate, self.pin, self.scratch, prior=prior):
                 return candidate
         hold_unless(pending is None, "STAGED_QA_WITNESS_CHANGED")
         return None

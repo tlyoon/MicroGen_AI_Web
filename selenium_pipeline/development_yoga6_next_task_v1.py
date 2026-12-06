@@ -19,7 +19,9 @@ from .development_five_gates_v1 import (
 )
 from .development_global_task_claim_v1 import reserve_task
 from .development_session_bootstrap_v2 import gh_api
-from .development_yoga6_automatic_admission_v1 import Discovery, PREFIX as AUTOMATIC_HOLD_PREFIX
+from .development_yoga6_automatic_admission_v1 import (
+    Discovery, PREFIX as AUTOMATIC_HOLD_PREFIX, audit_reviewed_tree,
+)
 from .development_yoga6_postworker_v1 import (guarded_owner_refresh_for_test_only,
                                              verify_or_prepare_pr)
 from .development_universal_integration_contract_v1 import ContractViolation
@@ -605,7 +607,8 @@ def owner_discovery(repo, state, main, principal, selenium_ids):
         return None
 
     return Discovery(lambda name: pinned_blob(repo, main, name), target_blob, state, principal,
-                     excluded_ids={identity(job_id) for job_id in selenium_ids})
+                     excluded_ids={identity(job_id) for job_id in selenium_ids},
+                     audit=lambda candidate, options: audit_reviewed_tree(repo, main, candidate, options))
 
 
 def owner_cycle(state, dry_run):

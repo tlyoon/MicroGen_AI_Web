@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Discover independently demonstrated set-coverage regressions after the eight prior Yoga6 tasks settle.",
+  "independent_test": "tests/test_development_yoga6_automatic_admission_v1.py",
+  "recovery_registry_id": "YOGA6_CODEX_SET_COVERAGE_DISCOVERY_20261206",
+  "historical_reproduction": "After PRs #745 through #748, exact main 75ecb49f5dda85e6b53996c27ad223c0909fe17d returned HELD_REVIEW NO_VERIFIED_UNRESOLVED_AUTOMATIC_REQUIREMENT because the approved policy covered only ordered alignment.",
+  "scope": "The reused set-coverage grammar evaluates both difference directions against protected review-base source and original suites. The G2 reviewer and G3 caption APIs each have a demonstrated missing-only coverage gap and existing coverage for unexpected-only IDs.",
+  "review_lineage": "The protected policy pins the requirement schema, review base, original helper source and existing test blobs. A later direct test or altered oracle must be reconciled from verified Git objects. Evidence binds the original base, policy, inputs, fault and exact worker output.",
+  "fail_closed": "Require healthy controls and an isolated expected mutation failure, owner and budget, atomic claim, no replay, exact test-only review, both exact-head Windows CI jobs and guarded refresh. Hold unsupported families, changed pins or unknown test coverage.",
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false
+}
