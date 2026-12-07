@@ -63,6 +63,8 @@ Protected main advanced from `0e730f5ffeb7b814f74d04336576d0155ec7696f` to `3954
 
 All seven installed payload files and the continuation prompt matched the protected tip's reconstructed identities in a separate binary readback. The sandbox read returned HTTP 401 at the full protection endpoint and preserved the verified public evidence in a typed hold. Rerunning through the existing owner GitHub connection confirmed strict freshness, administrator enforcement, linear history, both checks bound to GitHub Actions, and disabled force pushes and branch deletion. The checkpoint records the existing installation and public release history. Deployment and worker-start evidence for this change belong to a later authorized rollout.
 
+The final reconciler passed 26 Windows tests, the selected G2/G3 source-only suite passed 14 tests, and the universal contract and all eight registry pin edges passed verification. The broader Yoga6 run reported 470 passes and 72 skips, with one unchanged native Codex CLI probe failing against the host's installed 0.174.0. That probe passed when rerun using the digest-verified 0.172.0 release in temporary storage. The repository-wide run stopped at collection on the sandbox's inaccessible `G:\My Drive` fixtures and missing Selenium dependency. The two known pdfLaTeX test modules were excluded.
+
 ## Subsequent protected integration and one-time adoption
 
 The commands below belong to a separately authorized rollout after the local checkpoint. Use the existing review and Windows CI process from an isolated branch. Obtain the PR number after creation and let GitHub complete both jobs on the latest exact head and base.
@@ -108,7 +110,7 @@ for name in ("yoga6_native_reconcile_v1.py", "Refresh-MicroGenRegistryIntegrityP
     with (Path(folder) / name).open("xb") as out:
         out.write(body)
 '@
-& $python -B -I -c $extract $verifiedRepo $releaseMain $root
+$extract | & $python -B -I - $verifiedRepo $releaseMain $root
 if ($LASTEXITCODE -ne 0) { throw 'BOOTSTRAP_EXTRACTION_FAILED' }
 $entry = Join-Path $root 'yoga6_native_reconcile_v1.py'
 $engineHash = (Get-FileHash -LiteralPath $entry -Algorithm SHA256).Hash
