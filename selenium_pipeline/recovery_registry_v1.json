@@ -2732,6 +2732,20 @@
       "environment": "Yoga6 Windows source-only observer, protected offline Git history and read-only current SQLite checkpoint; no paid model, merge or publication.",
       "retry_policy": "Never infer academic acceptance from source merges. Preserve immutable old owner evidence; classify current code separately, reject tampered ledgers and changed Git targets, and count a given integrated receipt once only.",
       "enabled": true
+    },
+    {
+      "id": "YOGA6_BOOTSTRAP_CONCURRENT_PR_INVENTORY_20261207",
+      "match_type": "global_checkpoint_handoff",
+      "signature": "YOGA6_CROSS_SESSION_BOOTSTRAP_PR_INVENTORY_RACED_ON_VALID_REMOTE_CHANGE",
+      "mechanism": "COMPARE_EXACT_PR_IDENTITIES_AND_DEFER_ALL_REMOTE_WRITES_ON_CHANGE",
+      "classification": "GITHUB_OPEN_PR_COUNT_CHANGED_BETWEEN_BOOTSTRAP_READS",
+      "handler": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
+      "preconditions": "A fresh current protected main, reviewed universal contract, complete bounded GitHub open-PR inventory and handoff snapshot with exact number and head SHA identities. No mutations when inventories differ or main advances.",
+      "verification_test": "tests/test_development_bootstrap_pr_inventory_race_v1.py::test_read_only_live_inventory_race_does_not_break_controller",
+      "last_verified_date": "2026-12-07",
+      "environment": "Yoga6 Windows isolated bootstrap and protected GitHub inventory concurrency fault injection, without remote GitHub writes or provider sends.",
+      "retry_policy": "Treat added, closed or rebased PRs as no-write recheck next cycle. Never replay an uncertain head-pinned refresh. For stable identities require existing exact-head authorizations, durable single-use claim and protected CI.",
+      "enabled": true
     }
   ]
 }
