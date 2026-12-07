@@ -2760,6 +2760,20 @@
       "environment": "Yoga6 Windows owner bootstrap and isolated Git, NTFS and transaction fault injection.",
       "retry_policy": "Bound GitHub GET retries. Journal and verify the local cutover. Restore only known original native bytes or adopt an already completed fast-forward; leave uncertain states held. Do not repeat GitHub writes or authorize model or publication activity.",
       "enabled": true
+    },
+    {
+      "id": "YOGA6_BOOTSTRAP_READONLY_GIT_IDLE_20261207",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "LEGACY_TASK_ENABLED_OR_OWNER_WORKER_ACTIVE_READONLY_GIT_REV_PARSE",
+      "mechanism": "DISTINGUISH_READ_ONLY_GIT_POLL_FROM_GIT_WRITER_BEFORE_PROTECTED_NATIVE_CONVERGENCE",
+      "classification": "READ_ONLY_GIT_REV_PARSE_FALSE_BUSY",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Enrolled Yoga6 bootstrap, disabled V12 task, protected main and CI, clean owner, exact native bytes and Windows process query. Ignore only bounded read-only Git subcommands; Git writers and unknown commands still hold.",
+      "verification_test": "tests/test_yoga6_native_readonly_git_idle_v1.py::test_protected_native_git_idle_gate_only_excludes_known_readonly_commands",
+      "last_verified_date": "2026-12-07",
+      "environment": "Yoga6 Windows owner bootstrap and isolated Git, NTFS and transaction fault injection.",
+      "retry_policy": "Bound GitHub GET retries. Journal and verify the local cutover. Restore only known original native bytes or adopt an already completed fast-forward; leave uncertain states held. Do not repeat GitHub writes or authorize model or publication activity.",
+      "enabled": true
     }
   ]
 }

@@ -49,6 +49,14 @@ MECHANISM = "RECONCILE_VERIFIED_PROTECTED_MAIN_AND_NATIVE_PACKAGE_BEFORE_DISPATC
 LEGACY_TASK = "MicroGen_AI_Web_Yoga6_LongHorizon_Autonomous_v12"
 LEGACY_CUTOVER = r"pr[0-9]+_auto_cutover_watcher|Run-(?:Yoga6V12|PR[0-9]+)-PostMerge-Guard"
 CODEX_APP_SERVER = r'^\s*(?:"[^"]*[\\/]codex(?:[.]exe)?"|(?:\S*[\\/])?codex(?:[.]exe)?)\s+app-server(?:\s|$)'
+# Allow only recognized non-mutating Git introspection commands. Unknown or
+# write-capable Git remains busy; this prevents frequent IDE rev-parse polls
+# from indefinitely blocking an otherwise verified protected-native update.
+GIT_READ_ONLY = (
+    r'(?i)^\s*(?:"[^"]*?(?:[\\/])?git(?:[.]exe)?"|(?:\S*[\\/])?git(?:[.]exe)?)\s+'
+    r'(?:(?:-c\s+(?:"[^"]+"|\S+)|-C\s+(?:"[^"]+"|\S+)|--no-optional-locks)\s+)*'
+    r'(?:rev-parse|ls-remote|cat-file|show|log|diff|rev-list|merge-base|check-attr|for-each-ref|status)(?:\s|$)'
+)
 GIT = r"C:\Program Files\Git\cmd\git.exe"
 GH = r"C:\Program Files\GitHub CLI\gh.exe"
 PS = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
@@ -599,7 +607,7 @@ def require_idle():
         "$ErrorActionPreference='Stop';"
         f"$t=Get-ScheduledTask -TaskPath '\\' -TaskName '{LEGACY_TASK}';"
         "if(@($t).Count -ne 1 -or $t.Settings.Enabled -ne $false){'LEGACY_ENABLED';exit};"
-        f"$cutover='{LEGACY_CUTOVER}';$appServer='{CODEX_APP_SERVER}';"
+        f"$cutover='{LEGACY_CUTOVER}';$appServer='{CODEX_APP_SERVER}';$readOnlyGit='{GIT_READ_ONLY}';"
         "$watchers=@(Get-ScheduledTask | Where-Object { $_.Settings.Enabled -and ("
         " $_.TaskName -match '^MicroGen_AI_Web_Yoga6_PR[0-9]+_PostMerge_AutoCutover$' -or "
         " ($_.Actions.Arguments -join ' ') -match $cutover) });"
@@ -607,7 +615,7 @@ def require_idle():
         "$processes=@(Get-CimInstance Win32_Process | Where-Object {"
         " $_.ProcessId -ne $PID -and (($_.Name -eq 'codex.exe' -and "
         "  $_.CommandLine -notmatch $appServer) -or "
-        " ($_.Name -eq 'git.exe') -or "
+        " ($_.Name -eq 'git.exe' -and $_.CommandLine -notmatch $readOnlyGit) -or "
         " ($_.Name -in @('powershell.exe','pwsh.exe','python.exe','pythonw.exe') -and"
         "  $_.CommandLine -match ($cutover + '|Run-Yoga6V12AutonomousController[.]ps1|Run-Yoga6LongHorizonV12-Guard[.]ps1|"
         "Invoke-Yoga6LongHorizonCodexAutoV7[.]ps1|Yoga6ProtectedMergeAutoV1[.]py|verified_git_integration_v1[.]py|"
