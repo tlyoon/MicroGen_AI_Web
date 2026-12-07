@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "new_capability",
+  "summary": "Provide an owner-invoked one-generation Yoga6 bootstrap trust rotation outside the enrolled anchor files.",
+  "why_not_blocker_repair": "The enrolled reconciler intentionally requires separate owner authorization to rotate its trust anchors. This adds a standalone owner entrypoint for that operation and retains the existing fail-closed recovery behavior.",
+  "independent_test": "tests/test_yoga6_trust_anchor_rotation_v1.py",
+  "scope": "Read-only live protected-release planning and owner-authorized transactional anchor and scheduler pin rollover.",
+  "fail_closed": "Require current protected main and exact-head Windows CI, preserve original journal and ledger bytes, and hold uncertain state without replay.",
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false
+}
