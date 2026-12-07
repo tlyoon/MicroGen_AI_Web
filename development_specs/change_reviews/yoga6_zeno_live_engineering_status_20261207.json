@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Prevent Yoga6 Zeno governor from repeatedly treating the immutable historical run-13 transport hold as the current source-code development state; read the active protected-main Codex dispatch checkpoint separately from academic acceptance.",
+  "independent_test": "tests/test_development_zeno_live_code_v1.py",
+  "recovery_registry_id": "YOGA6_ZENO_CURRENT_ENGINEERING_DISPATCH_20261207",
+  "historical_reproduction": "While PRs #749 through #753 passed protected CI and integrated in GitHub, v12_autonomous_scheduler.log showed ZENO_GOVERNOR ARCHITECTURAL_ROOT_CAUSE_ESCALATION, old owner actual_owner_launches=13, nonprogress_cycles over 780. The Zeno observer read only original automatic_continuation_v1.json, which is deliberately immutable and remains HELD; modern Codex task integration and reviewed scope completion are recorded in another native SQLite journal.",
+  "scope": "Read hash-verified latest Codex dispatch checkpoint from read-only native SQLite, require current protected-main SHA and protected Git blob for INTEGRATED source target, distinguish scope-complete/current task/current hold/stale first-run evidence, count each genuinely integrated receipt only once for engineering, and preserve historical run-13 ledger verbatim.",
+  "review_lineage": "Original owner hold preserved, native Codex reviewed_next_task_v1 SQLite checkpoints with SHA-256 and current GitHub main verified, independent Windows integration tests use real local protected bare Git and simulated immutable run-13 hold.",
+  "fail_closed": "No source writes, GitHub bypass, schedule changes, provider requests, academic progress from code merges, paid fallback or student publication. Tampered JSON/SQLite, unsafe target, mismatched academic/publication flags or invalid current source do not count as progress. Historical-only checkpoint is not live progress.",
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false
+}

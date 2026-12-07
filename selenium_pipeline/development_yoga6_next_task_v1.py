@@ -281,7 +281,8 @@ def select_and_dispatch(*, ledger, main, parent, catalog, approvals, settlements
                         "POSTWORKER_RECONCILIATION_RESULT_INVALID")
                 if report["status"] != "PROTECTED_POSTWORKER_INTEGRATED":
                     return ledger.checkpoint(outcome("POSTWORKER_PROMOTION_PENDING",
-                                                     task_id=task_id, phase=phase, promotion=report))
+                                                     task_id=task_id, phase=phase,
+                                                     main_sha=main, promotion=report))
                 require(report.get("result_sha256") == evidence["result_sha256"]
                         and matches(SOURCE_SHA, report.get("merge_sha"))
                         and type(report.get("ci_run")) is int,

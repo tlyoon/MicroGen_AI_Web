@@ -394,6 +394,7 @@ def test_postworker_exit_is_reconciled_through_existing_protected_pr_without_res
     second=fx.cycle(promote=pending,launch=forbidden,claim=forbidden)
     assert first==second
     assert first["status"]=="POSTWORKER_PROMOTION_PENDING"
+    assert first["main_sha"]==MAIN  # current source is attested during CI wait
     assert len(review_calls)==2
     assert fx.calls.count("launch")==1
     fx.files[fx.task["target"]]=b"reviewable source"

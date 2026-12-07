@@ -2718,6 +2718,20 @@
       "environment": "Yoga6 Windows isolated real pytest mutation witnesses and protected source review with no model sends.",
       "retry_policy": "Do not make up tasks on exhaustion. Require healthy and red independent QA, exact source pins, distinct target, clean protected owner and bounded claim; normal CI and guarded merge. Unreviewed families and absent academic evidence stay held.",
       "enabled": true
+    },
+    {
+      "id": "YOGA6_ZENO_CURRENT_ENGINEERING_DISPATCH_20261207",
+      "match_type": "global_checkpoint_handoff",
+      "signature": "YOGA6_IMMUTABLE_OWNER_HOLD_FALSE_CURRENT_CODE_STALL",
+      "mechanism": "USE_HASH_VERIFIED_CURRENT_MAIN_CODE_LEDGER_SEPARATE_FROM_G2G3_ACCEPTANCE",
+      "classification": "HISTORICAL_IMMUTABLE_RUN13_REPLAYED_AS_ACTIVE_CODE_STALL",
+      "handler": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
+      "preconditions": "Original Yoga6 run-13 owner JSON must remain immutable and verified. The current protected main must match GitHub. Only safe read-only SQLite dispatch rows with exact checkpoint SHA and current-main ID can supply engineering status.",
+      "verification_test": "tests/test_development_zeno_live_code_v1.py::test_owner_observation_uses_live_code_not_old_immutable_owner",
+      "last_verified_date": "2026-12-07",
+      "environment": "Yoga6 Windows source-only observer, protected offline Git history and read-only current SQLite checkpoint; no paid model, merge or publication.",
+      "retry_policy": "Never infer academic acceptance from source merges. Preserve immutable old owner evidence; classify current code separately, reject tampered ledgers and changed Git targets, and count a given integrated receipt once only.",
+      "enabled": true
     }
   ]
 }
