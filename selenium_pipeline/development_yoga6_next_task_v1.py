@@ -326,11 +326,22 @@ def select_and_dispatch(*, ledger, main, parent, catalog, approvals, settlements
         require(verified_claim is None, "CODEX_CLAIMED_TASK_APPROVAL_CHANGED")
         recommendation = ready[0] if ready else None
         if automatic is not None:
+            if recommendation:
+                return ledger.checkpoint(outcome(
+                    "HELD_REVIEW", main_sha=main,
+                    reason="CODEX_CANDIDATE_REQUIRES_SOURCE_REVIEW",
+                    candidate_id=recommendation["id"],
+                ))
+            # This is a *verified absence of safe source-code work*, not a
+            # recoverable failure. An empty reviewed policy cannot authorize
+            # arbitrary model writes. Report the missing engineering scope
+            # explicitly instead of replaying the same failed dispatch every
+            # five minutes or disguising academic evidence as code progress.
             return ledger.checkpoint(outcome(
-                "HELD_REVIEW", main_sha=main,
-                reason=("CODEX_CANDIDATE_REQUIRES_SOURCE_REVIEW" if recommendation
-                        else "NO_VERIFIED_UNRESOLVED_AUTOMATIC_REQUIREMENT"),
-                candidate_id=recommendation["id"] if recommendation else None,
+                "VERIFIED_TECHNICAL_SCOPE_EXHAUSTED", main_sha=main,
+                reason="NO_INDEPENDENTLY_VERIFIED_UNTESTED_SOURCE_GAP",
+                next_dependency="NEW_REVIEWED_REQUIREMENT_OR_G2G3_ACCEPTANCE_EVIDENCE",
+                model_send_authorized=False, candidate_id=None,
             ))
         qa_sha = None
         if recommendation:

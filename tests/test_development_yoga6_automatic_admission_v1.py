@@ -58,7 +58,13 @@ def exhausted_set_coverage(exhausted):
                 task["id"], task["target"], fx.day,
                 lane.encode(dict(historical=task["id"], result_sha256=lane.sha(body))),
             ))
-    fx.files[automatic.POLICY] = (ROOT / automatic.POLICY).read_bytes()
+    # Preserve the earlier reviewed set-coverage scenario when the current
+    # protected policy adds a new independent technical frontier later.
+    set_policy = json.loads((ROOT / automatic.POLICY).read_bytes())
+    if set_policy["schema_version"] == 3:
+        set_policy["schema_version"] = 2
+        del set_policy["frontier"]
+    fx.files[automatic.POLICY] = lane.encode(set_policy)
     all_candidates = automatic.candidates(fx.files.__getitem__, automatic.OWNER)
     for candidate in all_candidates.values():
         for path in candidate.inputs:
@@ -119,15 +125,16 @@ def simulate_successors(fx, expected):
         assert result["automatic_admission"] == candidate.permit(fx.main)
     fx.main = "f" * 40
     held = fx.cycle(automatic=fx.discover, promote=promote, launch=forbidden, claim=forbidden)
-    assert held["status"] == "HELD_REVIEW"
-    assert held["reason"] == "NO_VERIFIED_UNRESOLVED_AUTOMATIC_REQUIREMENT"
+    assert held["status"] == "VERIFIED_TECHNICAL_SCOPE_EXHAUSTED"
+    assert held["reason"] == "NO_INDEPENDENTLY_VERIFIED_UNTESTED_SOURCE_GAP"
+    assert held["model_send_authorized"] is False
     assert launched == merged == [candidate.task["id"] for candidate in expected]
     assert len(fx.refs) == len(expected)
     assert fx.doc == source_catalog
     checkpoints = fx.checkpoints()
     assert len([r for r in checkpoints if r["status"] == "PROCESS_STARTED"]) == len(expected)
     assert all(r["student_publication_authorized"] is r["academic_progress"] is False
-               for r in checkpoints if r["status"] in {"PROCESS_STARTED", "HELD_REVIEW", "INTEGRATED"})
+               for r in checkpoints if r["status"] in {"PROCESS_STARTED", "VERIFIED_TECHNICAL_SCOPE_EXHAUSTED", "INTEGRATED"})
     with closing(sqlite3.connect(fx.db_path)) as db:
         rows = db.execute("SELECT * FROM tasks ORDER BY rowid").fetchall()
     assert rows[:len(historical)] == historical
@@ -379,7 +386,9 @@ def test_empty_catalog_and_already_covered_fault_selects_nothing(exhausted):
         profiles["g3_mp4_page_alignment_v1"]["existing_tests"][path] = lane.sha(fx.files[path])
     fx.files[automatic.POLICY] = lane.encode(policy)
     report = fx.cycle(automatic=fx.discover, claim=forbidden, prepare=forbidden, launch=forbidden)
-    assert report["reason"] == "NO_VERIFIED_UNRESOLVED_AUTOMATIC_REQUIREMENT"
+    assert report["status"] == "VERIFIED_TECHNICAL_SCOPE_EXHAUSTED"
+    assert report["reason"] == "NO_INDEPENDENTLY_VERIFIED_UNTESTED_SOURCE_GAP"
+    assert report["model_send_authorized"] is False
 
 
 def test_native_check_routes_empty_catalog_to_automatic_discovery(exhausted, monkeypatch):

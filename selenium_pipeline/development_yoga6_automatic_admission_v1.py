@@ -14,6 +14,10 @@ from xml.etree import ElementTree
 
 from .development_five_gates_v1 import ContinuityHold, require
 from .development_g2g3_requirement_task_factory_v1 import MANIFEST, STATUS as REQUIREMENT_STATUS
+from .development_yoga6_technical_frontier_v1 import (
+    PROBES as FRONTIER_PROBES, compile_case as compile_frontier_case,
+    TEST as FRONTIER_TEST, MARKER as FRONTIER_MARKER,
+)
 from .recovery_registry import lookup_mechanism
 
 POLICY = "development_specs/yoga6_automatic_admission_v1.json"
@@ -21,6 +25,8 @@ SIGNATURE = "YOGA6_REVIEWED_CODEX_TASKS_CONSUMED_WITH_UNTESTED_TECHNICAL_REQUIRE
 MECHANISM = "DISCOVER_AND_VERIFY_SOURCE_PINNED_ALIGNMENT_COVERAGE_BEFORE_ONE_CODEX_SEND"
 SET_SIGNATURE = "YOGA6_ALIGNMENT_EXHAUSTED_WITH_UNTESTED_SET_COVERAGE"
 SET_MECHANISM = "DISCOVER_SOURCE_PINNED_G2G3_SET_COVERAGE_BEFORE_ONE_CODEX_SEND"
+FRONTIER_SIGNATURE = "YOGA6_REVIEWED_G2G3_REQUIREMENTS_NOT_INCLUDED_IN_FINITE_TASK_POLICY"
+FRONTIER_MECHANISM = "VERIFY_ADDITIONAL_SOURCE_PINNED_REQUIREMENT_FAMILIES_WITH_MUTATION_QA"
 OWNER = ("YOGA6", "S-1-5-21-3136185603-1853341429-1595714501-1001")
 PREFIX = "YOGA6_AUTOMATIC_"
 SHA = re.compile(r"[a-f0-9]{64}\Z")
@@ -41,7 +47,10 @@ def hold_unless(condition, reason):
     require(condition, PREFIX + reason)
 
 
-def witness_names(is_set):
+def witness_names(is_set, objective=""):
+    if any(objective.endswith("_auto_" + case + "_v1")
+           for cases in FRONTIER_PROBES.values() for case in cases):
+        return FRONTIER_TEST, FRONTIER_MARKER
     if is_set:
         return "test_rejects_set_coverage_regression", "YOGA6_INDEPENDENT_SET_COVERAGE_WITNESS"
     return PROBE_TEST, MARKER
@@ -169,14 +178,18 @@ def compile_candidate(rule, profile, policy_sha, case, probe, *, reviewed_base=N
             + "".join(f"    assert result[{flag!r}] is False\n" for flag in flags)
         )
 
-    body = (
-        f"from selenium_pipeline.{name} import {function}\n\n\n"
-        + test_body(control_name, control, matched=True, invalid=False,
-                    differences=dict.fromkeys(probe.differences, []))
-        + "\n\n"
-        + test_body(probe_test, probe.observed, matched=False, invalid=probe.invalid,
-                    differences=probe.differences, message=f", {marker!r}")
-    )
+    if rule["kind"] in FRONTIER_PROBES:
+        body_bytes, frontier_fault = compile_frontier_case(rule, case)
+        body = body_bytes.decode("utf8")
+    else:
+        body = (
+            f"from selenium_pipeline.{name} import {function}\n\n\n"
+            + test_body(control_name, control, matched=True, invalid=False,
+                        differences=dict.fromkeys(probe.differences, []))
+            + "\n\n"
+            + test_body(probe_test, probe.observed, matched=False, invalid=probe.invalid,
+                        differences=probe.differences, message=f", {marker!r}")
+        )
     task = {
         "id": "codex-" + digest(objective.encode())[:48],
         "objective": objective,
@@ -191,16 +204,19 @@ def compile_candidate(rule, profile, policy_sha, case, probe, *, reviewed_base=N
     }
     inputs = {source: task["source_sha256"], baseline: task["test_sha256"],
               **profile["existing_tests"]}
-    if is_set:
+    if reviewed_base is not None:
         inputs[MANIFEST] = requirements_sha
-    fault = (
-        f"\n\n_original = {function}\n\n\n"
-        f"def {function}(expected, observed):\n"
-        f"    result = _original(expected, observed)\n"
-        + probe.mutation.replace("__MATCH__", match)
-        + "    return result\n"
-    )
-    return Candidate(task, body.encode(), policy_sha, inputs, fault.encode(), reviewed_base)
+    if rule["kind"] in FRONTIER_PROBES:
+        fault = frontier_fault
+    else:
+        fault = (
+            f"\n\n_original = {function}\n\n\n"
+            f"def {function}(expected, observed):\n"
+            f"    result = _original(expected, observed)\n"
+            + probe.mutation.replace("__MATCH__", match)
+            + "    return result\n"
+        ).encode()
+    return Candidate(task, body.encode(), policy_sha, inputs, fault, reviewed_base)
 
 
 def candidates(pin, owner):
@@ -216,7 +232,9 @@ def candidates(pin, owner):
     hold_unless(type(policy) is dict and type(policy.get("schema_version")) is int
                 and ((policy["schema_version"] == 1 and policy.keys() == common
                       and policy["purpose"] == "SOURCE_ONLY_G3_ORDERED_ALIGNMENT_COVERAGE")
-                     or (policy["schema_version"] == 2 and policy.keys() == common | {"set_coverage"}
+                     or (policy["schema_version"] in (2, 3)
+                         and policy.keys() == (common | ({"set_coverage"}
+                              if policy["schema_version"] == 2 else {"set_coverage", "frontier"}))
                          and policy["purpose"] == "SOURCE_ONLY_G2G3_TECHNICAL_COVERAGE"))
                 and (policy["owner_pc"], policy["owner_sid"]) == OWNER
                 and policy["student_publication_authorized"] is False
@@ -236,7 +254,7 @@ def candidates(pin, owner):
     hold_unless(len(rules) == len(spec["requirements"]), "REQUIREMENT_IDENTITY_INVALID")
     policy_sha = digest(raw)
     compiled = compile_profiles(rules, policy["profiles"], policy_sha)
-    if policy["schema_version"] == 2:
+    if policy["schema_version"] >= 2:
         hold_unless(lookup_mechanism("yoga6_dev_code_supervisor", SET_SIGNATURE) == SET_MECHANISM,
                     "SET_COVERAGE_RECOVERY_NOT_REGISTERED")
         scoped = policy["set_coverage"]
@@ -246,19 +264,34 @@ def candidates(pin, owner):
         compiled.update(compile_profiles(rules, scoped["profiles"], policy_sha,
                                          reviewed_base=scoped["reviewed_base"],
                                          requirements_sha=policy["requirements_sha256"]))
+    if policy["schema_version"] == 3:
+        hold_unless(lookup_mechanism("yoga6_dev_code_supervisor", FRONTIER_SIGNATURE)
+                    == FRONTIER_MECHANISM, "FRONTIER_RECOVERY_NOT_REGISTERED")
+        frontier = policy["frontier"]
+        hold_unless(type(frontier) is dict and frontier.keys() == {"reviewed_base", "profiles"}
+                    and type(frontier["reviewed_base"]) is str
+                    and COMMIT.fullmatch(frontier["reviewed_base"]),
+                    "FRONTIER_REVIEW_BASE_UNATTESTED")
+        compiled.update(compile_profiles(rules, frontier["profiles"], policy_sha,
+                                         reviewed_base=frontier["reviewed_base"],
+                                         requirements_sha=policy["requirements_sha256"],
+                                         frontier=True))
     return compiled
 
 
-def compile_profiles(rules, profiles, policy_sha, *, reviewed_base=None, requirements_sha=None):
+def compile_profiles(rules, profiles, policy_sha, *, reviewed_base=None, requirements_sha=None, frontier=False):
     is_set = reviewed_base is not None
     hold_unless(type(profiles) is dict and len(profiles) <= 4, "POLICY_SCOPE_UNATTESTED")
     compiled = {}
     for name, profile in sorted(profiles.items()):
         rule = rules.get(name)
         name_pattern = r"g[23]_[a-z0-9_]{1,40}_v1" if is_set else r"g3_[a-z0-9_]{1,36}_alignment_v1"
-        kind = "set_coverage" if is_set else "ordered_alignment"
+        kind = rule.get("kind") if frontier and rule else ("set_coverage" if is_set else "ordered_alignment")
         gate = "g2_source_review_evidence_open" if name.startswith("g2_") else "g3_source_complete_qa_open"
-        if is_set:
+        if frontier:
+            alternatives = {"independent_reviewer_agreement_established"} if name.startswith("g2_") else {
+                "independent_video_acceptance", "independent_acoustic_acceptance"}
+        elif is_set:
             independent = ("independent_reviewer_agreement_established" if name.startswith("g2_")
                            else "independent_visual_semantic_acceptance")
             alternatives = {independent}
@@ -266,15 +299,20 @@ def compile_profiles(rules, profiles, policy_sha, *, reviewed_base=None, require
             alternatives = {"independent_acoustic_acceptance", "independent_video_acceptance"}
         flags = rule.get("false_flags") if rule else None
         hold_unless(rule is not None and re.fullmatch(name_pattern, name)
+                    and (not frontier or kind in FRONTIER_PROBES)
                     and rule.get("kind") == kind and rule.get("gate") == gate
                     and rule.get("function") == "compare_" + name[:-3]
                     and type(rule.get("output")) is str
                     and re.fullmatch(r"technical_[a-z0-9_]{1,40}_match", rule["output"])
-                    and type(flags) is list and len(flags) == 3
+                    and type(flags) is list
+                    and len(flags) == (4 if frontier and kind == "highlight_timing" else 3)
                     and all(type(flag) is str for flag in flags)
-                    and any(set(flags) == {"independent_scientific_acceptance",
-                                           "student_publication_authorized", independent}
-                            for independent in alternatives), "REQUIREMENT_OUTSIDE_REVIEWED_GRAMMAR")
+                    and (set(flags) == ({"independent_scientific_acceptance",
+                                        "student_publication_authorized"} | alternatives)
+                         if frontier else any(set(flags) == {"independent_scientific_acceptance",
+                                             "student_publication_authorized", independent}
+                                             for independent in alternatives)),
+                    "REQUIREMENT_OUTSIDE_REVIEWED_GRAMMAR")
         hold_unless(type(profile) is dict and profile.keys() == {
             "source_sha256", "baseline_sha256", "existing_tests"
         } and type(profile["existing_tests"]) is dict and len(profile["existing_tests"]) <= 8
@@ -286,7 +324,9 @@ def compile_profiles(rules, profiles, policy_sha, *, reviewed_base=None, require
                         profile["source_sha256"], profile["baseline_sha256"],
                         *profile["existing_tests"].values())),
                     "POLICY_INPUT_PINS_INVALID")
-        for case, probe in (SET_PROBES if is_set else ALIGNMENT_PROBES).items():
+        probes = ({case: None for case in FRONTIER_PROBES[kind]}
+                  if frontier else (SET_PROBES if is_set else ALIGNMENT_PROBES))
+        for case, probe in probes.items():
             candidate = compile_candidate(rule, profile, policy_sha, case, probe,
                                           reviewed_base=reviewed_base, requirements_sha=requirements_sha)
             compiled[candidate.task["id"]] = candidate
@@ -367,7 +407,8 @@ def has_coverage_gap(candidate, pin, scratch, *, prior=None):
         hold_unless(green_count > 2 and not green_failed, "HEALTHY_QA_FAILED")
         (root / task["source"]).write_bytes(pinned[task["source"]] + candidate.fault)
         red_count, failures = pytest_cases(root, paths, env, "fault")
-    probe_test, marker = witness_names(candidate.reviewed_base is not None)
+    probe_test, marker = witness_names(candidate.reviewed_base is not None,
+                                       candidate.task["objective"])
     target_module = Path(task["target"]).stem
     target_failures = [(name, msg) for module, name, msg in failures
                        if module.rsplit(".", 1)[-1] == target_module]

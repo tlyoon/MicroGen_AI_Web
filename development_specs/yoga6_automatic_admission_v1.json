@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "owner_pc": "YOGA6",
   "owner_sid": "S-1-5-21-3136185603-1853341429-1595714501-1001",
   "purpose": "SOURCE_ONLY_G2G3_TECHNICAL_COVERAGE",
@@ -36,6 +36,21 @@
         "existing_tests": {
           "tests/test_g3_caption_latex_case_drift_v1.py": "742ff0ffb1b73b562fba4effc413240f055080f9d9cd15b2aed358af00af2911"
         }
+      }
+    }
+  },
+  "frontier": {
+    "reviewed_base": "75ecb49f5dda85e6b53996c27ad223c0909fe17d",
+    "profiles": {
+      "g2_two_pass_source_provenance_v1": {
+        "source_sha256": "9c83c1bd17d9bc5894310e14c51463e1dfa587cfa56d1c674a60391deab00e9d",
+        "baseline_sha256": "7794ed8cb1cc7f1408e85c9640fbc0009f855123f9d2cda7343ea2da9f29e143",
+        "existing_tests": {}
+      },
+      "g3_highlight_speech_timing_v1": {
+        "source_sha256": "575dbe169a8f6aa5559298fff1d5c6a2a84bd47d5dfc95f6d708fab9b7eb4ea5",
+        "baseline_sha256": "95a735c84f87f18f25399d1bb438fe41d6e0e1f8338fd9f0dd7d2ff33d9474eb",
+        "existing_tests": {}
       }
     }
   }
