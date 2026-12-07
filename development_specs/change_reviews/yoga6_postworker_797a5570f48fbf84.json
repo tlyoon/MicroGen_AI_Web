@@ -1,0 +1,41 @@
+{
+  "automatic_admission": {
+    "input_sha256": {
+      "development_specs/g2g3_technical_requirement_rules_v1.json": "c64f8083d0c3e4a4903387fa75c36a8fe3a115d69d8d46de0f9aa6372b276616",
+      "selenium_pipeline/g2_two_pass_source_provenance_v1.py": "9c83c1bd17d9bc5894310e14c51463e1dfa587cfa56d1c674a60391deab00e9d",
+      "tests/test_g2_two_pass_source_provenance_v1.py": "7794ed8cb1cc7f1408e85c9640fbc0009f855123f9d2cda7343ea2da9f29e143"
+    },
+    "kind": "PROTECTED_POLICY_AND_INDEPENDENT_MUTATION_QA",
+    "main_sha": "2463e6a57f28f213842c80a49bc156197f3366bd",
+    "owner_pc": "YOGA6",
+    "owner_sid": "S-1-5-21-3136185603-1853341429-1595714501-1001",
+    "paid_fallback_authorized": false,
+    "policy_sha256": "7883465c2d59a7a356c09dc7409dbaf5d563179851fdb3afa7a9d172f2491f28",
+    "qa": {
+      "compiled_test_with_fault": "EXPECTED_ASSERTION_FAILED",
+      "existing_suite_with_fault": "PASSED_COVERAGE_GAP",
+      "healthy_suite": "PASSED",
+      "injected_fault_sha256": "81195b072c9e9d07e8f915404b228e40bc56dd7cd8af22a7443864a2e08d59ca"
+    },
+    "reviewed_base_sha": "75ecb49f5dda85e6b53996c27ad223c0909fe17d",
+    "student_publication_authorized": false,
+    "target_sha256": "cef5c1e0b2d637cf1f7aeb33061a73bf4ac088cda327c32d35d593d96d27a6ea",
+    "task_sha256": "8cddab14ba09f7819a980134b9279d7d39635384109d5c683df33d5767c4600b"
+  },
+  "codex_model_exit": 0,
+  "independent_scientific_acceptance": false,
+  "independent_test": "tests/test_g2_two_pass_source_provenance_auto_second_review_evidence_invalid_v1.py",
+  "kind": "new_capability",
+  "reviewer_kind": "INDEPENDENT_PROTECTED_POLICY_ORACLE_BYTE_MATCH",
+  "schema_version": 1,
+  "source_task_id": "codex-899966d70fe26b9228bb344bdf252d2b797a5570f48fbf84",
+  "student_publication_authorized": false,
+  "summary": "Independently reviewed, source-only G2 technical regression: g2_two_pass_source_provenance_auto_second_review_evidence_invalid_v1",
+  "technical_review": {
+    "result_sha256": "cef5c1e0b2d637cf1f7aeb33061a73bf4ac088cda327c32d35d593d96d27a6ea",
+    "review_kind": "INDEPENDENT_PROTECTED_POLICY_ORACLE_BYTE_MATCH",
+    "scientific_acceptance": false,
+    "student_publication": false
+  },
+  "why_not_blocker_repair": "Only a new synthetic test is added; no runtime handler or existing source failure mechanism is modified."
+}
