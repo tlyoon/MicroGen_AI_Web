@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 EXPECTED = "tlyoon/MicroGen_AI_Web"
@@ -19,10 +20,28 @@ BRANCH = re.compile(r"work/yoga6-outcome-longhorizon-v[0-9]{1,3}\Z")
 class Held(Exception):
     pass
 
+class GitHubReadUnavailable(Held):
+    pass
+
 def need(value, why):
     if not value: raise Held(why)
 
 def command(args, repo):
+    if args[:2] == ["gh", "api"]:
+        for attempt in range(3):
+            try:
+                result = subprocess.run(args, cwd=str(repo), capture_output=True, text=True,
+                                        encoding="utf-8", errors="replace", timeout=30, check=False)
+            except subprocess.TimeoutExpired:
+                result = None
+            if result is not None:
+                if result.returncode == 0:
+                    return result.stdout.strip()
+                if re.search(r"HTTP (401|403|404)", result.stderr) and "rate limit" not in result.stderr.lower():
+                    break
+            if attempt < 2:
+                time.sleep(2 ** attempt)
+        raise GitHubReadUnavailable("CI_SERVICE_UNAVAILABLE")
     p = subprocess.run(args, cwd=str(repo), capture_output=True, text=True,
                        encoding="utf-8", errors="replace", timeout=190, check=False)
     if p.returncode:
@@ -68,6 +87,18 @@ def ci_identity(result):
     return identity
 
 
+def reserve(state, number, head, action):
+    """An uncertain remote mutation can be reconciled by reads, once only."""
+    path = state.with_name(f"v12_pr{number}_{head}_{action}.intent.json")
+    try:
+        with path.open("xb") as stream:
+            stream.write(json.dumps({"pr": number, "head": head, "action": action}, sort_keys=True).encode())
+            stream.flush()
+            os.fsync(stream.fileno())
+    except FileExistsError as error:
+        raise Held("PROTECTED_MUTATION_UNCERTAIN_NO_REPLAY") from error
+
+
 def cycle(repo, state, script):
     observed = integrator_state(repo, state, script)
     if observed["status"] != "AWAITING_PROTECTED_MERGE":
@@ -94,6 +125,7 @@ def cycle(repo, state, script):
     if action_for(observed["status"], branch, pr, number) == "NO_GITHUB_WRITE":
         return {"status": "PROTECTED_POLICY_HOLD", "action": "NO_GITHUB_WRITE"}
     if pr.get("draft") is True:
+        reserve(state, number, sha, "ready")
         command(["gh", "pr", "ready", str(number), "--repo", EXPECTED], repo)
         pr, sha2 = server_pr(repo, number, branch)
         need(sha2 == sha and pr.get("draft") is False and pr.get("state") == "open",
@@ -106,6 +138,9 @@ def cycle(repo, state, script):
     pr, sha2 = server_pr(repo, number, branch)
     need(sha2 == sha and pr.get("state") == "open" and pr.get("draft") is False,
          "HEAD_CHANGED_BEFORE_PROTECTED_MERGE")
+    if pr.get("auto_merge") is not None:
+        return {"status": "PROTECTED_MERGE_PENDING", "action": "RECONCILE_ONLY"}
+    reserve(state, number, sha, "merge")
     try:
         # No --admin and no bypass. GitHub itself enforces review and CI.
         command(["gh", "pr", "merge", str(number), "--repo", EXPECTED,
@@ -130,6 +165,8 @@ def main():
                                a.state.resolve(strict=True),
                                a.integrator.resolve(strict=True))
         result = cycle(repo, state, script)
+    except GitHubReadUnavailable:
+        result = {"status": "CI_SERVICE_UNAVAILABLE", "action": "NO_GITHUB_WRITE"}
     except (Held, ValueError, OSError, KeyError, subprocess.TimeoutExpired) as exc:
         result = {"status": "HELD", "reason": str(exc) if isinstance(exc, Held)
                   else type(exc).__name__, "action": "NO_GITHUB_WRITE"}

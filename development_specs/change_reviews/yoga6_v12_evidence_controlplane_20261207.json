@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Use the V12 dependency graph to suspend identical selector cycles and reconcile protected work only against current evidence.",
+  "independent_test": "tests/test_development_yoga6_evidence_controller_v12.py",
+  "recovery_registry_id": "YOGA6_V12_EVIDENCE_CONTROLPLANE_20261207",
+  "historical_reproduction": "The V12 scheduler invokes its existing selector and governor on every tick after the verified source-only catalog has been exhausted. Missing original evidence can repeatedly feed the legacy nonprogress path. A temporary GitHub read outage can abort the stage before a durable controller wait is recorded.",
+  "scope": "The owner mutex invokes the V12 evidence cycle. The existing native guard and SQLite task claim still govern worker admission. Only fresh protected reads and original pinned receipts can open effectful paths. Both reviewed and automatic postworker promotion require exact-head Windows CI before a merge request.",
+  "review_lineage": "Reuse the protected native release, append-only integration registry, completion scheduler verifier, original one-Send admission, and Windows Codex source approval and claim journal.",
+  "fail_closed": "A missing handler, missing original artifact, stale remote evidence, pending CI, or uncertain claim remains an explicit dependency. Durable write intents prevent replays. Local outage checks are read-only.",
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false
+}

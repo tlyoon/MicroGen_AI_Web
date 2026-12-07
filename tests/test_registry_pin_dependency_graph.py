@@ -20,21 +20,31 @@ def git(repo,*args):
         raise AssertionError((args,p.stderr[-500:]))
     return p.stdout.strip()
 
+def registry_with_room_for_one_fixture_rule(path):
+    raw=path.read_bytes().replace(b"\r\n",b"\n")
+    if len(json.loads(raw)["entries"]) == 200:
+        prefix,marker,_=raw.rpartition(b",\n    {")
+        assert marker
+        raw=prefix+b"\n  ]\n}\n"
+    pin.verify_historical_registry_bytes(raw)
+    return raw
+
 class NativePinGraphTests(unittest.TestCase):
     def test_all_source_integrity_dependencies_are_current(self):
         state=pin.check(ROOT)
         self.assertEqual(state["status"],"ALL_NATIVE_SHA_DEPENDENCIES_VERIFIED")
-        self.assertEqual(state["dependency_edges"],8)
+        self.assertEqual(state["dependency_edges"],9)
 
     def test_append_only_verified_repair_updates_all_native_pins(self):
         with tempfile.TemporaryDirectory(prefix="microgen_pin_") as temp:
             repo=Path(temp)
             all_files=(pin.REGISTRY,pin.TEST,pin.INTEGRATOR,pin.RUNNER,
-                       pin.GUARD,pin.V10,pin.V12)
+                       pin.GUARD,pin.V10,pin.V12,pin.HELPER)
             for name in all_files:
                 source=ROOT/name;target=repo/name
                 target.parent.mkdir(parents=True,exist_ok=True)
                 shutil.copyfile(source,target)
+            (repo/pin.REGISTRY).write_bytes(registry_with_room_for_one_fixture_rule(ROOT/pin.REGISTRY))
             (repo/"tests").mkdir(exist_ok=True)
             test_path=repo/"tests/test_new_recovery.py"
             test_path.write_text("def test_new_recovery(): assert True\n",encoding="utf8")
@@ -65,7 +75,7 @@ class NativePinGraphTests(unittest.TestCase):
                 pin.check(repo)
             resolved=pin.sync(repo)
             self.assertEqual(resolved["new_reviewed_registry_rules"],1)
-            self.assertEqual(pin.check(repo)["dependency_edges"],8)
+            self.assertEqual(pin.check(repo)["dependency_edges"],9)
             # A future unrelated mutation must fail without an append-only rule.
             git(repo,"add",".")
             git(repo,"commit","-m","Reviewed appended recovery")
@@ -81,7 +91,7 @@ class NativePinGraphTests(unittest.TestCase):
             repo=Path(temp)
             target=repo/pin.REGISTRY
             target.parent.mkdir(parents=True,exist_ok=True)
-            raw=(ROOT/pin.REGISTRY).read_bytes().replace(b"\r\n",b"\n")
+            raw=registry_with_room_for_one_fixture_rule(ROOT/pin.REGISTRY)
             original=raw.replace(b"\n",b"\r\n")
             target.write_bytes(original)
             rule={
@@ -106,7 +116,7 @@ class NativePinGraphTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="microgen_testpin_") as temp:
             repo=Path(temp)
             for name in (pin.REGISTRY,pin.TEST,pin.INTEGRATOR,pin.RUNNER,
-                         pin.GUARD,pin.V10,pin.V12):
+                         pin.GUARD,pin.V10,pin.V12,pin.HELPER):
                 target=repo/name;target.parent.mkdir(parents=True,exist_ok=True)
                 shutil.copyfile(ROOT/name,target)
             target=repo/pin.RUNNER
@@ -122,7 +132,7 @@ class NativePinGraphTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="microgen_pin_") as temp:
             repo=Path(temp)
             for name in (pin.REGISTRY,pin.TEST,pin.INTEGRATOR,pin.RUNNER,
-                         pin.GUARD,pin.V10,pin.V12):
+                         pin.GUARD,pin.V10,pin.V12,pin.HELPER):
                 target=repo/name;target.parent.mkdir(parents=True,exist_ok=True)
                 shutil.copyfile(ROOT/name,target)
             target=repo/pin.RUNNER

@@ -154,49 +154,29 @@ def test_repeat_terminal_receipt_moves_tip_without_rewriting_history(case):
         assert db.execute("SELECT count(*) FROM checkpoints").fetchone() == (2,)
 
 
-@pytest.mark.parametrize("guard_exit", [0, 2])
-def test_native_powershell_hands_off_only_after_the_successful_selector(case, tmp_path, guard_exit):
-    publish(case)
+@pytest.mark.parametrize("cycle_exit", [0, 2])
+def test_native_powershell_calls_evidence_controller_under_existing_capture(tmp_path, cycle_exit):
     script = (ROOT / "scripts/Run-Yoga6V12AutonomousController.ps1").read_text("utf8")
-    block = script.split("# BEGIN_SELECTOR_GOVERNOR_HANDOFF\n")[1].split(
-        "# END_SELECTOR_GOVERNOR_HANDOFF")[0]
+    block = script.split("# BEGIN_V12_EVIDENCE_CYCLE\n")[1].split("# END_V12_EVIDENCE_CYCLE")[0]
     log = tmp_path / "native.log"
-    payload = json.dumps({"status": "VERIFIED_TECHNICAL_SCOPE_EXHAUSTED", "main_sha": case.checkout.head})
-    # Replace process execution with scheduler boundary witnesses. Separate
-    # tests below run the real V7.1 worker under the same observer path.
-    prefix = f"""
+    prefix = rf"""
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
-$root='{case.root.as_posix()}'
-$repo='{case.repo.as_posix()}'
 $log='{log.as_posix()}'
-$reconciledMain='{case.checkout.head}'
-$guard='fixture-selector'
 $python='fixture-python'
-$merge=@('fixture merge')
 function Invoke-MicroGenNativeCapture {{
   param([scriptblock]$Call)
-  $body=$Call.ToString()
-  if($body -match '--owner-preflight'){{
-    Add-Content -LiteralPath $log -Value 'PREFLIGHT'
-    return [pscustomobject]@{{Lines=@();Exit=0}}
-  }}
-  if($body -match '--owner-observe'){{
-    Add-Content -LiteralPath $log -Value ('OBSERVE '+($academicArgs -join ' '))
-    return [pscustomobject]@{{Lines=@('fixture governor');Exit=0}}
-  }}
-  Add-Content -LiteralPath $log -Value 'SELECTOR'
-  return [pscustomobject]@{{Lines=@('{payload}');Exit={guard_exit}}}
+  if($Call.ToString() -cnotmatch ' -B -m selenium_pipeline\.development_yoga6_controller_v12 '){{throw 'WRONG_ENTRYPOINT'}}
+  return [pscustomobject]@{{Lines=@('fixture evidence graph');Exit={cycle_exit}}}
 }}
 """
     entry = tmp_path / "cycle.ps1"
     entry.write_text(prefix + block, encoding="utf8")
     run = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
                           "Bypass", "-File", str(entry)], capture_output=True, text=True, timeout=30)
-    assert run.returncode == guard_exit, (run.stdout, run.stderr)
-    expected = "OBSERVE " + (f"--reconcile-academic-main {case.checkout.head}" if guard_exit == 0 else "")
-    trace = log.read_text(encoding="utf-8-sig").splitlines()
-    assert trace[:2] == ["PREFLIGHT", "SELECTOR"] and trace[3] == expected
+    assert run.returncode == cycle_exit, (run.stdout, run.stderr)
+    assert "fixture evidence graph" in run.stdout
+    assert log.read_text(encoding="utf-8-sig").strip() == f"EVIDENCE_CYCLE rc={cycle_exit} fixture evidence graph"
 
 
 @pytest.mark.parametrize("fault", ["missing", "malformed", "forged_gate", "wrong_pin"])
@@ -250,6 +230,24 @@ def test_unchanged_receipt_and_next_academic_dependencies(case):
     assert observed["academic_continuation"]["next_gate"]["gate_id"] == "G2_INDEPENDENT_ACOUSTIC_QA"
 
 
+def test_evidence_driven_restart_keeps_academic_and_governor_counters_stable(case):
+    pinned = scheduler_receipt(case.frontier.acceptance)
+    approve(case, pinned)
+
+    def reconcile(**inputs):
+        return bridge.reconcile(checkout=case.checkout, owner_root=case.root,
+                                dispatch=inputs["dispatch"], count_unchanged=False)
+
+    for _ in range(3):
+        observed = governor.owner_observation(state_dir=case.root, owner_ledger=case.owner,
+                                              repo=case.repo, reconcile_academic=reconcile,
+                                              evidence_driven=True)
+        assert observed["academic_nonprogress_cycles"] == 0
+        assert observed["root_cause_work_item"] is None
+        assert observed["academic_continuation"]["unchanged_evidence_cycles"] == 0
+        assert observed["academic_continuation"]["stall_escalation"] is False
+
+
 def original_case(case):
     publish(case)
     case.receipt = scheduler_receipt(case.frontier.acceptance)
@@ -260,6 +258,9 @@ def original_case(case):
 
 def test_original_quarantine_dispatches_real_offline_workers_once_after_fault(case, monkeypatch, tmp_path):
     item, _ = original_case(case)
+    from selenium_pipeline.development_yoga6_controller_v12 import new_original_evidence
+
+    before = bridge.observe_inputs(case.checkout, case.root)
     original_bytes = [p.read_bytes() for p in (item.work, item.manifest, item.ledger, item.reply, item.independent)]
     execute = bridge.offline.execute
     child_reports = []
@@ -274,6 +275,10 @@ def test_original_quarantine_dispatches_real_offline_workers_once_after_fault(ca
     monkeypatch.setattr(bridge.offline, "execute", interrupted_after_worker)
     interrupted = cycle(case)["academic_continuation"]
     assert interrupted["reason"] == "ORIGINAL_SOURCE_FORWARDING_HELD"
+    after_fault = bridge.observe_inputs(case.checkout, case.root)
+    assert new_original_evidence(before, after_fault)
+    assert any(row["allowed_next_event"] == "RECONCILE_ORIGINAL_LOCAL_WORKER_RESULT" for row in after_fault[1])
+    assert not new_original_evidence(after_fault, bridge.observe_inputs(case.checkout, case.root))
     observed = cycle(case)
     work = observed["academic_continuation"]
     assert work["original_source_status"] == "VERIFIED_OFFLINE_INTEGRITY", work
@@ -313,6 +318,10 @@ def test_original_test_mutation_and_uncertain_send_hold_before_worker(case):
     item, _ = original_case(case)
     original_test = item.independent.read_bytes()
     item.independent.write_bytes(b"def test_changed(): pass\n")
+    _, dependencies, missing = bridge.observe_inputs(case.checkout, case.root)
+    independent = next(row for row in dependencies if row["source_artifact"] == str(item.independent))
+    assert missing is None and independent["expected_sha256"] == sha(original_test)
+    assert independent["observed_sha256"] == sha(item.independent.read_bytes())
     result = cycle(case)["academic_continuation"]
     assert result["reason"] == "NO_ELIGIBLE_ORIGINAL_QUARANTINED_SOURCE_JOB"
     assert result["original_source_holds"][item.job["job_id"]]["code"] == "ORIGINAL_EVIDENCE_UNVERIFIED"

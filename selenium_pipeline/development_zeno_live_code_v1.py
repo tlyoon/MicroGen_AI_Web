@@ -123,6 +123,19 @@ def _verify_row(db, row, main_sha):
                 and len(task) <= 65,
                 "LIVE_CODE_TASK_ID_INVALID")
         result["task_id"] = task
+    if "worker_start_sha256" in receipt or receipt["status"] == "PROCESS_STARTED":
+        start_sha = receipt.get("worker_start_sha256", claimed)
+        require(type(start_sha) is str and HEX64.fullmatch(start_sha), "LIVE_WORKER_START_HASH_INVALID")
+        start = db.execute("SELECT evidence FROM checkpoints WHERE sha256=?", (start_sha,)).fetchone()
+        require(start is not None and hashlib.sha256(start[0]).hexdigest() == start_sha,
+                "LIVE_WORKER_START_HASH_CHANGED")
+        proof = json.loads(start[0])
+        require(proof.get("status") == "PROCESS_STARTED" and task is not None
+                and all(proof.get(key) == receipt.get(key) for key in (
+                    "task_id", "main_sha", "worktree", "claim_ref", "task_sha256", "approval_sha256"))
+                and type(proof.get("pid")) is int and proof["pid"] > 0,
+                "LIVE_WORKER_START_DOES_NOT_MATCH_CLAIM")
+        result["worker_start"] = {"pid": proof["pid"], "receipt_sha256": start_sha}
     if receipt["status"] == "INTEGRATED":
         require("task_id" in result, "INTEGRATED_TASK_ID_MISSING")
         task_row = db.execute("SELECT target, phase FROM tasks WHERE id=?",

@@ -117,3 +117,15 @@ def test_recheck_must_attest_the_same_pr_head_before_merge(monkeypatch, tmp_path
     with pytest.raises(gate.Held, match="WINDOWS_CI_ATTESTATION_CHANGED"):
         gate.cycle(repo, ledger, tmp_path / "integrator.py")
     assert not any(x[:2] == ("gh", "pr") for x in flags["calls"])
+
+
+def test_uncertain_native_merge_is_not_replayed_after_restart(monkeypatch, tmp_path):
+    repo, ledger, flags = setup_fake(monkeypatch, tmp_path, draft=False, reject_merge=True)
+    assert gate.cycle(repo, ledger, tmp_path / "integrator.py")["status"] == "PROTECTED_MERGE_PENDING"
+    assert len(list(tmp_path.glob("v12_pr*_merge.intent.json"))) == 1
+    monkeypatch.setattr(gate, "integrator_state", lambda *_: {
+        "status": "AWAITING_PROTECTED_MERGE", "branch": BRANCH, "pr": 707, "head": SHA,
+    })
+    with pytest.raises(gate.Held, match="PROTECTED_MUTATION_UNCERTAIN_NO_REPLAY"):
+        gate.cycle(repo, ledger, tmp_path / "integrator.py")
+    assert sum(call[:3] == ("gh", "pr", "merge") for call in flags["calls"]) == 1

@@ -19,7 +19,7 @@ import sys
 from .development_five_gates_v1 import ContinuityHold, require
 from .development_ci_gated_merge_v1 import inspect as inspect_exact_head
 from .development_pending_merge_restart_bridge_v1 import _verified_merged_ci
-from .development_session_bootstrap_v2 import gh_api
+from .development_session_bootstrap_v2 import GitHubDiscoveryUnavailable, gh_api
 from .development_yoga6_automatic_admission_v1 import (
     OWNER as AUTOMATIC_OWNER, audit_reviewed_tree, candidates, has_coverage_gap, restored_candidate,
 )
@@ -309,17 +309,16 @@ def reviewed_manifest(task, evidence, review):
     return manifest
 
 
-def reserve_automatic_write(state, task, evidence, operation, proof):
-    if "automatic_admission" not in evidence:
-        return
+def reserve_write(state, task, evidence, operation, proof):
     intent = state / f"{task['id']}.{operation}.intent.json"
     try:
         with intent.open("xb") as stream:
-            stream.write(json.dumps(proof, sort_keys=True).encode())
+            stream.write(json.dumps({"original_worker_sha256": digest(json.dumps(evidence, sort_keys=True).encode()),
+                                     "operation": operation, "proof": proof}, sort_keys=True).encode())
             stream.flush()
             os.fsync(stream.fileno())
     except FileExistsError as exc:
-        raise ContinuityHold("POSTWORKER_AUTOMATIC_WRITE_UNCERTAIN_NO_REPLAY") from exc
+        raise ContinuityHold("POSTWORKER_WRITE_UNCERTAIN_NO_REPLAY") from exc
 
 
 def verify_or_prepare_pr(repo, state, main, task, evidence, *, api=gh_api):
@@ -357,17 +356,18 @@ def verify_or_prepare_pr(repo, state, main, task, evidence, *, api=gh_api):
             # Protected GitHub branch rules, not a caller-supplied CI assertion,
             # decide whether auto-merge may settle the exact reviewed head.
             if detail.get("auto_merge") is None and detail.get("state") == "open":
-                if automatic is not None:
-                    try:
-                        ci = inspect_exact_head(pr_number=detail["number"], fetch=api)
-                    except ValueError:
-                        return {**result, "status": "WAIT_EXACT_HEAD_WINDOWS_CI"}
-                    protected = api(API_PREFIX + "/branches/main")
-                    require(ci["head_sha"] == result["head"] and ci["base_sha"] == main
-                            and protected.get("protected") is True
-                            and protected.get("commit", {}).get("sha") == main,
-                            "POSTWORKER_AUTOMATIC_PROTECTED_CI_SOURCE_CHANGED")
-                    reserve_automatic_write(state, task, evidence, "merge", ci)
+                try:
+                    ci = inspect_exact_head(pr_number=detail["number"], fetch=api)
+                except GitHubDiscoveryUnavailable:
+                    raise
+                except ValueError:
+                    return {**result, "status": "WAIT_EXACT_HEAD_WINDOWS_CI"}
+                protected = api(API_PREFIX + "/branches/main")
+                require(ci["head_sha"] == result["head"] and ci["base_sha"] == main
+                        and protected.get("protected") is True
+                        and protected.get("commit", {}).get("sha") == main,
+                        "POSTWORKER_PROTECTED_CI_SOURCE_CHANGED")
+                reserve_write(state, task, evidence, "merge", ci)
                 execute(["gh", "pr", "merge", str(detail["number"]), "--repo", REPO,
                          "--auto", "--squash", "--match-head-commit", result["head"]],
                         cwd=repo, timeout=90)
@@ -410,7 +410,7 @@ def verify_or_prepare_pr(repo, state, main, task, evidence, *, api=gh_api):
                 ". Independent deterministic review, Windows tests, exact-head "
                 "CI, protected squash merge and guarded owner refresh required. "
                 "Scientific acceptance and student publication remain false.")
-        reserve_automatic_write(state, task, evidence, "pr", {"branch": branch, "head": local_head})
+        reserve_write(state, task, evidence, "pr", {"branch": branch, "head": local_head})
         execute(["gh", "pr", "create", "--repo", REPO, "--base", "main",
                  "--head", branch, "--title",
                  f"Add reviewed Yoga6 {gate} source-only tests for " + task["objective"],
@@ -469,7 +469,7 @@ def verify_or_prepare_pr(repo, state, main, task, evidence, *, api=gh_api):
     if remote_ref:
         require(remote_ref.split()[0] == current, "POSTWORKER_REMOTE_BRANCH_COLLISION")
     else:
-        reserve_automatic_write(state, task, evidence, "push", {"branch": branch, "head": current})
+        reserve_write(state, task, evidence, "push", {"branch": branch, "head": current})
         execute(["git", "push", "github", "HEAD:refs/heads/" + branch],
                 cwd=worktree, timeout=120)
     return {"status": "POSTWORKER_BRANCH_SUBMITTED", "branch": branch,

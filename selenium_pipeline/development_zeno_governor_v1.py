@@ -316,7 +316,7 @@ def _stage_work(root,main_sha,action,state):
     return str(work)
 
 def observe(*,state_dir,summary,main_sha,known_lookup=lookup_mechanism,
-            verified_known_dispatch=None):
+            verified_known_dispatch=None,evidence_driven=False):
     """One real controller cycle, append-only evidence, safe recovery plan."""
     need(type(summary) is dict,"CONTROLLER_CYCLE_EVIDENCE_MISSING")
     need(type(main_sha) is str and HEX40.fullmatch(main_sha),
@@ -343,7 +343,7 @@ def observe(*,state_dir,summary,main_sha,known_lookup=lookup_mechanism,
                                != engineering["evidence_sha256"])
             if engineering_moved:
                 state["last_engineering_integrated_sha256"]=engineering["evidence_sha256"]
-    if engineering is not None:
+    if engineering is not None and (engineering_moved or not evidence_driven):
         state["engineering_nonprogress_cycles"] = (0 if engineering_moved else
             min(MAX_STREAK,state.get("engineering_nonprogress_cycles",0)+1))
     verified=_verified_academic(summary)
@@ -356,12 +356,18 @@ def observe(*,state_dir,summary,main_sha,known_lookup=lookup_mechanism,
         state["repeat_count"]=0
         state["nonprogress_cycles"]=0
         state["strategies_attempted"]={}
-    else:
+    elif not evidence_driven:
         state["nonprogress_cycles"]=min(MAX_STREAK,state["nonprogress_cycles"]+1)
         state["repeat_count"]=(min(MAX_STREAK,state["repeat_count"]+1)
             if reason==state["last_signature"] else 1)
     state["last_signature"]=reason
-    action=decide(summary,state,known_lookup=known_lookup)
+    if evidence_driven:
+        # V12's dependency graph owns scheduling. A missing executable handler
+        # or independent receipt is a wait, regardless of the legacy streak.
+        action={"status": "V12_DEPENDENCY_EVIDENCE_OBSERVED", "blocker": reason,
+                "academic_acceptance": False}
+    else:
+        action=decide(summary,state,known_lookup=known_lookup)
     work=_stage_work(root,main_sha,action,state)
     event={"blocker_signature":reason,"academic_progress_delta":bool(moved),
            "engineering_progress_delta":bool(engineering_moved),
@@ -418,7 +424,7 @@ def observe(*,state_dir,summary,main_sha,known_lookup=lookup_mechanism,
                if "academic_continuation" in event else {})}
 
 def owner_observation(*,state_dir,owner_ledger,repo,preflight=False,
-                      reconcile_academic=None):
+                      reconcile_academic=None,evidence_driven=False,read_main=None):
     """Read real Yoga6 native owner state, no model/PR mutation or fake progress."""
     import subprocess
     from .development_universal_integration_contract_v1 import load_contract
@@ -431,7 +437,8 @@ def owner_observation(*,state_dir,owner_ledger,repo,preflight=False,
         need(p.returncode==0,"OWNER_PROTECTED_MAIN_IDENTITY_UNAVAILABLE")
         return p.stdout.strip()
     head=git("rev-parse","HEAD")
-    remote=git("ls-remote","github","refs/heads/main").split()
+    remote = (git("ls-remote","github","refs/heads/main").split() if read_main is None
+              else [read_main(), "refs/heads/main"])
     need(HEX40.fullmatch(head) and remote==[head,"refs/heads/main"],
          "STALE_OWNER_CODE_REQUIRES_GUARDED_MAIN_REFRESH")
     owner=Path(owner_ledger).absolute()
@@ -540,7 +547,7 @@ def owner_observation(*,state_dir,owner_ledger,repo,preflight=False,
             # receipt supplies gate evidence while accepted counts stay unknown.
             if acceptance["g2_acceptance_high_water"]["g2_required"] is not None:
                 summary["academic_frontier"] = acceptance
-    result=observe(state_dir=root,summary=summary,main_sha=head)
+    result=observe(state_dir=root,summary=summary,main_sha=head,evidence_driven=evidence_driven)
     if "verified_dispatch_hold" in summary:
         result["dispatch_handoff"] = summary["verified_dispatch_hold"]
         result["hold_reason"] = note

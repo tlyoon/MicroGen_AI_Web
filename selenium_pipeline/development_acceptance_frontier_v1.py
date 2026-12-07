@@ -320,7 +320,7 @@ def _quarantines(backlog_root: Path, current_repo: Path) -> list:
 
 def assess(*, acceptance_root: Path, backlog_root: Path | None,
            control_root: Path, repo_root: Path, current_main_sha: str,
-           receipt_pin: tuple[str, str] | None = None) -> dict:
+           receipt_pin: tuple[str, str] | None = None, count_unchanged: bool = True) -> dict:
     """Observe once per development cycle; stage ONLY genuine owned work."""
     require(lookup_mechanism(KIND, SIGNATURE) == MECHANISM,
             "Acceptance-driven recovery not in executable registry")
@@ -391,7 +391,7 @@ def assess(*, acceptance_root: Path, backlog_root: Path | None,
                 and 0 <= prior_metrics["g3_original_sends_reserved"]
                          <= metrics["g3_original_sends_reserved"],
                 "Original source or immutable G3 campaign budget changed: audit required")
-        unchanged = min(prior_cycles + 1, 1_000_000)
+        unchanged = min(prior_cycles + int(count_unchanged), 1_000_000)
         if g2_held:
             high_water = prior_high_water
         elif prior_high_water["g2_required"] is None:
@@ -465,7 +465,7 @@ def assess(*, acceptance_root: Path, backlog_root: Path | None,
         "observed_at_epoch": int(time.time()),
         "protected_main_sha": current_main_sha,
         "unchanged_cycles": unchanged,
-        "stall_escalation": unchanged >= 2,
+        "stall_escalation": count_unchanged and unchanged >= 2,
         "academic_metrics": metrics,
         "g2_acceptance_high_water": high_water,
         "remaining_gates": [r["gate_id"] for r in unfinished],
