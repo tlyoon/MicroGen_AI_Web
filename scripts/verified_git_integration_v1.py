@@ -38,7 +38,7 @@ EXTERNAL_SUCCESSOR_MECHANISM = "ATTEST_AND_JOURNAL_EXTERNAL_SUCCESSOR_FAST_FORWA
 TESTED_SOURCE_DRIFT = "YOGA6_V11_TESTED_SOURCE_INVENTORY_DRIFT"
 CI_RECOVERY = "YOGA6_V11_EXACT_HEAD_WINDOWS_CI_FAILURE"
 CI_RECOVERY_MECHANISM = "RESERVE_ISOLATED_CI_REPAIR_AND_ATTEST_FAST_FORWARD"
-CI_REGISTRY_SHA = "3548d913b91b4f1f65637db04a0bad97ebf75be45af8836b1a99bd9dde953a59"
+CI_REGISTRY_SHA = "d2168c90274fff9bfa31153de99a57efbb74d5b2da0f2d57119d037dfa249836"
 CI_WORKFLOW = "microgen-reliability-tests.yml"
 CI_WORKFLOW_NAME = "MicroGen reliability regressions"
 CI_WORKFLOW_PATH = f".github/workflows/{CI_WORKFLOW}"
@@ -1085,6 +1085,9 @@ def refresh_unused_successor(repo, state_path, state, roll):
     previous = settled["verified_task"]["head"]
     attest_v12_journal(state, roll)
     main = upstream(repo, "main")
+    converged = os.environ.get("MICROGEN_YOGA6_RECONCILED_MAIN")
+    require(converged is None or main == converged,
+            "Protected main moved after the scheduler verified native convergence")
     if pending is None and main == previous:
         return None
 
@@ -1847,6 +1850,12 @@ def journal_lease(path):
 
 
 def run_mode(x, repo, state_path):
+    converged = os.environ.get("MICROGEN_YOGA6_RECONCILED_MAIN")
+    if x.mode == "continue" and converged is not None:
+        require(OID.fullmatch(converged)
+                and git(repo, "rev-parse", "HEAD").stdout.strip() == converged
+                and upstream(repo, "main") == converged,
+                "Checkout or protected main moved after scheduler native convergence")
     state = load(state_path)
     if x.mode == "publish-ci-fix":
         require(not state["records"] or state["records"][-1]["phase"] == "COMPLETE",

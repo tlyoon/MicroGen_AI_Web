@@ -2746,6 +2746,20 @@
       "environment": "Yoga6 Windows isolated bootstrap and protected GitHub inventory concurrency fault injection, without remote GitHub writes or provider sends.",
       "retry_policy": "Treat added, closed or rebased PRs as no-write recheck next cycle. Never replay an uncertain head-pinned refresh. For stable identities require existing exact-head authorizations, durable single-use claim and protected CI.",
       "enabled": true
+    },
+    {
+      "id": "YOGA6_PROTECTED_NATIVE_CONVERGENCE_20261207",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "CODEX_NATIVE_INTEGRATOR_REQUIRES_GUARDED_REFRESH",
+      "mechanism": "RECONCILE_VERIFIED_PROTECTED_MAIN_AND_NATIVE_PACKAGE_BEFORE_DISPATCH",
+      "classification": "PROTECTED_MAIN_AND_INSTALLED_NATIVE_PACKAGE_DIVERGENCE",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Enrolled owner and exact native bytes, disabled legacy task, idle workers, clean owner Git, strict protected main, exact merged PR tree and Windows CI, existing source review and native dependency pins.",
+      "verification_test": "tests/test_yoga6_native_reconcile_v1.py::test_native_convergence_across_rebased_heads_and_inverted_merge_order",
+      "last_verified_date": "2026-12-07",
+      "environment": "Yoga6 Windows owner bootstrap and isolated Git, NTFS and transaction fault injection.",
+      "retry_policy": "Bound GitHub GET retries. Journal and verify the local cutover. Restore only known original native bytes or adopt an already completed fast-forward; leave uncertain states held. Do not repeat GitHub writes or authorize model or publication activity.",
+      "enabled": true
     }
   ]
 }

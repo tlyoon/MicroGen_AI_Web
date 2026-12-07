@@ -31,6 +31,12 @@ function Invoke-MicroGenNativeCapture {
   }
 }
 # END_NATIVE_CAPTURE_V1
+$reconciledMain=$env:MICROGEN_YOGA6_RECONCILED_MAIN
+if($reconciledMain -cnotmatch '\A[0-9a-f]{40}\z'){throw 'PROTECTED_NATIVE_BOOTSTRAP_REQUIRED'}
+$checkout=Invoke-MicroGenNativeCapture { & git -C $repo rev-parse HEAD }
+if($checkout.Exit -ne 0 -or ($checkout.Lines -join '') -cne $reconciledMain){
+  throw 'OWNER_SOURCE_MOVED_AFTER_NATIVE_RECONCILIATION'
+}
 # Repository-wide v7.1+ universal code-integration contract applies to Yoga6
 # as well as Dell/HP/other authorized Windows developer sessions.
 # Do not dispatch/merge/start a successor from an unverified policy checkout.
@@ -45,9 +51,9 @@ try {
   }
 }finally {Pop-Location}
 foreach($pair in @(
-  @($guard,'9CB501191A62DBAFA0F786CECF52FAE807425B7990BB4186E26C17FDCDF5E781'),
+  @($guard,'13FC53A9D546610BD20A9AAE7975317B72F1DD6BC3B7D0E5F2F8D7143ADB8CCE'),
   @($helper,'CCD03419AD63867944FA0264A4EA7AB784A2CF87A166611F035FBF6BC2AEEA75'),
-  @($integrator,'BAFE7B03F22614551BC68B0B4CE70A6BA16D8AADB7260A0E15A3C27943F511BC')
+  @($integrator,'B16C5217C0EFD63C21D6942C21068A1EF43633288155E1B2E4D8FD1271B76901')
 )){
   if(!(Test-Path -LiteralPath $pair[0] -PathType Leaf) -or (Get-FileHash -LiteralPath $pair[0] -Algorithm SHA256).Hash -cne $pair[1]){
     throw 'OWNER_PINNED_V12_PACKAGE_CHANGED'
@@ -66,6 +72,10 @@ try{
   $merge=@($mergeWitness.Lines)
   $mergeExit=$mergeWitness.Exit
   Add-Content -LiteralPath $log -Value (('MERGE rc='+$mergeExit+' ')+($merge -join ' ')) -Encoding UTF8
+  if($mergeExit -ne 0 -or ($merge -join ' ') -match '"status"\s*:\s*"CI_SERVICE_UNAVAILABLE"'){
+    Write-Output '{"status":"HELD","reason":"PROTECTED_INTEGRATION_UNAVAILABLE","action":"Check the merge log and allow the next scheduled cycle to re-observe the original state."}'
+    exit 2
+  }
   # The repo-wide PR inventory and contract verification must precede
   # another Codex or Selenium coding attempt on this native PC.
   # Behind/eligible PRs are reconciled through expected-head protected GitHub
@@ -75,7 +85,8 @@ try{
   $resumeExit=$resumeWitness.Exit
   if($resumeExit -ne 0){
     Add-Content -LiteralPath $log -Value ('UNIVERSAL_SESSION_BOOTSTRAP_HELD '+($resume -join ' ')) -Encoding UTF8
-    throw 'UNIVERSAL_SESSION_BOOTSTRAP_UNVERIFIED'
+    Write-Output '{"status":"HELD","reason":"UNIVERSAL_SESSION_BOOTSTRAP_UNVERIFIED","action":"Check the bootstrap witness and allow the next scheduled cycle to retry discovery."}'
+    exit 2
   }
   # Evidence-only anti-Zeno analysis of the ORIGINAL native owner record.
   # Repeated known transport holds stage a distinct engineering root cause;

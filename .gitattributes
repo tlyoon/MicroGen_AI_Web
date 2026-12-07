@@ -40,6 +40,8 @@ scripts/Run-Yoga6LongHorizonV8-Guard.ps1 -text
 scripts/Run-Yoga6LongHorizonV10-Guard.ps1 -text
 scripts/Yoga6ProtectedMergeAutoV1.py -text
 scripts/verified_git_integration_v1.py -text
+scripts/yoga6_native_reconcile_v1.py -text
+scripts/Refresh-MicroGenRegistryIntegrityPins.py -text
 tests/test_yoga6_v12_continuation_pin.py -text
 
 scripts/Finalize-Yoga6V12-AfterProtectedMergeV1.py -text

@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Move Yoga6 source-to-native convergence ahead of the mutable controller by verifying successive protected squash trees and journaling the guarded local transaction.",
+  "independent_test": "tests/test_yoga6_native_reconcile_v1.py",
+  "recovery_registry_id": "YOGA6_PROTECTED_NATIVE_CONVERGENCE_20261207",
+  "historical_reproduction": "The installed package passed its internal native hash checks after PR #755 and #756 but had drifted from protected main. The static PR #756 watcher repeatedly refused the final rebased head. PR #750 showed the same hold when PR #751 merged first.",
+  "scope": "Original Yoga6 account, paths, branch and idle workers with the legacy scheduled dispatch task disabled. Verify independent read-only GitHub main, strict branch protection, exact-head Windows jobs before merge, reviewed squash tree and the existing native pin graph. Journal the native replacement and forward-only source refresh before handing off to the existing controller.",
+  "fail_closed": "Require exact original native bytes, clean owner Git state, unique PR identity, source review and stable protected main. Preserve unknown state for review. Bound retries to read-only evidence and keep the independent integration and dispatch authorities in their existing controller.",
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false
+}
