@@ -2704,6 +2704,20 @@
       "environment": "Yoga6 Windows source selector and isolated real Git conversion regression without model or remote writes.",
       "retry_policy": "Treat protected Git blobs as authoritative. Permit only proven CRLF checkout conversion under clean pinned main; otherwise hold. Never change source, approval, or native files; require independent tests, protected CI, and guarded deployment.",
       "enabled": true
+    },
+    {
+      "id": "YOGA6_SOURCE_PINNED_FRONTIER_REPLENISHMENT_20261207",
+      "match_type": "yoga6_dev_code_supervisor",
+      "signature": "YOGA6_REVIEWED_G2G3_REQUIREMENTS_NOT_INCLUDED_IN_FINITE_TASK_POLICY",
+      "mechanism": "VERIFY_ADDITIONAL_SOURCE_PINNED_REQUIREMENT_FAMILIES_WITH_MUTATION_QA",
+      "classification": "REVIEWED_G2G3_REQUIREMENTS_WITHOUT_EXECUTABLE_AUTO_DISCOVERY",
+      "handler": "NORMAL_YOGA6_BOUNDED_SOURCE_CODE_DISPATCH",
+      "preconditions": "Exact clean protected main, existing reviewed G2/G3 manifest and frozen base, two independently pinned source/baseline families, no altered approval or student publication. Only specific typed fault probes and one isolated task.",
+      "verification_test": "tests/test_development_yoga6_frontier_replenishment_v1.py::test_negative_faults_escape_original_tests_and_trigger_independent_oracle",
+      "last_verified_date": "2026-12-07",
+      "environment": "Yoga6 Windows isolated real pytest mutation witnesses and protected source review with no model sends.",
+      "retry_policy": "Do not make up tasks on exhaustion. Require healthy and red independent QA, exact source pins, distinct target, clean protected owner and bounded claim; normal CI and guarded merge. Unreviewed families and absent academic evidence stay held.",
+      "enabled": true
     }
   ]
 }

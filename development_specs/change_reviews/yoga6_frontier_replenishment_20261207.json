@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Repair a repeatedly exhausted fixed Yoga6 Codex task selector by admitting additional source-pinned G2/G3 technical requirement families through independent mutation witnesses, while distinguishing genuine reviewed-scope completion from an operational error.",
+  "independent_test": "tests/test_development_yoga6_frontier_replenishment_v1.py",
+  "recovery_registry_id": "YOGA6_SOURCE_PINNED_FRONTIER_REPLENISHMENT_20261207",
+  "historical_reproduction": "After protected PRs #744, #749, #751 and #752 the reviewed dynamic policy covered only two ordered-alignment and two set-coverage profiles; all genuine gaps were integrated and the selector repeatedly returned NO_VERIFIED_UNRESOLVED_AUTOMATIC_REQUIREMENT. The Zeno governor staged passive rootcause receipts without creating eligible author work.",
+  "scope": "Append a reviewed schema-v3 technical frontier for G2 two-pass source provenance and G3 highlight-speech timing. Only exact frozen Git objects, a strict requirement grammar, controlled independent test templates and fault injection can produce a new Codex task; no arbitrary user-input test code. Separate truly complete scoped work from a recoverable error.",
+  "review_lineage": "Reviewed engineering requirements already in development_specs/g2g3_technical_requirement_rules_v1.json, frozen baseline commit 75ecb49f5dda85e6b53996c27ad223c0909fe17d, and source-only G2/G3 tests. A valid candidate must fail its injected mutant while the original tests remain green.",
+  "fail_closed": "Do not relax budgets or original source hashes. Reject unsafe source/test/flags/review base, dirty trees, duplicate target or changed code. Preserve academic G2 and G3 review gates and prohibited publication/paid fallback. A genuinely exhausted scope never authorizes invented model work.",
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false
+}
