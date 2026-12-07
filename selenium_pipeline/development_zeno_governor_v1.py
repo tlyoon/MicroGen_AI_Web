@@ -16,6 +16,7 @@ import re
 import uuid
 
 from .recovery_registry import lookup_mechanism
+from .development_zeno_live_code_v1 import read_live_dispatch, DispatchEvidenceHold
 
 KIND="global_checkpoint_handoff"
 SIGNATURE="REPEATED_CODE_DEVELOPMENT_BLOCKER_WITHOUT_VERIFIED_PROGRESS"
@@ -68,6 +69,7 @@ def _read_state(path):
         return {"schema_version":1,"seq":0,"last_event_hash":ZERO,
                 "last_signature":None,"last_strategy":None,
                 "repeat_count":0,"nonprogress_cycles":0,
+                "engineering_nonprogress_cycles":0,
                 "metric_campaign":None,"academic_high_water":{},
                 "strategies_attempted":{},"closed_objective_count":0}
     need(path.is_file() and not path.is_symlink()
@@ -81,6 +83,8 @@ def _read_state(path):
          and 0<=state["repeat_count"]<=MAX_STREAK
          and type(state.get("nonprogress_cycles")) is int
          and 0<=state["nonprogress_cycles"]<=MAX_STREAK
+         and type(state.get("engineering_nonprogress_cycles",0)) is int
+         and 0<=state.get("engineering_nonprogress_cycles",0)<=MAX_STREAK
          and type(state.get("academic_high_water")) is dict
          and type(state.get("strategies_attempted")) is dict,
          "CORRUPT_GOVERNOR_STATE")
@@ -153,6 +157,10 @@ def _blocker(summary):
              and HEX64.fullmatch(specified["trace_sha256"]),
              "UNTRUSTED_SOURCE_BLOCKER_SIGNATURE")
         return specified["kind"]+":"+specified["signature"]
+    if summary.get("status")=="CURRENT_PROTECTED_MAIN_DISPATCH_UNOBSERVED":
+        return "CURRENT_MAIN_CODE_CHECKPOINT_NOT_YET_VERIFIED"
+    if summary.get("live_engineering_reason")=="MODEL_FAILED":
+        return "CURRENT_REVIEWED_CODEX_MODEL_FAILED"
     if summary.get("status")=="AUTONOMOUS_CODE_CYCLE_HELD":
         return "AUTONOMOUS_CODE_CYCLE_HELD"
     for row in summary.get("jobs",[]):
@@ -205,8 +213,38 @@ def _progress(state,acceptance):
 
 def decide(summary,state,*,known_lookup=lookup_mechanism):
     """Strategy selection is a pure, bounded, dependency-aware decision."""
+    live=summary.get("engineering_dispatch")
+    if live is not None:
+        code_status=live["status"]
+        if code_status=="VERIFIED_TECHNICAL_SCOPE_EXHAUSTED":
+            return {"status":"REVIEWED_ENGINEERING_SCOPE_COMPLETE",
+                    "blocker":"NO_INDEPENDENTLY_VERIFIED_UNTESTED_SOURCE_GAP",
+                    "next":"NEW_REVIEWED_REQUIREMENT_OR_G2G3_ACCEPTANCE_EVIDENCE",
+                    "academic_acceptance":False}
+        if code_status=="INTEGRATED":
+            return {"status":"CODE_INTEGRATED_ACADEMIC_ACCEPTANCE_STILL_PENDING",
+                    "blocker":"NO_NEW_ACADEMIC_ACCEPTANCE_EVIDENCE",
+                    "source_task":live.get("task_id"),"academic_acceptance":False}
+        if code_status in ("DRY_RUN_ELIGIBLE","PROCESS_STARTED",
+                           "POSTWORKER_PROMOTION_PENDING", "MODEL_EXITED",
+                           "MODEL_INTENT", "CLAIM_INTENT",
+                           "REMOTE_TASK_CLAIM_VERIFIED",
+                           "DRY_RUN_SETTLEMENT_READY",
+                           "DRY_RUN_POSTWORKER_RECONCILIATION_REQUIRED",
+                           "WAIT_FRESH_APPROVED_TASK"):
+            return {"status":"REVIEWED_CODE_TASK_IN_PROGRESS",
+                    "blocker":"CODE_TASK_AWAITING_VERIFIED_NEXT_PHASE",
+                    "source_task":live.get("task_id"),"academic_acceptance":False}
     reason=_blocker(summary)
     count=state["repeat_count"]
+    if summary.get("status")=="CURRENT_PROTECTED_MAIN_DISPATCH_UNOBSERVED":
+        if count>=4:
+            return {"status":"ARCHITECTURAL_ROOT_CAUSE_ESCALATION",
+                    "blocker":reason,
+                    "next":"VERIFY_CURRENT_SOURCE_CODE_DISPATCH_CHECKPOINT_OR_REPAIR",
+                    "no_identical_strategy_replay":True}
+        return {"status":"WAIT_CURRENT_MAIN_DISPATCH_CHECKPOINT",
+                "blocker":reason,"academic_acceptance":False}
     nonprogress=state["nonprogress_cycles"]
     if reason == "YOGA6_CERTIFIED_SOURCE_AWAITING_AUTHORIZED_DISPATCH":
         return {"status":"HELD", "blocker":reason,
@@ -285,6 +323,25 @@ def observe(*,state_dir,summary,main_sha,known_lookup=lookup_mechanism,
     path=root/STATE_NAME
     state=_read_state(path)
     _verify_last_event(root,state)
+    engineering=summary.get("engineering_dispatch")
+    engineering_moved=False
+    if engineering is not None:
+        need(type(engineering) is dict and
+             type(engineering.get("status")) is str and
+             engineering.get("main_sha")==main_sha and
+             type(engineering.get("evidence_sha256")) is str and
+             HEX64.fullmatch(engineering["evidence_sha256"]) and
+             engineering.get("academic_progress") is False and
+             engineering.get("student_publication_authorized") is False,
+             "ENGINEERING_PROGRESS_WITHOUT_SOURCE_RECEIPT")
+        if engineering["status"]=="INTEGRATED":
+            engineering_moved=(state.get("last_engineering_integrated_sha256")
+                               != engineering["evidence_sha256"])
+            if engineering_moved:
+                state["last_engineering_integrated_sha256"]=engineering["evidence_sha256"]
+    if engineering is not None:
+        state["engineering_nonprogress_cycles"] = (0 if engineering_moved else
+            min(MAX_STREAK,state.get("engineering_nonprogress_cycles",0)+1))
     verified=_verified_academic(summary)
     moved=_progress(state,verified)
     reason=_blocker(summary)
@@ -300,12 +357,16 @@ def observe(*,state_dir,summary,main_sha,known_lookup=lookup_mechanism,
     action=decide(summary,state,known_lookup=known_lookup)
     work=_stage_work(root,main_sha,action,state)
     event={"blocker_signature":reason,"academic_progress_delta":bool(moved),
+           "engineering_progress_delta":bool(engineering_moved),
+           "engineering_nonprogress_cycles":state.get("engineering_nonprogress_cycles",0),
            "academic_high_water":state["academic_high_water"],
            "repeat_count":state["repeat_count"],
            "nonprogress_cycles":state["nonprogress_cycles"],
            "decision":action,"source_main_sha":main_sha,
            "root_cause_work_item":work,"new_model_sends":0,
            "student_publication_authorized":False}
+    if engineering is not None:
+        event["engineering_code_evidence"] = engineering
     if action["status"]=="AUTO_REUSE_REGISTERED_REPAIR":
         if verified_known_dispatch is None:
             # A registry lookup is NOT execution or resolution evidence.
@@ -333,6 +394,10 @@ def observe(*,state_dir,summary,main_sha,known_lookup=lookup_mechanism,
     _atomic_json(path,state)
     return {"schema_version":1,"status":action["status"],
             "source_main_sha":main_sha,"progress_verified":bool(moved),
+            "engineering_progress_verified":bool(engineering_moved),
+            "engineering_code_status":engineering.get("status") if engineering else None,
+            "engineering_nonprogress_cycles":state.get("engineering_nonprogress_cycles",0),
+            "academic_nonprogress_cycles":state["nonprogress_cycles"],
             "high_water":state["academic_high_water"],
             "nonprogress_cycles":state["nonprogress_cycles"],
             "repeat_count":state["repeat_count"],
@@ -405,6 +470,45 @@ def owner_observation(*,state_dir,owner_ledger,repo):
         # Historical repair already attempted, and native owner explicitly
         # attests that there is no preserved source eligible for its reuse.
         summary["known_repair_exhausted"]=True
+    # The run-13 owner ledger is immutable historical evidence, not the live
+    # selector state. Read the independently hash-verified, current-main Codex
+    # dispatch ledger before classifying this engineering cycle. G2/G3
+    # academic acceptance remains entirely separate.
+    try:
+        live = read_live_dispatch(root, head)
+    except DispatchEvidenceHold as exc:
+        raise RecoveryAuditHold(str(exc)) from exc
+    if live is None and (root/"reviewed_next_task_v1"/
+                         "reviewed_codex_dispatch_v1.sqlite3").is_file():
+        # Distinguish the short guarded-main cutover window from a repeated
+        # failure in immutable run-13 history; the new selector has not yet
+        # emitted a checkpoint bound to this protected main revision.
+        summary["status"]="CURRENT_PROTECTED_MAIN_DISPATCH_UNOBSERVED"
+        summary["historical_owner_state"]=last["state"]
+        for name in ("registered_blocker", "known_repair_exhausted",
+                     "verified_dispatch_hold"):
+            if name in summary:
+                summary["historical_" + name]=summary.pop(name)
+    if live is not None:
+        if live["status"] == "INTEGRATED":
+            # A ledger row is not enough to assert integrated GitHub source.
+            # Confirm its attested target really exists in protected main.
+            git("cat-file", "-e", f"{head}:{live['target']}")
+        summary["engineering_dispatch"] = live
+        summary["historical_owner_state"] = last["state"]
+        # The old transport failure remains in its verified original journal,
+        # but must not masquerade as the *current* code-development blocker.
+        for name in ("registered_blocker", "known_repair_exhausted",
+                     "verified_dispatch_hold"):
+            if name in summary:
+                summary["historical_" + name] = summary.pop(name)
+        if live["status"].startswith("HELD") or live["status"]=="MODEL_FAILED":
+            summary["status"] = "AUTONOMOUS_CODE_CYCLE_HELD"
+            summary["live_engineering_reason"] = (
+                "MODEL_FAILED" if live["status"]=="MODEL_FAILED"
+                else live.get("reason"))
+        else:
+            summary["status"] = "VERIFIED_CURRENT_CODE_DISPATCH_EVIDENCE"
     result=observe(state_dir=root,summary=summary,main_sha=head)
     if "verified_dispatch_hold" in summary:
         result["dispatch_handoff"] = summary["verified_dispatch_hold"]
