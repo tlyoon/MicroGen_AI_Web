@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Make the persistent Yoga6 bootstrap distinguish harmless read-only Git IDE polling from real Git writers before transactional native convergence.",
+  "independent_test": "tests/test_yoga6_native_readonly_git_idle_v1.py",
+  "recovery_registry_id": "YOGA6_BOOTSTRAP_READONLY_GIT_IDLE_20261207",
+  "historical_reproduction": "On 7 Dec 2026 at 18:59 MYT the first one-time enrollment of PR #758's protected native reconciler held with LEGACY_TASK_ENABLED_OR_OWNER_WORKER_ACTIVE after the old task had been disabled. The independent exact PowerShell witness returned ACTIVE because an unrelated IDE spawned git -c safe.bareRepository=explicit -c core.hooksPath=NUL -c core.fsmonitor=false rev-parse --verify --quiet HEAD. All seven native files and the clean owner were still on the verified baseline. The failed staged bootstrap was archived and the prior V12 schedule restored.",
+  "scope": "Recognize only an anchored executable identity and bounded non-mutating Git subcommands with supported Git global options as idle. Keep actual git commit, add, fetch, push, reset, merge, checkout, malformed/unreadable process records, Codex exec workers and old PR watcher tasks as installation blockers. Append a specialized reviewed recovery rule under the existing protected-main native convergence mechanism; preserve the independently verified strict source/CI/integrity/release journal gates.",
+  "fail_closed": "Do not globally ignore git.exe or use absence of one git poll as evidence of permission for unverified source writes. Recheck owner SHA, clean index, native hashes, GitHub main, strict protected CI and idle workers before replacement and fast-forward. No model sends, paid fallback or student publication are permitted by this repair.",
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false
+}
