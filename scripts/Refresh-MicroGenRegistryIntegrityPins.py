@@ -17,6 +17,7 @@ RUNNER="scripts/Invoke-Yoga6LongHorizonCodexAutoV8.ps1"
 GUARD="scripts/Run-Yoga6LongHorizonV8-Guard.ps1"
 V10="scripts/Run-Yoga6LongHorizonV10-Guard.ps1"
 V12="scripts/Run-Yoga6V12AutonomousController.ps1"
+HELPER="scripts/Yoga6ProtectedMergeAutoV1.py"
 HEX=re.compile(r"[0-9A-Fa-f]{64}\Z")
 PIN_PATTERN=re.compile(r'(?m)^CI_REGISTRY_SHA = "([a-f0-9]{64})"$')
 EDGES=(
@@ -24,6 +25,7 @@ EDGES=(
     (INTEGRATOR,(RUNNER,GUARD,V12)),
     (RUNNER,(GUARD,)),
     (GUARD,(V10,V12)),
+    (HELPER,(V12,)),
 )
 # Match the actual native PowerShell operand, never an unrelated hash in
 # a comment, immutable receipt or provider safety proof.
@@ -36,6 +38,7 @@ LOCATORS={
     (RUNNER,GUARD):r"\(Get-FileHash -LiteralPath \$runner -Algorithm SHA256\)\.Hash -cne '([A-F0-9]{64})'",
     (GUARD,V10):r"(?m)^\$expected = '([A-F0-9]{64})'$",
     (GUARD,V12):r"@\(\$guard,'([A-F0-9]{64})'\)",
+    (HELPER,V12):r"@\(\$helper,'([A-F0-9]{64})'\)",
 }
 
 class IntegrityHold(ValueError):pass
@@ -211,6 +214,7 @@ def sync(repo,*,allow_existing=False):
     now_guard=sha(read(repo,GUARD))
     for consumer in (V10,V12):
         _replace_pin(repo,GUARD,consumer,now_guard)
+    _replace_pin(repo,HELPER,V12,sha(read(repo,HELPER)))
     result=check(repo)
     result["new_reviewed_registry_rules"]=added
     return result

@@ -69,6 +69,10 @@ class Held(RuntimeError):
         self.action = action
 
 
+class GitHubReadUnavailable(Held):
+    pass
+
+
 def need(condition, reason, action="Inspect the failed protected source witness before the next cycle."):
     if not condition:
         raise Held(reason, action)
@@ -130,12 +134,12 @@ class GitHub:
                 message = (result.stdout + result.stderr).lower()
                 denied = re.search(rb"http (401|403|404)", message)
                 if denied and b"rate limit" not in message:
-                    raise Held("GITHUB_READ_ACCESS_REQUIRED",
-                               f"Restore owner read access to {resource} and rerun.")
+                    raise GitHubReadUnavailable("GITHUB_READ_ACCESS_REQUIRED",
+                                                f"Restore owner read access to {resource} and rerun.")
             if attempt < 2:
                 self.sleep(2 ** attempt)
-        raise Held("GITHUB_READ_RETRY_NEXT_CYCLE",
-                   "Allow the scheduled cycle to retry the read when GitHub is reachable.")
+        raise GitHubReadUnavailable("GITHUB_READ_RETRY_NEXT_CYCLE",
+                                    "Allow the scheduled cycle to retry the read when GitHub is reachable.")
 
     def main(self):
         branch = self.get("branches/main")
@@ -588,6 +592,43 @@ class Reconciler:
         need(self.git.owner() == target, "OWNER_CHANGED_BEFORE_CONTROLLER_START")
         self.stable(target)
 
+    def local_check(self):
+        """Verify the already-enrolled local package without GitHub authority."""
+        _, current = self.journal.last("COMPLETE")
+        need(current is not None and self.journal.last("PREPARED")[1] is None,
+             "OFFLINE_LOCAL_PACKAGE_RECONCILIATION_REQUIRED")
+        baseline = current["target"]
+        old = self.release(baseline)
+        need(hashes(old) == current["after"] and self.git.owner() == baseline,
+             "OFFLINE_LOCAL_BASELINE_CHANGED")
+        self.exact(old)
+        return {"status": "LOCAL_NATIVE_PACKAGE_INTEGRITY_VERIFIED", "last_enrolled_sha": baseline}
+
+
+def reconcile_with_read_circuit(reconciler, *, clock=time.time):
+    journal = reconciler.journal
+    _, previous = journal.last("GITHUB_READ_CIRCUIT")
+    if not previous or clock() >= previous["retry_after_epoch"]:
+        try:
+            target = reconciler.reconcile()
+            reconciler.before_dispatch(target)
+        except GitHubReadUnavailable as error:
+            count = min((previous or {}).get("failures", 0) + 1, 7)
+            previous = {"failures": count, "reason": str(error),
+                        "retry_after_epoch": int(clock()) + min(300 * 2 ** (count - 1), 3600)}
+            journal.record("GITHUB_READ_CIRCUIT", previous)
+        else:
+            if previous:
+                journal.record("GITHUB_READ_CIRCUIT", None)
+            return target, None
+    # Previously proven local package checks remain usable during the outage.
+    # The prior SHA cannot qualify the controller for live dispatch.
+    try:
+        local = reconciler.local_check()
+    except (Held, OSError, ValueError, subprocess.SubprocessError) as error:
+        local = {"status": "LOCAL_EVIDENCE_HELD", "reason": str(error) if isinstance(error, Held) else type(error).__name__}
+    return None, report("HELD", reason=previous["reason"], github_read_circuit=previous, local_evidence=local)
+
 
 def run_ps(script):
     result = invoke([PS, "-NoProfile", "-NonInteractive", "-Command", script])
@@ -619,7 +660,7 @@ def require_idle():
         " ($_.Name -in @('powershell.exe','pwsh.exe','python.exe','pythonw.exe') -and"
         "  $_.CommandLine -match ($cutover + '|Run-Yoga6V12AutonomousController[.]ps1|Run-Yoga6LongHorizonV12-Guard[.]ps1|"
         "Invoke-Yoga6LongHorizonCodexAutoV7[.]ps1|Yoga6ProtectedMergeAutoV1[.]py|verified_git_integration_v1[.]py|"
-        "development_yoga6_next_task_v1|"
+        "development_yoga6_next_task_v1|development_yoga6_controller_v12|"
         "guarded_native_cutover[.]py'))) });"
         "if($processes.Count -gt 0){'ACTIVE'}else{'IDLE'}"
     )
@@ -669,8 +710,12 @@ def owner_cycle(args, github):
                 reconciler.enroll(args.enroll)
                 print(encode(report("NATIVE_BOOTSTRAP_ENROLLED", main_sha=args.enroll)), flush=True)
                 return 0
-            target = reconciler.reconcile()
-            reconciler.before_dispatch(target)
+            target, hold = reconcile_with_read_circuit(reconciler)
+            if hold is not None:
+                if journal.last("HELD")[1] != hold:
+                    journal.record("HELD", hold)
+                print(encode(hold), flush=True)
+                return 2
             print(encode(report("NATIVE_AND_OWNER_SOURCE_CONVERGED", main_sha=target)), flush=True)
             if args.converge_only:
                 return 0

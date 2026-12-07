@@ -9,6 +9,7 @@ import stat
 import subprocess
 
 from . import development_academic_handoff_v6 as v6
+from .development_session_bootstrap_v2 import GitHubDiscoveryUnavailable
 from .recovery_registry import lookup_mechanism
 
 COMPONENTS = ("staged_work", "manifest", "one_send_ledger", "saved_reply",
@@ -146,6 +147,8 @@ def prepare(spec, checkout, state):
                                for key in ("git_base", "frontier_head")),
                        "Malformed original SHA or job in owner handoff")
             entries.append((ident, frontier, files[ident], pins, admit(frontier, files[ident], pins, checkout)))
+        except GitHubDiscoveryUnavailable:
+            raise
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
             code = exc.code if isinstance(exc, v6.Hold) else "ORIGINAL_EVIDENCE_UNVERIFIED"
             holds[ident] = hold(code, str(exc))

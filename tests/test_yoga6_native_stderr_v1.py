@@ -98,12 +98,11 @@ Write-Output 'CLEAN_CAPTURE_VERIFIED'
             self.assertIn("CLEAN_CAPTURE_VERIFIED",out.stdout)
     def test_original_scheduler_uses_helper_for_all_native_calls(self):
         text=CONTROLLER.read_text("utf8")
-        for key in ("$mergeWitness=Invoke-MicroGenNativeCapture",
-                    "$continuationWitness=Invoke-MicroGenNativeCapture",
-                    "$zenoWitness=Invoke-MicroGenNativeCapture"):
+        for key in ("$checkout=Invoke-MicroGenNativeCapture",
+                    "$witness=Invoke-MicroGenNativeCapture",
+                    "-m selenium_pipeline.development_yoga6_controller_v12"):
             self.assertIn(key,text)
-        self.assertNotIn("$continuation=@(& powershell.exe",text)
-        self.assertIn("if($continuationExit -ne 0){exit $continuationExit}",text)
+        self.assertIn("if($witness.Exit -ne 0){exit $witness.Exit}",text)
     def test_scheduler_repo_module_resolution_is_independent_of_windows_cwd(self):
         original=CONTROLLER.read_text("utf8")
         self.assertIn("Push-Location -LiteralPath $repo", original)
@@ -114,7 +113,7 @@ $ErrorActionPreference='Stop'
 $repo='%s'
 Push-Location -LiteralPath $repo
 try {
-  & '%s' -B -c 'import selenium_pipeline.development_zeno_governor_v1'
+  & '%s' -B -c 'import selenium_pipeline.development_yoga6_controller_v12'
   if($LASTEXITCODE -ne 0) { throw 'MODULE_NOT_FOUND_FROM_SCHEDULER_CWD' }
 } finally { Pop-Location }
 Write-Output 'MODULE_PATH_SCOPING_VERIFIED'

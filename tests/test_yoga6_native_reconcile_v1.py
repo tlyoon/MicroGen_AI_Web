@@ -56,6 +56,9 @@ def history(tmp_path_factory):
                                         "scripts/Run-Yoga6LongHorizonV10-Guard.ps1"}
     for name in sources:
         put(remote, name, (SOURCE / name).read_bytes())
+    from tests.test_registry_pin_dependency_graph import registry_with_room_for_one_fixture_rule
+
+    put(remote, reconcile.REGISTRY, registry_with_room_for_one_fixture_rule(SOURCE / reconcile.REGISTRY))
     put(remote, TEST, b"assert 0 == 0\n")
     put(remote, REVIEW, json.dumps({"schema_version": 1, "kind": "new_capability",
                                    "summary": "fixture initial runtime", "independent_test": TEST}).encode())
@@ -440,4 +443,5 @@ def test_registry_handler_and_scheduler_order():
     assert lookup_mechanism("yoga6_dev_code_supervisor", "CODEX_NATIVE_INTEGRATOR_REQUIRES_GUARDED_REFRESH") == reconcile.MECHANISM
     script = (SOURCE / reconcile.CONTROLLER).read_text("utf8")
     assert script.index("PROTECTED_NATIVE_BOOTSTRAP_REQUIRED") < script.index("OWNER_PINNED_V12_PACKAGE_CHANGED")
-    assert script.index("OWNER_SOURCE_MOVED_AFTER_NATIVE_RECONCILIATION") < script.index("$mergeWitness=")
+    assert script.index("OWNER_SOURCE_MOVED_AFTER_NATIVE_RECONCILIATION") < script.index("$witness=")
+    assert script.index("$mutex.WaitOne(0)") < script.index("$witness=")

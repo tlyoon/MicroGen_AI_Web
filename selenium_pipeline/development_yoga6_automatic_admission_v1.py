@@ -351,32 +351,26 @@ def pytest_cases(root, paths, env, label):
     return len(cases), failed
 
 
-def audit_reviewed_tree(repo, main, candidate, options):
-    """Check the frozen set-coverage basis and account for later direct tests."""
-    base = candidate.reviewed_base
+def _inventory_git(repo, *args, grep=False):
+    proc = subprocess.run(["git", *args], cwd=repo, capture_output=True, timeout=30)
+    hold_unless(proc.returncode in ((0, 1) if grep else (0,)),
+                "REVIEW_BASE_OR_TEST_INVENTORY_UNVERIFIED")
+    return proc.stdout
+
+
+def direct_coverage_tests(repo, main, module):
+    """Find actual importers of the independently reviewed source unit."""
     hold_unless(type(main) is str and COMMIT.fullmatch(main), "MAIN_SHA_UNVERIFIED")
-
-    def git(*args, grep=False):
-        proc = subprocess.run(["git", *args], cwd=repo, capture_output=True, timeout=30)
-        hold_unless(proc.returncode in ((0, 1) if grep else (0,)),
-                    "REVIEW_BASE_OR_TEST_INVENTORY_UNVERIFIED")
-        return proc.stdout
-
-    git("merge-base", "--is-ancestor", base, main)
-    candidate.read_inputs(lambda path: git("cat-file", "blob", f"{base}:{path}"))
     test_dirs = ("tests", "selenium_pipeline/tests")
-    changed = set(git("diff", "--no-ext-diff", "--name-only", "-z", "--diff-filter=ACMRT",
-                      base, main, "--", *test_dirs).decode().split("\0"))
-    module = Path(candidate.task["source"]).stem
-    references = git("grep", "--full-name", "-lzaF", "-e", f"selenium_pipeline.{module}",
-                     "-e", "compare_" + module[:-3], main, "--",
-                     *(f":(glob){path}/**/test_*.py" for path in test_dirs), grep=True)
+    references = _inventory_git(repo, "grep", "--full-name", "-lzaF", "-e", f"selenium_pipeline.{module}",
+                                "-e", "compare_" + module[:-3], main, "--",
+                                *(f":(glob){path}/**/test_*.py" for path in test_dirs), grep=True)
     # Git grep finds literal names in review manifests/fault-injection tests
     # as well as executable imports. Treat only runtime imports as direct
     # independent test coverage; otherwise a new reviewed architecture test
     # falsely blocks all future tasks for the named requirement.
     def runtime_imports(path):
-        contents = git("cat-file", "blob", f"{main}:{path}")
+        contents = _inventory_git(repo, "cat-file", "blob", f"{main}:{path}")
         try:
             syntax = ast.parse(contents.decode("utf-8-sig"), filename=path)
         except (UnicodeError, SyntaxError) as exc:
@@ -394,15 +388,25 @@ def audit_reviewed_tree(repo, main, candidate, options):
                     return True
         return False
 
-    direct_tests = {path for entry in references.decode().split("\0") if entry
-                    for path in (entry.removeprefix(main + ":"),)
-                    if runtime_imports(path)}
+    return {path for entry in references.decode().split("\0") if entry
+            for path in (entry.removeprefix(main + ":"),) if runtime_imports(path)}
+
+
+def audit_reviewed_tree(repo, main, candidate, options):
+    """Check the frozen set-coverage basis and account for later direct tests."""
+    base = candidate.reviewed_base
+    hold_unless(type(main) is str and COMMIT.fullmatch(main), "MAIN_SHA_UNVERIFIED")
+    _inventory_git(repo, "merge-base", "--is-ancestor", base, main)
+    candidate.read_inputs(lambda path: _inventory_git(repo, "cat-file", "blob", f"{base}:{path}"))
+    changed = set(_inventory_git(repo, "diff", "--no-ext-diff", "--name-only", "-z", "--diff-filter=ACMRT",
+                                 base, main, "--", "tests", "selenium_pipeline/tests").decode().split("\0"))
+    direct_tests = direct_coverage_tests(repo, main, Path(candidate.task["source"]).stem)
     oracles = {row.task["target"]: row.target_body for row in options
                if row.task["source"] == candidate.task["source"]}
     prior = {}
     for path in sorted((direct_tests | oracles.keys()) & changed - candidate.inputs.keys()):
         hold_unless(path in oracles, "UNREVIEWED_SET_COVERAGE_TEST")
-        body = git("cat-file", "blob", f"{main}:{path}")
+        body = _inventory_git(repo, "cat-file", "blob", f"{main}:{path}")
         hold_unless(body == oracles[path], "TARGET_BYTES_UNREVIEWED")
         if path != candidate.task["target"]:
             prior[path] = body

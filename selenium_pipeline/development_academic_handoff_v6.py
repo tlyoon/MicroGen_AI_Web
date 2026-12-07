@@ -127,6 +127,20 @@ def _pinned_file(path: Path, size: int, expected: str, description: str) -> None
             and digest(path.read_bytes()) == expected, description)
 
 
+def original_git_metadata(originals: Path, job_repo: Path) -> Path:
+    git_path = _under(job_repo, job_repo / ".git")
+    if git_path.is_file():
+        require(git_path.stat().st_size <= 4096, "Unbounded original worktree Git pointer")
+        line = git_path.read_text(encoding="utf8").strip()
+        require(line.startswith("gitdir: "), "Invalid original worktree Git pointer")
+        metadata = _under(originals, (job_repo / line[8:]).resolve())
+        relative_common = _under(metadata, metadata / "commondir")
+        if relative_common.is_file():
+            require(relative_common.stat().st_size <= 4096, "Unbounded original worktree common path")
+            _under(originals, (metadata / relative_common.read_text(encoding="utf8").strip()).resolve())
+    return git_path
+
+
 def _receipt(frontier: Frontier, sha: str) -> tuple[dict, list]:
     candidates = sorted(frontier.acceptance.glob("*.json"))
     require(len(candidates) <= 64, "Too many scheduler receipts for bounded intake")
@@ -233,17 +247,7 @@ def admit(*, frontier: Frontier, work_file: Path, checkout: Checkout,
     job_repo = _under(frontier.originals, historical_export or declared_repo)
     test = _under(job_repo, job_repo / original["test"])
     _under(job_repo, job_repo / original["target"])
-    git_path = _under(job_repo, job_repo / ".git")
-    if git_path.is_file():
-        require(git_path.stat().st_size <= 4096, "Unbounded original worktree Git pointer")
-        line = git_path.read_text(encoding="utf8").strip()
-        require(line.startswith("gitdir: "), "Invalid original worktree Git pointer")
-        metadata = _under(frontier.originals, (job_repo / line[8:]).resolve())
-        relative_common = _under(metadata, metadata / "commondir")
-        if relative_common.is_file():
-            require(relative_common.stat().st_size <= 4096, "Unbounded original worktree common path")
-            _under(frontier.originals,
-                   (metadata / relative_common.read_text(encoding="utf8").strip()).resolve())
+    original_git_metadata(frontier.originals, job_repo)
     test_sha = work["independent_test_sha256"]
     require(test_sha == original["test_sha256"], "Original independent test pin differs")
     _pinned_file(test, 11_999, test_sha, "Original independent test bytes changed")

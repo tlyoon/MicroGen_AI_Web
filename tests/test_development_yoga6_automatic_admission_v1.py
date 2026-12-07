@@ -491,9 +491,9 @@ def test_postworker_rejects_arbitrary_test_and_changed_approval(exhausted):
         postworker.trusted_test_only(candidate.task, evidence, arbitrary, automatic=candidate)
     with pytest.raises(ContinuityHold, match="STAGED_APPROVAL_CHANGED"):
         fx.discover.restore(candidate.task["id"], {**evidence, "main_sha": "0" * 40})
-    postworker.reserve_automatic_write(fx.path, candidate.task, evidence, "pr", {"head": fx.main})
+    postworker.reserve_write(fx.path, candidate.task, evidence, "pr", {"head": fx.main})
     with pytest.raises(ContinuityHold, match="UNCERTAIN_NO_REPLAY"):
-        postworker.reserve_automatic_write(fx.path, candidate.task, evidence, "pr", {"head": fx.main})
+        postworker.reserve_write(fx.path, candidate.task, evidence, "pr", {"head": fx.main})
 
 
 def test_automatic_pr_waits_for_exact_ci_and_never_replays_uncertain_merge(exhausted, monkeypatch):

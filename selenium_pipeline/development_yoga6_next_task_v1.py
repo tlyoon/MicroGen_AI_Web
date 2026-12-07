@@ -18,7 +18,7 @@ from .development_five_gates_v1 import (
     ContinuityHold, REPO, compare_contract, git, global_claim_ref, require,
 )
 from .development_global_task_claim_v1 import reserve_task
-from .development_session_bootstrap_v2 import gh_api
+from .development_session_bootstrap_v2 import GitHubDiscoveryUnavailable, gh_api
 from .development_yoga6_automatic_admission_v1 import (
     Discovery, PREFIX as AUTOMATIC_HOLD_PREFIX, audit_reviewed_tree,
 )
@@ -419,17 +419,23 @@ def select_and_dispatch(*, ledger, main, parent, catalog, approvals, settlements
     ledger.transition(task_id, "CLAIM_VERIFIED", "MODEL_INTENT", intent, day=charge[0])
     recheck()
 
+    start_sha = None
+
     def started(pid):
+        nonlocal start_sha
         require(type(pid) is int and pid > 0, "CODEX_PROCESS_START_UNVERIFIED")
-        ledger.transition(task_id, "MODEL_INTENT", "PROCESS_STARTED", {**intent,
-                          "status": "PROCESS_STARTED", "pid": pid})
+        start = {**intent, "status": "PROCESS_STARTED", "pid": pid}
+        ledger.transition(task_id, "MODEL_INTENT", "PROCESS_STARTED", start)
+        start_sha = sha(encode(start))
 
     terminal = launch(selected, worktree, started)
     require(type(terminal.get("exit")) is int and matches(SHA256, terminal.get("log_sha256")),
             "CODEX_PROCESS_OUTCOME_UNVERIFIED")
     passed = terminal["exit"] == 0 and matches(SHA256, terminal.get("result_sha256"))
     status = "MODEL_EXITED" if passed else "MODEL_FAILED_OR_UNCERTAIN_NO_REPLAY"
-    result = outcome(status, task_id=task_id, main_sha=main, worktree=str(worktree), **proof, **terminal)
+    require(start_sha is not None, "CODEX_PROCESS_START_UNVERIFIED")
+    result = outcome(status, task_id=task_id, main_sha=main, worktree=str(worktree),
+                     worker_start_sha256=start_sha, **proof, **terminal)
     ledger.transition(task_id, "PROCESS_STARTED", status, result)
     return result
 
@@ -626,6 +632,8 @@ def verify_native_settlement(integrator, repo, main):
     except subprocess.CalledProcessError as exc:
         report = json.loads(exc.output)
         reason = str(report.get("reason", "missing protected integration evidence"))[:500]
+        if reason.startswith("GitHub read unavailable"):
+            raise GitHubDiscoveryUnavailable("GITHUB_DISCOVERY_UNAVAILABLE") from exc
         raise ContinuityHold("CODEX_PROTECTED_SETTLEMENT_HELD: " + reason) from exc
     require(settlement.get("status") == "CERTIFIED_RUN13_SOURCE_SETTLEMENT"
             and settlement.get("main_sha") == main and settlement.get("historical_model_exit") == 1

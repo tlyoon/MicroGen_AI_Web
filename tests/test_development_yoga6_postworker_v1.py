@@ -124,6 +124,28 @@ def test_verified_existing_pr_never_creates_duplicate_or_starts_codex(facts):
     assert result["result_sha256"]==facts["result_sha256"]
 
 
+def test_manually_reviewed_task_cannot_write_when_windows_ci_is_withheld(tmp_path, monkeypatch, facts):
+    api = Api(TASK, facts)
+    target = tmp_path / TASK["target"]
+    target.parent.mkdir(parents=True)
+    target.write_bytes(TASK_TEST)
+    log = tmp_path / (TASK["id"] + ".log")
+    log.write_bytes(b"original worker log")
+    facts.update(worktree=str(tmp_path), log_sha256=w.digest(log.read_bytes()))
+
+    def withheld(**_):
+        raise ValueError("Full offline suite (Windows, Python 3.12) pending")
+
+    def reject_write(*_args, **_kwargs):
+        pytest.fail("GitHub write before both Windows jobs passed")
+
+    monkeypatch.setattr(w, "inspect_exact_head", withheld)
+    monkeypatch.setattr(w, "execute", reject_write)
+    report = w.verify_or_prepare_pr(tmp_path, tmp_path, MAIN, TASK, facts, api=api)
+    assert report["status"] == "WAIT_EXACT_HEAD_WINDOWS_CI"
+    assert not list(tmp_path.glob("*.intent.json"))
+
+
 @pytest.mark.parametrize("tamper",["wrong_head","wrong_file","unreviewed_file","wrong_base","unreviewed_manifest"])
 def test_existing_pr_identity_or_review_cannot_be_bypassed(facts,tamper):
     api=Api(TASK,facts)

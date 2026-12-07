@@ -8,7 +8,6 @@ $root='C:\Users\User\AppData\Local\Microvid\MicroGen_AI_Web_Work_v3\LongHorizonV
 $guard=Join-Path $root 'Run-Yoga6LongHorizonV12-Guard.ps1'
 $helper=Join-Path $root 'Yoga6ProtectedMergeAutoV1.py'
 $integrator='C:\Users\User\AppData\Local\Microvid\MicroGen_AI_Web_Work_v3\VerifiedGitIntegrationV1\verified_git_integration_v1.py'
-$state='C:\Users\User\AppData\Local\Microvid\MicroGen_AI_Web_Work_v3\VerifiedGitIntegrationV1\verified_integration_receipts_v1.json'
 $repo='C:\Users\User\AppData\Local\BrilliantContentGenerator\runs\microgen-yoga6-work-v3-20261129\longhorizon-outcome-dev-v7-20261201'
 $python='C:\Users\User\miniforge3\python.exe'
 $log=Join-Path $root 'v12_autonomous_scheduler.log'
@@ -51,9 +50,9 @@ try {
   }
 }finally {Pop-Location}
 foreach($pair in @(
-  @($guard,'B2B9B80C111CCAFE64942C99EB417EE5AC1A72A54164560BAA909A4A654F2A97'),
-  @($helper,'CCD03419AD63867944FA0264A4EA7AB784A2CF87A166611F035FBF6BC2AEEA75'),
-  @($integrator,'B636E47FD238B670937D62DCA567471868273FBB8C8ED86D8160890E5CB77473')
+  @($guard,'E77B1C9717AFAADAE9D9B0D166D02CA941AC31C3649DED60B0B4E98A1ED24FCD'),
+  @($helper,'100867BEE837C01DEFFFD0F0F91DE5CC0D0F8D1315C3B26034F4DEECC0BE6BF3'),
+  @($integrator,'E05C104B7A5D0DDD98A4D425B39983698FD192230D7A595669F5EE34A7C46DFC')
 )){
   if(!(Test-Path -LiteralPath $pair[0] -PathType Leaf) -or (Get-FileHash -LiteralPath $pair[0] -Algorithm SHA256).Hash -cne $pair[1]){
     throw 'OWNER_PINNED_V12_PACKAGE_CHANGED'
@@ -68,63 +67,12 @@ try{
   try{$owned=$mutex.WaitOne(0)}catch [System.Threading.AbandonedMutexException]{$owned=$true}
   if(!$owned){Write-Output '{"status":"OTHER_CONTROLLER_RUNNING"}';exit 0}
   Add-Content -LiteralPath $log -Value ('START '+(Get-Date -Format o)) -Encoding UTF8
-  $mergeWitness=Invoke-MicroGenNativeCapture { & $python -B -I $helper --repo $repo --state $state --integrator $integrator }
-  $merge=@($mergeWitness.Lines)
-  $mergeExit=$mergeWitness.Exit
-  Add-Content -LiteralPath $log -Value (('MERGE rc='+$mergeExit+' ')+($merge -join ' ')) -Encoding UTF8
-  if($mergeExit -ne 0 -or ($merge -join ' ') -match '"status"\s*:\s*"CI_SERVICE_UNAVAILABLE"'){
-    Write-Output '{"status":"HELD","reason":"PROTECTED_INTEGRATION_UNAVAILABLE","action":"Check the merge log and allow the next scheduled cycle to re-observe the original state."}'
-    exit 2
-  }
-  # The repo-wide PR inventory and contract verification must precede
-  # another Codex or Selenium coding attempt on this native PC.
-  # Behind/eligible PRs are reconciled through expected-head protected GitHub
-  # update-branch, never by force-push or bypassing exact-head Windows CI.
-  $resumeWitness=Invoke-MicroGenNativeCapture { & $python -B -m selenium_pipeline.development_session_bootstrap_v2 --check --repo $repo --state-dir $root --owner-state (Join-Path $root 'automatic_continuation_v1.json') --shared-state-dir 'G:\My Drive\Projects\working_codes\MicroGen_AI_Web_Development_Handoff_v2' --apply-pr-refresh }
-  $resume=@($resumeWitness.Lines)
-  $resumeExit=$resumeWitness.Exit
-  if($resumeExit -ne 0){
-    Add-Content -LiteralPath $log -Value ('UNIVERSAL_SESSION_BOOTSTRAP_HELD '+($resume -join ' ')) -Encoding UTF8
-    Write-Output '{"status":"HELD","reason":"UNIVERSAL_SESSION_BOOTSTRAP_UNVERIFIED","action":"Check the bootstrap witness and allow the next scheduled cycle to retry discovery."}'
-    exit 2
-  }
-  # BEGIN_SELECTOR_GOVERNOR_HANDOFF
-  # Protect the journal before the selector can dispatch. Record the cycle
-  # only after the selector has committed its current-main result.
-  $zenoCommon=@('--repo',$repo,'--owner-ledger',(Join-Path $root 'automatic_continuation_v1.json'),'--state-dir',$root)
-  $zenoPreflight=Invoke-MicroGenNativeCapture { & $python -B -m selenium_pipeline.development_zeno_governor_v1 --owner-preflight @zenoCommon }
-  if($zenoPreflight.Exit -ne 0){
-    Add-Content -LiteralPath $log -Value ('ZENO_PREFLIGHT_HELD '+($zenoPreflight.Lines -join ' ')) -Encoding UTF8
-    throw 'ZENO_RECOVERY_EVIDENCE_HELD'
-  }
-  # The pinned guard delegates a certified settlement to the reviewed Codex selector.
-  $continuationWitness=Invoke-MicroGenNativeCapture { & powershell.exe -NoProfile -NonInteractive -File $guard }
-  $continuation=@($continuationWitness.Lines)
-  $continuationExit=$continuationWitness.Exit
-  Add-Content -LiteralPath $log -Value (('CONTINUATION rc='+$continuationExit+' ')+($continuation -join ' ')) -Encoding UTF8
-  $academicArgs=@()
-  if($continuationExit -eq 0){
-    # Only the selector's successful terminal output can open the offline
-    # evidence lane. Python checks the original current-main SQLite receipt.
-    foreach($line in $continuation){
-      if($line -cnotmatch '^\{'){continue}
-      $selected=ConvertFrom-Json -InputObject $line -ErrorAction SilentlyContinue
-      if($null -ne $selected -and $selected.PSObject.Properties.Name -ccontains 'status' -and
-         $selected.status -ceq 'VERIFIED_TECHNICAL_SCOPE_EXHAUSTED' -and
-         $selected.PSObject.Properties.Name -ccontains 'main_sha' -and
-         $selected.main_sha -ceq $reconciledMain){
-        $academicArgs=@('--reconcile-academic-main',$reconciledMain)
-      }
-    }
-  }
-  $zenoWitness=Invoke-MicroGenNativeCapture { & $python -B -m selenium_pipeline.development_zeno_governor_v1 --owner-observe @zenoCommon @academicArgs }
-  $zeno=@($zenoWitness.Lines)
-  $zenoExit=$zenoWitness.Exit
-  Add-Content -LiteralPath $log -Value ('ZENO_GOVERNOR rc='+$zenoExit+' '+($zeno -join ' ')) -Encoding UTF8
-  if($zenoExit -ne 0){throw 'ZENO_RECOVERY_EVIDENCE_HELD'}
-  Write-Output (('MERGE='+($merge -join ' '))+' CONTINUATION='+($continuation -join ' ')+' ZENO='+($zeno -join ' '))
-  if($continuationExit -ne 0){exit $continuationExit}
-  # END_SELECTOR_GOVERNOR_HANDOFF
+  # BEGIN_V12_EVIDENCE_CYCLE
+  $witness=Invoke-MicroGenNativeCapture { & $python -B -m selenium_pipeline.development_yoga6_controller_v12 }
+  Add-Content -LiteralPath $log -Value ('EVIDENCE_CYCLE rc='+$witness.Exit+' '+($witness.Lines -join ' ')) -Encoding UTF8
+  Write-Output $witness.Lines
+  if($witness.Exit -ne 0){exit $witness.Exit}
+  # END_V12_EVIDENCE_CYCLE
 }finally{
   if($owned){$mutex.ReleaseMutex()}
   $mutex.Dispose()
