@@ -159,3 +159,23 @@ def test_only_reviewed_frontier_types_can_compile():
                 false_flags=["student_publication_authorized"])
     with pytest.raises(ValueError, match="FRONTIER_KIND_NOT_REVIEWED"):
         compile_case(rule, "second_segment_negative_start")
+
+
+def test_real_git_inventory_ignores_review_metadata_but_not_runtime_imports(tmp_path):
+    head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"]).decode().strip()
+    def protected(path):
+        return subprocess.check_output(
+            ["git", "-C", str(ROOT), "cat-file", "blob", head + ":" + path])
+    options = list(adm.candidates(protected, adm.OWNER).values())
+    selected = [row for row in options
+                if row.task["source"] in {
+                    "selenium_pipeline/g2_two_pass_source_provenance_v1.py",
+                    "selenium_pipeline/g3_highlight_speech_timing_v1.py"}]
+    assert len(selected) == 2
+    for candidate in selected:
+        # The new engineering regression file names the reviewed function in
+        # a *data* literal but does not import it for runtime coverage.
+        # Direct imported tests remain protected by an earlier regression.
+        prior = adm.audit_reviewed_tree(ROOT, head, candidate, options)
+        assert prior == {}
+        assert adm.has_coverage_gap(candidate, protected, tmp_path, prior=prior)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import ast
 import hashlib
 import json
 import os
@@ -370,8 +371,32 @@ def audit_reviewed_tree(repo, main, candidate, options):
     references = git("grep", "--full-name", "-lzaF", "-e", f"selenium_pipeline.{module}",
                      "-e", "compare_" + module[:-3], main, "--",
                      *(f":(glob){path}/**/test_*.py" for path in test_dirs), grep=True)
-    direct_tests = {entry.removeprefix(main + ":") for entry in
-                    references.decode().split("\0") if entry}
+    # Git grep finds literal names in review manifests/fault-injection tests
+    # as well as executable imports. Treat only runtime imports as direct
+    # independent test coverage; otherwise a new reviewed architecture test
+    # falsely blocks all future tasks for the named requirement.
+    def runtime_imports(path):
+        contents = git("cat-file", "blob", f"{main}:{path}")
+        try:
+            syntax = ast.parse(contents.decode("utf-8-sig"), filename=path)
+        except (UnicodeError, SyntaxError) as exc:
+            raise ContinuityHold(PREFIX + "CHANGED_TEST_SOURCE_INVALID") from exc
+        package = "selenium_pipeline." + module
+        for node in ast.walk(syntax):
+            if isinstance(node, ast.Import):
+                if any(alias.name == package for alias in node.names):
+                    return True
+            elif isinstance(node, ast.ImportFrom):
+                if node.module == package:
+                    return True
+                if node.module == "selenium_pipeline" and any(
+                        alias.name == module for alias in node.names):
+                    return True
+        return False
+
+    direct_tests = {path for entry in references.decode().split("\0") if entry
+                    for path in (entry.removeprefix(main + ":"),)
+                    if runtime_imports(path)}
     oracles = {row.task["target"]: row.target_body for row in options
                if row.task["source"] == candidate.task["source"]}
     prior = {}
