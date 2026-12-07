@@ -360,9 +360,16 @@ def registry_extension(old, new):
     before = json.loads(prior_bytes)["entries"]
     after = json.loads(next_bytes)["entries"]
     rules = [row for row in after if row["id"] == RULE]
-    trailer = b"\n  ]\n}\n"
-    preserved = prior_bytes == next_bytes or (
-        prior_bytes.endswith(trailer) and next_bytes.startswith(prior_bytes[:-len(trailer)] + b","))
+    # The registry updater preserves the existing checkout newline convention.
+    # GitHub Windows runners may use CRLF even when protected Git blobs use LF.
+    # Check exact historical bytes, not merely equivalent JSON objects.
+    trailers = (b"\n  ]\n}\n", b"\r\n  ]\r\n}\r\n")
+    preserved = prior_bytes == next_bytes or any(
+        prior_bytes.endswith(trailer)
+        and next_bytes.endswith(trailer)
+        and next_bytes.startswith(prior_bytes[:-len(trailer)] + b",")
+        for trailer in trailers
+    )
     need(preserved and after[:len(before)] == before and len(rules) == 1
          and rules[0]["enabled"] is True and rules[0]["mechanism"] == MECHANISM,
          "RECONCILE_RULE_OR_APPEND_ONLY_HISTORY_UNVERIFIED")
