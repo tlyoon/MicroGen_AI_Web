@@ -217,6 +217,10 @@ def decide(summary,state,*,known_lookup=lookup_mechanism):
     if live is not None:
         code_status=live["status"]
         if code_status=="VERIFIED_TECHNICAL_SCOPE_EXHAUSTED":
+            if "academic_continuation" in summary:
+                return {"status":summary["academic_continuation"]["status"],
+                        "blocker":summary["academic_continuation"]["reason"],
+                        "academic_acceptance":False}
             return {"status":"REVIEWED_ENGINEERING_SCOPE_COMPLETE",
                     "blocker":"NO_INDEPENDENTLY_VERIFIED_UNTESTED_SOURCE_GAP",
                     "next":"NEW_REVIEWED_REQUIREMENT_OR_G2G3_ACCEPTANCE_EVIDENCE",
@@ -343,7 +347,10 @@ def observe(*,state_dir,summary,main_sha,known_lookup=lookup_mechanism,
         state["engineering_nonprogress_cycles"] = (0 if engineering_moved else
             min(MAX_STREAK,state.get("engineering_nonprogress_cycles",0)+1))
     verified=_verified_academic(summary)
+    baseline = ("academic_continuation" in summary and state["metric_campaign"] is None)
     moved=_progress(state,verified)
+    if baseline:
+        moved=False
     reason=_blocker(summary)
     if moved:
         state["repeat_count"]=0
@@ -367,6 +374,8 @@ def observe(*,state_dir,summary,main_sha,known_lookup=lookup_mechanism,
            "student_publication_authorized":False}
     if engineering is not None:
         event["engineering_code_evidence"] = engineering
+    if "academic_continuation" in summary:
+        event["academic_continuation"] = summary["academic_continuation"]
     if action["status"]=="AUTO_REUSE_REGISTERED_REPAIR":
         if verified_known_dispatch is None:
             # A registry lookup is NOT execution or resolution evidence.
@@ -404,9 +413,12 @@ def observe(*,state_dir,summary,main_sha,known_lookup=lookup_mechanism,
             "known_repair":action.get("mechanism"),
             "root_cause_work_item":work,
             "last_event_sha256":state["last_event_hash"],
-            "provider_sends":0,"student_publication_authorized":False}
+            "provider_sends":0,"student_publication_authorized":False,
+            **({"academic_continuation":event["academic_continuation"]}
+               if "academic_continuation" in event else {})}
 
-def owner_observation(*,state_dir,owner_ledger,repo):
+def owner_observation(*,state_dir,owner_ledger,repo,preflight=False,
+                      reconcile_academic=None):
     """Read real Yoga6 native owner state, no model/PR mutation or fake progress."""
     import subprocess
     from .development_universal_integration_contract_v1 import load_contract
@@ -419,8 +431,8 @@ def owner_observation(*,state_dir,owner_ledger,repo):
         need(p.returncode==0,"OWNER_PROTECTED_MAIN_IDENTITY_UNAVAILABLE")
         return p.stdout.strip()
     head=git("rev-parse","HEAD")
-    remote=git("ls-remote","github","refs/heads/main").split()[0]
-    need(HEX40.fullmatch(head) and head==remote,
+    remote=git("ls-remote","github","refs/heads/main").split()
+    need(HEX40.fullmatch(head) and remote==[head,"refs/heads/main"],
          "STALE_OWNER_CODE_REQUIRES_GUARDED_MAIN_REFRESH")
     owner=Path(owner_ledger).absolute()
     need(owner.is_file() and not owner.is_symlink() and
@@ -502,13 +514,32 @@ def owner_observation(*,state_dir,owner_ledger,repo):
                      "verified_dispatch_hold"):
             if name in summary:
                 summary["historical_" + name] = summary.pop(name)
-        if live["status"].startswith("HELD") or live["status"]=="MODEL_FAILED":
+        if live["status"].startswith(("HELD", "MODEL_FAILED")):
             summary["status"] = "AUTONOMOUS_CODE_CYCLE_HELD"
             summary["live_engineering_reason"] = (
-                "MODEL_FAILED" if live["status"]=="MODEL_FAILED"
+                "MODEL_FAILED" if live["status"].startswith("MODEL_FAILED")
                 else live.get("reason"))
         else:
             summary["status"] = "VERIFIED_CURRENT_CODE_DISPATCH_EVIDENCE"
+    if preflight or reconcile_academic is not None:
+        need(lookup_mechanism(KIND,SIGNATURE)==MECHANISM,
+             "ZENO_GOVERNOR_NOT_IN_EXECUTABLE_REGISTRY")
+        _verify_last_event(root,_read_state(root/STATE_NAME))
+    if preflight:
+        return {"status":"OWNER_GOVERNOR_PREFLIGHT_VERIFIED","source_main_sha":head}
+    if reconcile_academic is not None:
+        need(live is not None and live.get("technical_scope_verified") is True,
+             "SELECTOR_EXHAUSTION_NOT_IN_CURRENT_MAIN_JOURNAL")
+        continuation, acceptance = reconcile_academic(repo=repo,owner_root=root,head=head,dispatch=live)
+        summary["academic_continuation"] = continuation
+        if acceptance is not None:
+            continuation["academic_receipt_sha256"] = acceptance["academic_receipt_sha256"]
+            continuation["unchanged_evidence_cycles"] = acceptance["unchanged_cycles"]
+            continuation["stall_escalation"] = acceptance["stall_escalation"]
+            # The original G2 workstream may be unreadable. Its first partial
+            # receipt supplies gate evidence while accepted counts stay unknown.
+            if acceptance["g2_acceptance_high_water"]["g2_required"] is not None:
+                summary["academic_frontier"] = acceptance
     result=observe(state_dir=root,summary=summary,main_sha=head)
     if "verified_dispatch_hold" in summary:
         result["dispatch_handoff"] = summary["verified_dispatch_hold"]
@@ -520,14 +551,26 @@ def owner_observation(*,state_dir,owner_ledger,repo):
 def main(argv=None):
     import argparse
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--owner-observe",action="store_true")
+    mode=parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--owner-observe",action="store_true")
+    mode.add_argument("--owner-preflight",action="store_true")
+    parser.add_argument("--reconcile-academic-main")
     parser.add_argument("--repo",type=Path,required=True)
     parser.add_argument("--owner-ledger",type=Path,required=True)
     parser.add_argument("--state-dir",type=Path,required=True)
     a=parser.parse_args(argv)
-    need(a.owner_observe,"EXPLICIT_NATIVE_OWNER_OBSERVATION_REQUIRED")
+    reconcile_academic=None
+    if a.reconcile_academic_main is not None:
+        need(a.owner_observe and HEX40.fullmatch(a.reconcile_academic_main),
+             "EXPLICIT_NATIVE_OWNER_OBSERVATION_REQUIRED")
+        from .development_yoga6_academic_frontier_v12 import reconcile_native
+        def reconcile_academic(**kwargs):
+            need(kwargs["head"]==a.reconcile_academic_main,
+                 "SELECTOR_MAIN_MOVED_BEFORE_ACADEMIC_FRONTIER_HANDOFF")
+            return reconcile_native(**kwargs)
     out=owner_observation(state_dir=a.state_dir,
-                          owner_ledger=a.owner_ledger,repo=a.repo)
+                          owner_ledger=a.owner_ledger,repo=a.repo,preflight=a.owner_preflight,
+                          reconcile_academic=reconcile_academic)
     print(json.dumps(out,indent=2,sort_keys=True))
     return 0
 

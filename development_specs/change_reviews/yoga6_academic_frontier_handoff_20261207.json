@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Reconcile the V12 selector before observing the governor and route verified technical exhaustion to the owner-attested original acceptance frontier.",
+  "independent_test": "tests/test_development_yoga6_academic_frontier_v12.py",
+  "recovery_registry_id": "YOGA6_ACADEMIC_FRONTIER_HANDOFF_20261207",
+  "historical_reproduction": "On protected main 0338fb9 the 20:41 MYT selector reported VERIFIED_TECHNICAL_SCOPE_EXHAUSTED. Earlier V12 ticks read the governor before the selector, so stale current-main absences could create architecture escalations. The legacy Dell source author loop reached the acceptance frontier, while V12 stopped at the finite technical selector. The historical run-13 ledger remains HELD.",
+  "scope": "Keep the integrity preflight before dispatch and observe the latest current-main selector receipt afterward. Carry forward immutable checkpoint bodies. Read a protected owner-attested completion-scheduler receipt and forward one eligible original quarantine into the existing V7.1 offline integrity executor. Report exact open gates and the separate source-repair authorization dependency.",
+  "review_lineage": "Reuse the original completion scheduler gate matrix, acceptance frontier high-water checks, V7 owner-attested export schema, V6 admission, and V7.1 observed subprocess receipts. Exercise local Git and SQLite, Windows PowerShell scheduling, pinned independent tests, concurrent access and interruption after a worker receipt.",
+  "fail_closed": "Missing or changed receipts, changed checkout, unsafe evidence roots, unverifiable claims and unapproved source jobs hold. The adapter grants zero scientific credit for engineering work and provides no browser, paid API, course publication or GitHub write capability.",
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false
+}

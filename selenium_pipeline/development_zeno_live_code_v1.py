@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from contextlib import closing
 from pathlib import Path
 import re
 import sqlite3
@@ -25,6 +26,7 @@ SAFE = frozenset({
     "PROCESS_STARTED",
     "MODEL_EXITED",
     "MODEL_FAILED",
+    "MODEL_FAILED_OR_UNCERTAIN_NO_REPLAY",
     "MODEL_INTENT",
     "CLAIM_INTENT",
     "REMOTE_TASK_CLAIM_VERIFIED",
@@ -64,18 +66,30 @@ def read_live_dispatch(root: Path, main_sha: str):
     if not ledger.exists() and not ledger.is_symlink():
         return None
     require(ledger.is_file() and not ledger.is_symlink()
-            and not ledger.parent.is_symlink()
+            and not ledger.parent.is_symlink() and not ledger.parent.is_junction()
             and 0 < ledger.stat().st_size <= 50_000_000,
             "LIVE_CODE_JOURNAL_MISSING_OR_UNSAFE")
     try:
-        with sqlite3.connect("file:" + ledger.as_posix() + "?mode=ro",
-                             uri=True, timeout=12) as db:
+        with closing(sqlite3.connect(ledger.absolute().as_uri() + "?mode=ro",
+                                     uri=True, timeout=12)) as db:
             db.execute("PRAGMA query_only=ON")
-            row = db.execute(
-                "SELECT sha256, evidence FROM checkpoints "
-                "ORDER BY rowid DESC LIMIT 1").fetchone()
+            db.execute("BEGIN")
+            has_tip = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                                 "AND name='checkpoint_tip'").fetchone()
+            tip = (db.execute("SELECT sha256 FROM checkpoint_tip WHERE slot=1").fetchone()
+                   if has_tip else None)
+            if tip is None:
+                row = db.execute("SELECT sha256,evidence FROM checkpoints "
+                                 "ORDER BY rowid DESC LIMIT 1").fetchone()
+            else:
+                row = db.execute("SELECT sha256,evidence FROM checkpoints WHERE sha256=?", tip).fetchone()
+                require(row is not None, "LIVE_CODE_JOURNAL_TIP_DANGLING")
+            return _verify_row(db, row, main_sha)
     except sqlite3.Error as exc:
         raise DispatchEvidenceHold("LIVE_CODE_JOURNAL_UNREADABLE") from exc
+
+
+def _verify_row(db, row, main_sha):
     if row is None:
         return None
     claimed, data = row
@@ -87,7 +101,8 @@ def read_live_dispatch(root: Path, main_sha: str):
         receipt = json.loads(data.decode("utf8"))
     except (UnicodeError, ValueError) as exc:
         raise DispatchEvidenceHold("LIVE_CODE_JOURNAL_RECEIPT_INVALID") from exc
-    require(type(receipt) is dict and receipt.get("status") in SAFE
+    require(type(receipt) is dict and type(receipt.get("status")) is str
+            and receipt["status"] in SAFE
             and receipt.get("student_publication_authorized") is False
             and receipt.get("academic_progress") is False,
             "LIVE_CODE_JOURNAL_UNAUTHORIZED_STATUS")
@@ -110,21 +125,22 @@ def read_live_dispatch(root: Path, main_sha: str):
         result["task_id"] = task
     if receipt["status"] == "INTEGRATED":
         require("task_id" in result, "INTEGRATED_TASK_ID_MISSING")
-        try:
-            with sqlite3.connect("file:" + ledger.as_posix() + "?mode=ro",
-                                 uri=True, timeout=12) as db:
-                db.execute("PRAGMA query_only=ON")
-                task_row = db.execute(
-                    "SELECT target, phase FROM tasks WHERE id=?",
-                    (result["task_id"],)).fetchone()
-        except sqlite3.Error as exc:
-            raise DispatchEvidenceHold("INTEGRATED_TASK_JOURNAL_UNREADABLE") from exc
+        task_row = db.execute("SELECT target, phase FROM tasks WHERE id=?",
+                              (result["task_id"],)).fetchone()
         require(task_row is not None and task_row[1] == "INTEGRATED"
                 and type(task_row[0]) is str and re.fullmatch(
                     r"(?:tests/test_[a-z0-9_]+|selenium_pipeline/[a-z][a-z0-9_]+)\.py",
                     task_row[0]),
                 "UNATTESTED_SOURCE_INTEGRATION_TARGET")
         result["target"] = task_row[0]
+    if receipt["status"] == "VERIFIED_TECHNICAL_SCOPE_EXHAUSTED":
+        result["technical_scope_verified"] = (
+            receipt.get("reason") == "NO_INDEPENDENTLY_VERIFIED_UNTESTED_SOURCE_GAP"
+            and receipt.get("next_dependency") == "NEW_REVIEWED_REQUIREMENT_OR_G2G3_ACCEPTANCE_EVIDENCE"
+            and receipt.get("model_send_authorized") is False
+            and "candidate_id" in receipt and receipt["candidate_id"] is None
+            and task is None
+        )
     if receipt["status"].startswith("HELD"):
         reason = receipt.get("reason")
         require(reason is None or (type(reason) is str and len(reason) <= 255),

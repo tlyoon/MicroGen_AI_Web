@@ -318,32 +318,45 @@ def _quarantines(backlog_root: Path, current_repo: Path) -> list:
     return result
 
 
-def assess(*, acceptance_root: Path, backlog_root: Path,
-           control_root: Path, repo_root: Path, current_main_sha: str) -> dict:
+def assess(*, acceptance_root: Path, backlog_root: Path | None,
+           control_root: Path, repo_root: Path, current_main_sha: str,
+           receipt_pin: tuple[str, str] | None = None) -> dict:
     """Observe once per development cycle; stage ONLY genuine owned work."""
     require(lookup_mechanism(KIND, SIGNATURE) == MECHANISM,
             "Acceptance-driven recovery not in executable registry")
-    acceptance_root, backlog_root, control_root, repo_root = (
+    acceptance_root, control_root, repo_root = (
         Path(p).absolute() for p in
-        (acceptance_root, backlog_root, control_root, repo_root))
+        (acceptance_root, control_root, repo_root))
+    roots = (acceptance_root, control_root, repo_root)
+    if backlog_root is not None:
+        backlog_root = Path(backlog_root).absolute()
+        roots += (backlog_root,)
+    else:
+        require(receipt_pin is not None, "Owner-attested academic receipt pin required")
     require(all(p.is_dir() and not p.is_symlink()
-                for p in (acceptance_root, backlog_root,
-                          control_root, repo_root))
-            and len(set((acceptance_root, backlog_root,
-                         control_root, repo_root))) == 4,
+                for p in roots) and len(set(roots)) == len(roots),
             "Acceptance recovery must use separate owned source and state")
     require(re.fullmatch(r"[a-f0-9]{40}", current_main_sha)
             and not (repo_root / ".git").is_symlink(),
             "No certified clean main identity for recovery")
-    candidates = sorted(
-        (p for p in acceptance_root.glob("*.json")
-         if p.is_file() and not p.is_symlink()),
-        key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)
-    require(candidates, "No genuine independent academic acceptance receipt")
-    receipt_path = candidates[0]
+    if receipt_pin is None:
+        candidates = sorted(
+            (p for p in acceptance_root.glob("*.json")
+             if p.is_file() and not p.is_symlink()),
+            key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)
+        require(candidates, "No genuine independent academic acceptance receipt")
+        receipt_path = candidates[0]
+    else:
+        filename, expected_sha = receipt_pin
+        require(re.fullmatch(r"[a-f0-9]{64}\.json", filename) and HEX.fullmatch(expected_sha),
+                "Invalid owner-attested completion scheduler receipt pin")
+        receipt_path = acceptance_root / filename
     receipt, receipt_sha = read_json(receipt_path, 2_000_000)
     verify_receipt_identity(receipt, filename=receipt_path.name, file_sha256=receipt_sha)
     metrics, gates = _acceptance(receipt)
+    if receipt_pin is not None:
+        require(receipt_sha == expected_sha and gates == _gate_matrix(receipt["actions"]),
+                "Owner-attested receipt pin or original scheduler gate evidence differs")
     campaign_identity = _original_campaign_identity(receipt)
     g2_held = metrics["g2_required"] is None
     high_water = {key: metrics[key] for key in G2_HIGH_WATER_KEYS}
@@ -396,7 +409,7 @@ def assess(*, acceptance_root: Path, backlog_root: Path,
         "original_campaign_identity": campaign_identity,
         "accepted_counts": {key: high_water[key] for key in PROGRESS_KEYS},
     }, sort_keys=True).encode("utf8"))
-    rejected = _quarantines(backlog_root, repo_root)
+    rejected = _quarantines(backlog_root, repo_root) if backlog_root is not None else []
     unfinished = [row for row in gates if not row["accepted"]]
     # A technical code repair can be done without replaying original model
     # Sends. A scientific/acoustic/video gate requires fresh actual evidence.
@@ -456,6 +469,7 @@ def assess(*, acceptance_root: Path, backlog_root: Path,
         "academic_metrics": metrics,
         "g2_acceptance_high_water": high_water,
         "remaining_gates": [r["gate_id"] for r in unfinished],
+        "remaining_gate_evidence": unfinished,
         "next_action": action,
         "next_work": next_job,
         "unresolved_quarantined_source_jobs": len(rejected),

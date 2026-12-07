@@ -98,9 +98,12 @@ def _receipts(progress: dict, plan: dict, state: Path) -> list[dict]:
 
 
 def _dispatch(work_file: Path, frontier: handoff.Frontier, checkout: handoff.Checkout,
-              state: Path, records: dict, save) -> None:
+              state: Path, records: dict, save, *, read_admission=None) -> None:
     ident = work_file.stem
-    admission = handoff.admit(frontier=frontier, work_file=work_file, checkout=checkout)
+    if read_admission is None:
+        def read_admission():
+            return handoff.admit(frontier=frontier, work_file=work_file, checkout=checkout)
+    admission = read_admission()
     plan = admission["plan"]
     record = records[ident]
     if "admission" in record:
@@ -132,8 +135,8 @@ def _dispatch(work_file: Path, frontier: handoff.Frontier, checkout: handoff.Che
     for _ in plan["tasks"]:
         report = offline.execute(plan_path=plan_file, state_dir=worker_state,
                                  repo_root=checkout.repo, max_dispatch=1)
-        handoff.require(handoff.admit(frontier=frontier, work_file=work_file, checkout=checkout)
-                        == admission, "Original frontier evidence changed during the worker")
+        handoff.require(read_admission() == admission,
+                        "Original frontier evidence changed during the worker")
         proofs = _receipts(report, plan, worker_state)
         handoff.require(proofs[:len(record["receipts"])] == record["receipts"],
                         "Previously verified original worker receipts changed")
