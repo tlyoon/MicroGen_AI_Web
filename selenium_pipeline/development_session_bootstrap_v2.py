@@ -1,6 +1,6 @@
 """Read-only cross-session ChatGPT/Codex bootstrap and exact-head PR reconciliation."""
 from __future__ import annotations
-import argparse, hashlib, json, re, subprocess
+import argparse, hashlib, json, re, subprocess, time
 from pathlib import Path
 from datetime import datetime, timezone
 from .recovery_registry import lookup_mechanism
@@ -13,12 +13,25 @@ class PRInventoryChanged(ContinuityHold):
     """Safe, no-write retry: GitHub changed a PR during one enumeration."""
 
 
+class GitHubDiscoveryUnavailable(ContinuityHold):
+    """GitHub discovery cannot authorize the remaining cycle."""
+
+
 def gh_api(path):
     require(path.startswith("repos/"+REPO+"/") and ".." not in path,
             "DISALLOWED_GITHUB_RESOURCE")
-    p=subprocess.run(["gh","api",path],capture_output=True,timeout=70)
-    require(p.returncode==0,"GITHUB_DISCOVERY_UNAVAILABLE")
-    return json.loads(p.stdout.decode("utf8"))
+    for attempt in range(3):
+        try:
+            p=subprocess.run(["gh","api","--method","GET",path],capture_output=True,timeout=30)
+        except subprocess.TimeoutExpired:
+            p=None
+        if p is not None and p.returncode==0:
+            return json.loads(p.stdout.decode("utf8"))
+        if p is not None and re.search(rb"HTTP (401|403|404)", p.stderr):
+            break
+        if attempt < 2:
+            time.sleep(attempt+1)
+    raise GitHubDiscoveryUnavailable("GITHUB_DISCOVERY_UNAVAILABLE")
 
 def fresh_open_prs():
     """Resolve live mergeable_state for each non-draft main PR."""
@@ -88,12 +101,8 @@ def snapshot(*,repo,remote_head=None,main_blob=None,
     if remote_head is None:
         require(git(repo,"rev-parse","HEAD")==main,
                 "CODE_SOURCE_MAIN_STALE_REQUIRES_GUARDED_REFRESH")
-    if remote_head is None and main_blob is None:
-        # Fetch objects without touching the working tree. Ensure this fetch
-        # matches the SHA observed immediately before it.
-        git(repo,"fetch","--no-tags","github","main")
-        require(git(repo,"rev-parse","FETCH_HEAD")==main,
-                "MAIN_CHANGED_DURING_BOOTSTRAP")
+    # The exact-main HEAD check already guarantees the commit is local.
+    # A read-only handoff must not write FETCH_HEAD or remote-tracking refs.
     proof=compare_contract(repo,main,read_blob=main_blob)
     prs=list_prs() if list_prs is not None else fresh_open_prs()
     require(type(prs) is list and len(prs)<=1000,
@@ -101,6 +110,8 @@ def snapshot(*,repo,remote_head=None,main_blob=None,
     out=reconcile(prs,main_sha=main,
                   ci_lookup=ci_lookup if ci_lookup is not None
                   else (exact_pr_ci if list_prs is None else None))
+    if remote_head is None and main_blob is None:
+        require(live_main(repo)==main,"MAIN_CHANGED_DURING_BOOTSTRAP")
     digest=hashlib.sha256(json.dumps(
         proof["hashes"],sort_keys=True).encode()).hexdigest()
     data={"schema_version":2,"status":"GLOBAL_HANDOFF_DISCOVERED",
@@ -324,4 +335,14 @@ def main(argv=None):
     return 0
 
 if __name__=="__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except GitHubDiscoveryUnavailable as error:
+        print(json.dumps({
+            "status":"HELD",
+            "reason":str(error),
+            "action":"Allow the next scheduled cycle to retry GitHub discovery.",
+            "model_sends":0,
+            "publication_authorized":False,
+        },sort_keys=True))
+        raise SystemExit(2)

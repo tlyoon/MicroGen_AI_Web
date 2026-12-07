@@ -148,7 +148,11 @@ def append_reviewed_rule(repo, entry):
 
 def verify_historical_registry_prefix(repo):
     """Refuse registry reserialization before generating new native SHA pins."""
-    raw = canonical_reg(read(repo, REGISTRY))
+    verify_historical_registry_bytes(read(repo, REGISTRY))
+
+
+def verify_historical_registry_bytes(registry):
+    raw = canonical_reg(registry)
     marker = b',\n    {\n      "id": "YOGA6_V11_EXACT_HEAD_WINDOWS_CI_FAILURE_20261203"'
     need(marker in raw
          and hashlib.sha256(raw.split(marker, 1)[0]).hexdigest()
@@ -158,17 +162,23 @@ def verify_historical_registry_prefix(repo):
 
 def check(repo):
     repo=Path(repo).resolve(strict=True)
-    verify_historical_registry_prefix(repo)
-    registry=sha(canonical_reg(read(repo,REGISTRY))).lower()
-    content=read(repo,INTEGRATOR).decode("utf8")
+    return check_blobs(lambda path: read(repo,path))
+
+
+def check_blobs(blob):
+    """Check the same graph for a checkout or an immutable release tree."""
+    raw=blob(REGISTRY)
+    verify_historical_registry_bytes(raw)
+    registry=sha(canonical_reg(raw)).lower()
+    content=blob(INTEGRATOR).decode("utf8")
     matches=PIN_PATTERN.findall(content)
     need(len(matches)==1 and matches[0]==registry,
          "RECOVERY_REGISTRY_INTEGRATOR_SHA_MISMATCH")
     for parent,consumers in EDGES:
-        pinned=sha(read(repo,parent))
+        pinned=sha(blob(parent))
         for consumer in consumers:
-            _,pin=_pin(repo,parent,consumer)
-            need(pin.group(1)==pinned,
+            matches=re.findall(LOCATORS[parent,consumer],blob(consumer).decode("utf8"))
+            need(len(matches)==1 and matches[0]==pinned,
                  "PIN_GRAPH_DEPENDENCY_OUTDATED_"+parent+"_TO_"+consumer)
     return {"status":"ALL_NATIVE_SHA_DEPENDENCIES_VERIFIED",
             "registry_sha256":registry,
