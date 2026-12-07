@@ -1,6 +1,6 @@
 """Read-only cross-session ChatGPT/Codex bootstrap and exact-head PR reconciliation."""
 from __future__ import annotations
-import argparse, hashlib, json, subprocess
+import argparse, hashlib, json, re, subprocess
 from pathlib import Path
 from datetime import datetime, timezone
 from .recovery_registry import lookup_mechanism
@@ -8,6 +8,10 @@ from .development_five_gates_v1 import (
     REPO, compare_contract, handoff_write, live_main, pr_disposition,
     reconcile, require, git, ContinuityHold
 )
+
+class PRInventoryChanged(ContinuityHold):
+    """Safe, no-write retry: GitHub changed a PR during one enumeration."""
+
 
 def gh_api(path):
     require(path.startswith("repos/"+REPO+"/") and ".." not in path,
@@ -34,8 +38,8 @@ def fresh_open_prs():
     for row in rows:
         if row.get("draft") is not True and row.get("base",{}).get("ref")=="main":
             full=gh_api("repos/"+REPO+"/pulls/"+str(row["number"]))
-            require(full.get("head",{}).get("sha")==row.get("head",{}).get("sha"),
-                    "PR_HEAD_CHANGED_DURING_ENUMERATION")
+            if full.get("head",{}).get("sha") != row.get("head",{}).get("sha"):
+                raise PRInventoryChanged("PR_HEAD_CHANGED_DURING_ENUMERATION")
             updated.append(full)
         else:updated.append(row)
     return updated
@@ -173,6 +177,63 @@ def refresh_behind(*,pr,main_sha,apply=False,writer=None):
     require(type(value) is dict,"GITHUB_BRANCH_UPDATE_RESULT_INVALID")
     return {**item,"status":"UPDATE_SUBMITTED_VERIFY_HEAD_AND_RERUN_CI"}
 
+def safe_refresh_inventory(snapshot_record, current_prs, current_main):
+    """Reconcile *identities*, not only count; defer all mutations on a race.
+
+    A legitimately created, merged, or refreshed PR between two GitHub reads
+    is not a source-code failure. It does not authorize updating a stale PR
+    either. Return an explicit no-write retry for the next scheduled cycle.
+    """
+    require(type(snapshot_record) is dict and
+            type(snapshot_record.get("open_prs")) is list and
+            type(snapshot_record.get("unresolved_pr_count")) is int and
+            snapshot_record["unresolved_pr_count"] == len(snapshot_record["open_prs"])
+            and type(snapshot_record.get("main_sha")) is str and
+            re.fullmatch(r"[a-f0-9]{40}",snapshot_record["main_sha"]),
+            "UNTRUSTED_BOOTSTRAP_PR_SNAPSHOT")
+    require(type(current_main) is str and re.fullmatch(r"[a-f0-9]{40}", current_main)
+            and type(current_prs) is list and len(current_prs) <= 1000,
+            "UNTRUSTED_LIVE_PR_INVENTORY")
+
+    def identity(items, historical):
+        indexed={}
+        for item in items:
+            require(type(item) is dict and type(item.get("number")) is int
+                    and 1<=item["number"]<=100000000,
+                    "UNTRUSTED_PR_NUMBER")
+            if historical:
+                sha = item.get("head_sha")
+            else:
+                require(type(item.get("head")) is dict,
+                        "UNTRUSTED_LIVE_PR_HEAD_RECORD")
+                sha = item["head"].get("sha")
+            require(type(sha) is str and re.fullmatch(r"[a-f0-9]{40}",sha),
+                    "UNTRUSTED_PR_HEAD")
+            number=item["number"]
+            require(number not in indexed, "DUPLICATE_PR_IDENTITY")
+            indexed[number]=sha
+        return indexed
+
+    previous=identity(snapshot_record["open_prs"],True)
+    current=identity(current_prs,False)
+    if previous != current or current_main != snapshot_record["main_sha"]:
+        return {
+            "status":"PR_INVENTORY_ADVANCED_RECHECK_NEXT_CYCLE",
+            "github_mutation_authorized":False,
+            "previous_count":len(previous),"current_count":len(current),
+            "new_pr_numbers":sorted(set(current)-set(previous)),
+            "closed_pr_numbers":sorted(set(previous)-set(current)),
+            "revised_pr_numbers":sorted(number for number in set(previous)&set(current)
+                                        if previous[number] != current[number]),
+            "source_main_sha":snapshot_record["main_sha"],
+            "current_main_sha":current_main,
+        }
+    return {"status":"EXACT_PR_INVENTORY_STABLE",
+            "github_mutation_authorized":True,
+            "previous_count":len(previous),"current_count":len(current),
+            "source_main_sha":current_main}
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo",type=Path,default=Path.cwd())
@@ -184,8 +245,20 @@ def main(argv=None):
     parser.add_argument("--apply-pr-refresh",action="store_true")
     opts=parser.parse_args(argv)
     require(opts.check,"EXPLICIT_CHECK_REQUIRED")
-    record=snapshot(repo=opts.repo,state_dir=opts.state_dir,
-                    owner_state=opts.owner_state)
+    try:
+        record=snapshot(repo=opts.repo,state_dir=opts.state_dir,
+                        owner_state=opts.owner_state)
+    except PRInventoryChanged as exc:
+        # The earlier full list and later per-PR detail were different valid
+        # GitHub moments. No source can safely be refreshed this cycle; this
+        # is a normal bounded discovery retry, not an operator deadlock.
+        print(json.dumps({"schema_version":2,
+                          "status":"PR_INVENTORY_CHANGED_DURING_DISCOVERY_NO_REMOTE_WRITE",
+                          "reason":str(exc),
+                          "github_mutation_authorized":False,
+                          "model_sends":0,"publication_authorized":False},
+                         sort_keys=True))
+        return 0
     if opts.shared_state_dir is not None:
         shared=opts.shared_state_dir
         require(shared.is_dir() and not shared.is_symlink(),
@@ -209,28 +282,40 @@ def main(argv=None):
     if opts.apply_pr_refresh:
         require(opts.state_dir is not None,
                 "PR_REFRESH_REQUIRES_DURABLE_MUTATION_LEDGER")
-        prs=fresh_open_prs()
-        require(len(prs)==record["unresolved_pr_count"],"PR_INVENTORY_RACED")
-        results=[]
-        for pr in prs:
-            if pr_disposition(pr,main_sha=record["main_sha"])["status"]=="HEAD_PINNED_REFRESH_AND_RETEST":
-                if not managed_for_auto_integration(pr):
-                    results.append({"number":pr["number"],
-                        "status":"LEGACY_OR_UNREVIEWED_PR_REQUIRES_DISPOSITION"})
-                    continue
-                # Durable intent is written BEFORE any uncertain GitHub PUT.
-                # Do not repeat the request when this exact claim exists.
-                claim=opts.state_dir/("pr_refresh_"+
-                    str(pr["number"])+"_"+pr["head"]["sha"]+".json")
-                require(not claim.exists() and not claim.is_symlink(),
-                        "PR_REFRESH_ALREADY_ATTEMPTED_RECONCILE_REMOTE_FIRST")
-                with claim.open("xb") as stream:
-                    intent=json.dumps({"pr":pr["number"],
-                        "head_sha":pr["head"]["sha"],"main_sha":record["main_sha"],
-                        "status":"REMOTE_UPDATE_OUTCOME_UNCERTAIN_NO_REPLAY"}).encode()
-                    stream.write(intent);stream.flush();__import__("os").fsync(stream.fileno())
-                results.append(refresh_behind(pr=pr,main_sha=record["main_sha"],apply=True))
-        record["refresh_results"]=results
+        try:
+            prs=fresh_open_prs()
+        except PRInventoryChanged as exc:
+            inventory={"status":"PR_INVENTORY_CHANGED_DURING_DISCOVERY_NO_REMOTE_WRITE",
+                       "reason":str(exc),"github_mutation_authorized":False}
+        else:
+            inventory=safe_refresh_inventory(record,prs,live_main(opts.repo))
+        if not inventory["github_mutation_authorized"]:
+            # Preserve the snapshot and the changed identities as evidence.
+            # A new/closed/rebased PR is normal during autonomous source
+            # development, but no refresh from a stale snapshot is safe.
+            record["refresh_results"]=[inventory]
+            record["refresh_deferred"]=True
+        else:
+            results=[]
+            for pr in prs:
+                if pr_disposition(pr,main_sha=record["main_sha"])["status"]=="HEAD_PINNED_REFRESH_AND_RETEST":
+                    if not managed_for_auto_integration(pr):
+                        results.append({"number":pr["number"],
+                            "status":"LEGACY_OR_UNREVIEWED_PR_REQUIRES_DISPOSITION"})
+                        continue
+                    # Durable intent is written BEFORE any uncertain GitHub PUT.
+                    # Do not repeat the request when this exact claim exists.
+                    claim=opts.state_dir/("pr_refresh_"+
+                        str(pr["number"])+"_"+pr["head"]["sha"]+".json")
+                    require(not claim.exists() and not claim.is_symlink(),
+                            "PR_REFRESH_ALREADY_ATTEMPTED_RECONCILE_REMOTE_FIRST")
+                    with claim.open("xb") as stream:
+                        intent=json.dumps({"pr":pr["number"],
+                            "head_sha":pr["head"]["sha"],"main_sha":record["main_sha"],
+                            "status":"REMOTE_UPDATE_OUTCOME_UNCERTAIN_NO_REPLAY"}).encode()
+                        stream.write(intent);stream.flush();__import__("os").fsync(stream.fileno())
+                    results.append(refresh_behind(pr=pr,main_sha=record["main_sha"],apply=True))
+            record["refresh_results"]=results
     if opts.markdown is not None:
         require(opts.markdown.parent.is_dir() and not opts.markdown.exists(),
                 "HANDOFF_OUTPUT_UNSAFE")

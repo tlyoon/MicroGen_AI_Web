@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Eliminate recurring Yoga6 cross-session bootstrap PR_INVENTORY_RACED fatal stalls by comparing exact GitHub PR identities and making remote inventory changes a verified no-write next-cycle recheck.",
+  "independent_test": "tests/test_development_bootstrap_pr_inventory_race_v1.py",
+  "recovery_registry_id": "YOGA6_BOOTSTRAP_CONCURRENT_PR_INVENTORY_20261207",
+  "historical_reproduction": "After PR #753 was protected merged and a valid Codex worker emitted a post-worker branch, a concurrently opened repair PR #754 caused development_session_bootstrap_v2.main to fail at len(prs)==record[unresolved_pr_count] with PR_INVENTORY_RACED. This compares two live GitHub reads separated by PR merges or creations. It could also miss changed head identities with unchanged count.",
+  "scope": "Compare exact PR number and head SHA identities from the protected snapshot against the second GitHub read and check current main identity again. Treat a head changed during per-PR detail enumeration as a safe no-write recheck too. Created, merged, updated or rebased PRs trigger explicit retry rather than fatal controller hold. Only stable exact identities authorize the pre-existing head-pinned no-replay update path.",
+  "review_lineage": "Universal cross-session bootstrap, exact-head GitHub reconciliation, historical immutable handoff snapshots and existing PR refresh single-use receipts. Independent Windows unit/integration fault injections cover added/closed/rebased PRs, same-count substitutions, main advancement and no remote writes during races.",
+  "fail_closed": "Retain complete bounded GitHub PR inventory, approved main, source contract and remote head verification. Malformed or duplicated identities abort safely; remote writes never occur on a raced snapshot. Keep single-use refresh intent/unknown-outcome no-replay, protected CI, no paid provider and no student publication.",
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false
+}
