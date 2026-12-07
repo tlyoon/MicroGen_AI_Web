@@ -177,11 +177,19 @@ class DispatchLedger:
             CREATE TABLE IF NOT EXISTS checkpoints (
                 sha256 TEXT PRIMARY KEY, evidence BLOB NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS checkpoint_tip (
+                slot INTEGER PRIMARY KEY CHECK (slot=1), sha256 TEXT NOT NULL
+            );
         """)
 
     def record(self, result):
         body = encode(result)
-        self.db.execute("INSERT OR IGNORE INTO checkpoints VALUES (?, ?)", (sha(body), body))
+        digest = sha(body)
+        self.db.execute("INSERT OR IGNORE INTO checkpoints VALUES (?, ?)", (digest, body))
+        # A previously seen result can become current again after another
+        # checkpoint. Preserve the original bytes and move only the pointer.
+        self.db.execute("INSERT INTO checkpoint_tip VALUES (1, ?) "
+                        "ON CONFLICT(slot) DO UPDATE SET sha256=excluded.sha256", (digest,))
         return result
 
     def checkpoint(self, result):
@@ -249,7 +257,7 @@ def select_and_dispatch(*, ledger, main, parent, catalog, approvals, settlements
         if phase == "CLAIM_INTENT":
             observation = observe_claim(global_claim_ref(task_id), evidence["main_sha"])
             return ledger.checkpoint(outcome("HELD_CLAIM_NO_REPLAY", task_id=task_id,
-                                             ref_observation=observation))
+                                             main_sha=main, ref_observation=observation))
         if phase == "CLAIM_VERIFIED" and evidence["main_sha"] == main:
             verified_claim = evidence
             if "automatic_admission" in evidence:
@@ -298,10 +306,10 @@ def select_and_dispatch(*, ledger, main, parent, catalog, approvals, settlements
                                           owner_source_refresh=report["owner_refresh"]))
             else:
                 return ledger.checkpoint(outcome("HELD_TASK_RECONCILIATION",
-                                                 task_id=task_id, phase=phase))
+                                                 task_id=task_id, phase=phase, main_sha=main))
         else:
             return ledger.checkpoint(outcome("HELD_TASK_RECONCILIATION",
-                                             task_id=task_id, phase=phase))
+                                             task_id=task_id, phase=phase, main_sha=main))
 
     integrated = {row[0] for row in ledger.db.execute("SELECT id FROM tasks WHERE phase='INTEGRATED'")}
     consumed, targets = ledger.consumed()
@@ -400,7 +408,8 @@ def select_and_dispatch(*, ledger, main, parent, catalog, approvals, settlements
         ledger.reserve(selected, main, budget(), proof)
         receipt = claim(task_id, main)
         verify_claim(receipt, task_id, main)
-        ledger.transition(task_id, "CLAIM_INTENT", "CLAIM_VERIFIED", {**receipt, **proof})
+        ledger.transition(task_id, "CLAIM_INTENT", "CLAIM_VERIFIED",
+                          outcome(**receipt, **proof))
     recheck()
     verify_selected()
     charge = budget()

@@ -51,9 +51,9 @@ try {
   }
 }finally {Pop-Location}
 foreach($pair in @(
-  @($guard,'2BE3D984EC826829D80BF77465078CFEC590010D39C639D597E7706A16F615CA'),
+  @($guard,'B2B9B80C111CCAFE64942C99EB417EE5AC1A72A54164560BAA909A4A654F2A97'),
   @($helper,'CCD03419AD63867944FA0264A4EA7AB784A2CF87A166611F035FBF6BC2AEEA75'),
-  @($integrator,'F492935EC6EF3C329BB59E5642E737899A34C578C32FC3B08C62D702DDD0F28E')
+  @($integrator,'B636E47FD238B670937D62DCA567471868273FBB8C8ED86D8160890E5CB77473')
 )){
   if(!(Test-Path -LiteralPath $pair[0] -PathType Leaf) -or (Get-FileHash -LiteralPath $pair[0] -Algorithm SHA256).Hash -cne $pair[1]){
     throw 'OWNER_PINNED_V12_PACKAGE_CHANGED'
@@ -88,21 +88,43 @@ try{
     Write-Output '{"status":"HELD","reason":"UNIVERSAL_SESSION_BOOTSTRAP_UNVERIFIED","action":"Check the bootstrap witness and allow the next scheduled cycle to retry discovery."}'
     exit 2
   }
-  # Evidence-only anti-Zeno analysis of the ORIGINAL native owner record.
-  # Repeated known transport holds stage a distinct engineering root cause;
-  # no model request, code promotion or protected GitHub bypass is permitted.
-  $zenoWitness=Invoke-MicroGenNativeCapture { & $python -B -m selenium_pipeline.development_zeno_governor_v1 --owner-observe --repo $repo --owner-ledger (Join-Path $root 'automatic_continuation_v1.json') --state-dir $root }
-  $zeno=@($zenoWitness.Lines)
-  $zenoExit=$zenoWitness.Exit
-  Add-Content -LiteralPath $log -Value ('ZENO_GOVERNOR rc='+$zenoExit+' '+($zeno -join ' ')) -Encoding UTF8
-  if($zenoExit -ne 0){throw 'ZENO_RECOVERY_EVIDENCE_HELD'}
+  # BEGIN_SELECTOR_GOVERNOR_HANDOFF
+  # Protect the journal before the selector can dispatch. Record the cycle
+  # only after the selector has committed its current-main result.
+  $zenoCommon=@('--repo',$repo,'--owner-ledger',(Join-Path $root 'automatic_continuation_v1.json'),'--state-dir',$root)
+  $zenoPreflight=Invoke-MicroGenNativeCapture { & $python -B -m selenium_pipeline.development_zeno_governor_v1 --owner-preflight @zenoCommon }
+  if($zenoPreflight.Exit -ne 0){
+    Add-Content -LiteralPath $log -Value ('ZENO_PREFLIGHT_HELD '+($zenoPreflight.Lines -join ' ')) -Encoding UTF8
+    throw 'ZENO_RECOVERY_EVIDENCE_HELD'
+  }
   # The pinned guard delegates a certified settlement to the reviewed Codex selector.
   $continuationWitness=Invoke-MicroGenNativeCapture { & powershell.exe -NoProfile -NonInteractive -File $guard }
   $continuation=@($continuationWitness.Lines)
   $continuationExit=$continuationWitness.Exit
   Add-Content -LiteralPath $log -Value (('CONTINUATION rc='+$continuationExit+' ')+($continuation -join ' ')) -Encoding UTF8
-  Write-Output (('MERGE='+($merge -join ' '))+' CONTINUATION='+($continuation -join ' '))
+  $academicArgs=@()
+  if($continuationExit -eq 0){
+    # Only the selector's successful terminal output can open the offline
+    # evidence lane. Python checks the original current-main SQLite receipt.
+    foreach($line in $continuation){
+      if($line -cnotmatch '^\{'){continue}
+      $selected=ConvertFrom-Json -InputObject $line -ErrorAction SilentlyContinue
+      if($null -ne $selected -and $selected.PSObject.Properties.Name -ccontains 'status' -and
+         $selected.status -ceq 'VERIFIED_TECHNICAL_SCOPE_EXHAUSTED' -and
+         $selected.PSObject.Properties.Name -ccontains 'main_sha' -and
+         $selected.main_sha -ceq $reconciledMain){
+        $academicArgs=@('--reconcile-academic-main',$reconciledMain)
+      }
+    }
+  }
+  $zenoWitness=Invoke-MicroGenNativeCapture { & $python -B -m selenium_pipeline.development_zeno_governor_v1 --owner-observe @zenoCommon @academicArgs }
+  $zeno=@($zenoWitness.Lines)
+  $zenoExit=$zenoWitness.Exit
+  Add-Content -LiteralPath $log -Value ('ZENO_GOVERNOR rc='+$zenoExit+' '+($zeno -join ' ')) -Encoding UTF8
+  if($zenoExit -ne 0){throw 'ZENO_RECOVERY_EVIDENCE_HELD'}
+  Write-Output (('MERGE='+($merge -join ' '))+' CONTINUATION='+($continuation -join ' ')+' ZENO='+($zeno -join ' '))
   if($continuationExit -ne 0){exit $continuationExit}
+  # END_SELECTOR_GOVERNOR_HANDOFF
 }finally{
   if($owned){$mutex.ReleaseMutex()}
   $mutex.Dispose()

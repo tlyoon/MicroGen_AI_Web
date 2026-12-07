@@ -2774,6 +2774,20 @@
       "environment": "Yoga6 Windows owner bootstrap and isolated Git, NTFS and transaction fault injection.",
       "retry_policy": "Bound GitHub GET retries. Journal and verify the local cutover. Restore only known original native bytes or adopt an already completed fast-forward; leave uncertain states held. Do not repeat GitHub writes or authorize model or publication activity.",
       "enabled": true
+    },
+    {
+      "id": "YOGA6_ACADEMIC_FRONTIER_HANDOFF_20261207",
+      "match_type": "academic_evidence_frontier_recovery",
+      "signature": "YOGA6_SELECTOR_EXHAUSTED_BEFORE_ACADEMIC_FRONTIER_HANDOFF",
+      "mechanism": "RECONCILE_CURRENT_SELECTOR_AND_FORWARD_ATTESTED_ORIGINAL_WORK",
+      "classification": "CURRENT_SELECTOR_CHECKPOINT_AND_ORIGINAL_ACCEPTANCE_LANE_DISCONNECTED",
+      "handler": "NORMAL_SHA_PINNED_ACCEPTANCE_PROGRESS_AND_QUARANTINE_ESCALATION",
+      "preconditions": "Native Yoga6 owner on clean protected main, exact terminal selector receipt, protected approval for original scheduler receipt and pinned read-only quarantine export.",
+      "verification_test": "tests/test_development_yoga6_academic_frontier_v12.py",
+      "last_verified_date": "2026-12-07",
+      "environment": "Windows, isolated local Git and SQLite, original-schema fixture evidence, V7.1 offline worker PIDs and receipt hashes, interrupted forwarding.",
+      "retry_policy": "Read the selector after execution. Re-attest evidence under the owner lease and resume original worker tokens. Wait for genuine G2/G3 evidence or a reviewed repair handler. Integrity checks carry zero acceptance credit.",
+      "enabled": true
     }
   ]
 }
