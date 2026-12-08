@@ -418,7 +418,7 @@ def test_resume_error_after_enable_disables_only_verified_task(rig, monkeypatch)
     assert rig.task.events[-3:] == [("converge",), ("enabled", True), ("enabled", False)]
 
 
-def test_rotation_cannot_skip_two_anchor_generations_or_reinstall_retired_bytes(rig, monkeypatch):
+def test_unverified_intermediate_anchor_generation_or_retired_bytes_still_holds(rig, monkeypatch):
     old_body = rig.tool.source.blob(rig.baseline, rotation.ENGINE)
     blob = rig.tool.source.blob
 
@@ -429,7 +429,7 @@ def test_rotation_cannot_skip_two_anchor_generations_or_reinstall_retired_bytes(
 
     with monkeypatch.context() as patch:
         patch.setattr(rig.tool.source, "blob", intermediary)
-        with pytest.raises(rotation.Hold, match="ROTATION_REQUIRES_EXACTLY_ONE_NEW_ANCHOR_GENERATION"):
+        with pytest.raises(rotation.Hold, match="LIVE_PROTECTED_ANCHOR_BYTES_DIFFER"):
             rig.tool.plan(rig.target, rig.xml_sha)
 
     text = rig.tool.source.text
@@ -539,3 +539,35 @@ def test_copied_journal_uses_explicit_sqlite_uri_mode(tmp_path, monkeypatch):
     rows = rotation.journal_rows({rotation.DB: journal.read_bytes()})
     assert rows[0][1] == "COMPLETE"
     assert observed == [True]
+
+
+def test_exact_enrolled_lowercase_wrapper_repin_preserves_original_owner_action(rig):
+    entry, old, new = rig.tool.entry, rig.old, rig.new
+    original = rotation.enrolled_lowercase_wrapper(
+        entry, rotation.PYTHON, old[rotation.ENGINE], old[rotation.POLICY])
+    action = rotation.ARGUMENTS + base64.b64encode(original.encode("utf-16-le")).decode("ascii")
+    updated = rotation.repin(action, entry, rotation.PYTHON, old, new)
+    script = base64.b64decode(updated[len(rotation.ARGUMENTS):]).decode("utf-16-le")
+    expected = rotation.enrolled_lowercase_wrapper(
+        entry, rotation.PYTHON, new[rotation.ENGINE], new[rotation.POLICY])
+    assert script == expected
+    assert "Hash.ToLowerInvariant()" in script
+    assert old[rotation.ENGINE] not in script and old[rotation.POLICY] not in script
+    assert updated != action
+    malicious = original.replace("-ErrorAction Stop", "-ErrorAction Ignore")
+    tampered = rotation.ARGUMENTS + base64.b64encode(malicious.encode("utf-16-le")).decode("ascii")
+    with pytest.raises(rotation.Hold, match="BOOTSTRAP_ACTION_OR_OLD_PINS_CHANGED"):
+        rotation.repin(tampered, entry, rotation.PYTHON, old, new)
+
+
+def test_verified_multiple_anchor_generations_are_unique_and_bounded():
+    a = {rotation.ENGINE: "a"*64, rotation.POLICY: "0"*64}
+    b = {rotation.ENGINE: "b"*64, rotation.POLICY: "0"*64}
+    c = {rotation.ENGINE: "b"*64, rotation.POLICY: "c"*64}
+    assert rotation.protected_anchor_generation_chain(a, [b, c, c], c) == [b, c]
+    for rows, target in (
+        ([b, a, c], c), ([b, a], a), ([b, b, a, b], b),
+        ([{rotation.ENGINE: f"{i:064x}", rotation.POLICY: "0"*64} for i in range(1, 11)], {rotation.ENGINE: f"{10:064x}", rotation.POLICY: "0"*64}), ([a, a], a), ([], b),
+    ):
+        with pytest.raises(rotation.Hold, match="ROTATION_PROTECTED_GENERATION_CHAIN_UNVERIFIED"):
+            rotation.protected_anchor_generation_chain(a, rows, target)

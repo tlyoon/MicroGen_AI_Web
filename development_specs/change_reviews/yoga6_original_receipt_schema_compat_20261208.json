@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Permit an exact original 25 Nov 2026 SHA-pinned academic completion receipt to omit three later-added zero-value G3 highlight-worklist counters.",
+  "historical_reproduction": "The Dell-115 receipt SHA-256 7c5c24c17be014505b58f88fcc31b716b84e7edf9b41e3b3107a44664b8932e2 matches the protected pin. Its G3_WITHIN_SLIDE_VISUAL_HIGHLIGHT_QA row predates the fields new_publisher_quote_mapping_tasks, source_only_element_review_worklists and source_pinned_rebuild_worklists, which the current matrix derives as zero. Exact comparison falsely raises original academic evidence mismatch.",
+  "independent_test": "tests/test_development_pinned_original_receipt_compat_v1.py",
+  "scope": "Version-limited original receipt schema comparison only; original bytes, owner acceptance, paid sends and native bootstrap remain untouched.",
+  "fail_closed": "Deny any changed source hash, accepted flag, status, extra/missing gate, mixed old schema, or nonzero derived counter. Current receipts still require exact equality.",
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false,
+  "registry_capacity_migration": "The executable recovery registry reached 200 append-only rules. Upgrade to a bounded 2-MiB / 2048-entry scheme, retain strict handler/schema/unique-identity validation, and update the sanctioned SHA-pin graph without reserializing historical registry bytes.",
+  "capacity_adversarial_test": "tests/test_recovery_registry_capacity_v2.py",
+  "additional_regression": "tests/test_development_browser_code_transport_v71.py::test_full_registry_growth_preserves_finite_schema_and_size_bounds",
+  "protected_bootstrap_rollout_compatibility": "Existing original owner wrapper used verified .Hash.ToLowerInvariant() lowercase pins. The guard now recognizes precisely that historical form, and authenticates every protected merged anchor generation before one final owner-approved rollout. No cached or unverified intermediate CI accepted.",
+  "protected_bootstrap_independent_test": "tests/test_yoga6_trust_anchor_rotation_v1.py::test_exact_enrolled_lowercase_wrapper_repin_preserves_original_owner_action"
+}

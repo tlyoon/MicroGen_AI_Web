@@ -2802,6 +2802,20 @@
       "environment": "Native Windows Yoga6 V12 PowerShell mutex, protected bootstrap, SQLite and local fault-injection fixtures.",
       "retry_policy": "Wait until a verified dependency changes. Cool down temporary GitHub GET failures. Never replay a reserved write or charge an uncertain worker claim again.",
       "enabled": true
+    },
+    {
+      "id": "YOGA6_ORIGINAL_RECEIPT_ZERO_SCHEMA_20261208",
+      "match_type": "academic_evidence_frontier_recovery",
+      "signature": "PINNED_ORIGINAL_G2G3_RECEIPT_ZERO_COUNTER_SCHEMA_DRIFT",
+      "mechanism": "SOURCE_HASH_BOUND_G3_NONACADEMIC_ZERO_COUNTER_ADAPTER",
+      "classification": "EXACT_ORIGINAL_RECEIPT_ZERO_WORKLIST_SCHEMA_COMPATIBILITY",
+      "handler": "NORMAL_SHA_PINNED_ACCEPTANCE_PROGRESS_AND_QUARANTINE_ESCALATION",
+      "preconditions": "Only protected SHA 7c5c24c17be0.. original 2026-11-25 receipt, unchanged source identity, three absent G3 worklist counters now independently deriving exact integer zero.",
+      "verification_test": "tests/test_development_pinned_original_receipt_compat_v1.py::test_original_pinned_legacy_zero_worklist_schema_is_accepted_read_only",
+      "last_verified_date": "2026-12-08",
+      "environment": "Yoga6 Windows native owner, source SHA-pinned Dell-115 original evidence, isolated read-only source witness and regression tests.",
+      "retry_policy": "No selector retry on unchanged source. Accept only exact source-identity schema drift; no science, acoustic, highlight, publication or model-send approval.",
+      "enabled": true
     }
   ]
 }

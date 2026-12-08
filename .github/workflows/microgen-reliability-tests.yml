@@ -79,7 +79,9 @@ jobs:
   full-regressions:
     name: Full offline suite (Windows, Python 3.12)
     runs-on: windows-latest
-    timeout-minutes: 20
+    # Preserve a bounded, reviewed budget for the growing native NTFS fault-injection suite.
+    # The former 20-minute cap cancelled 2,578 passing tests on 2026-12-08.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:

@@ -14,6 +14,23 @@ $rotationTool = '.\scripts\yoga6_trust_anchor_rotation_v1.py'
 & $rotationPython -B -I $rotationTool --plan --target $reviewedMain --old-task-xml-sha $enrolledTaskXmlSha --verifier-sha $reviewedReconcilerSha
 ```
 
+The enrolled December 7 owner scheduler used a *verified historical* strict
+PowerShell hash check with `Hash.ToLowerInvariant()` and lowercase SHA-256
+operands. The rotation tool now accepts **only** either the originally
+documented uppercase pin wrapper or this byte-exact verified lowercase variant,
+and replaces precisely one old engine pin and one policy pin. Arbitrary script
+changes, extra commands, wrong prior hashes and noncanonical Base64 still hold.
+
+The protected GitHub history may include several independently CI-approved
+anchor generations (e.g., controller followed by pin-policy improvement) before
+a single owner cutover. The plan verifies the exact committed Git history,
+strict branch protection, each merged PR's exact-head Windows CI and the real
+GitHub anchor blobs for every distinct intermediate generation; it refuses
+repeated/retired generations and bounds the number of transitions. Only the
+final reviewed source bytes may be installed. This does **not** skip any
+protected review or authorize historical model-send replay. The owner still
+approves the exact final content-hashed plan before any change.
+
 The plan writes only content-addressed evidence beneath `ProtectedNativeBootstrapV1/state/trust-anchor-rotation-v1`. It verifies the live protection rule, the first-parent protected squash path from the journaled release, the exact PR heads, trees and both Windows jobs, and the GitHub bytes of both anchors. That path must include #762 for the `aaef313` enrollment. Later protected merges on the path must pass the same proof, and the whole path must contain exactly one anchor transition. The plan records both sets of pins, the original task XML and security descriptor hashes, the journal and sidecar hashes, the package changes, and the original launch-ledger hash. A hold records the failed dependency. Plan evidence carries zero academic or dispatch authority.
 
 The owner reviews the exact plan and explicitly authorizes applying its SHA-256. Use the verified hash from the approved plan, not the name of the newest file in the evidence directory.

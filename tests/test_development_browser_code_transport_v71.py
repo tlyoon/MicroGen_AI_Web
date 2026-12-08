@@ -257,7 +257,9 @@ def test_full_registry_growth_preserves_finite_schema_and_size_bounds(tmp_path):
     assert REGISTRY_PATH.stat().st_size > 65536
     excessive = tmp_path / "too_large_registry.json"
     from selenium_pipeline.recovery_registry import MAX_REGISTRY_BYTES
-    assert 131072 <= MAX_REGISTRY_BYTES <= 262144
+    assert 1048576 <= MAX_REGISTRY_BYTES <= 2097152
+    from selenium_pipeline.recovery_registry import MAX_REGISTRY_ENTRIES
+    assert 512 <= MAX_REGISTRY_ENTRIES <= 4096
     padding = MAX_REGISTRY_BYTES + 1 - REGISTRY_PATH.stat().st_size
     assert padding > 0
     excessive.write_bytes(REGISTRY_PATH.read_bytes() + b" " * padding)
