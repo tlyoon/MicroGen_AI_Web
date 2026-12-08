@@ -143,6 +143,34 @@ def wrapper(entry, python, engine_sha, policy_sha):
     )
 
 
+def enrolled_lowercase_wrapper(entry, python, engine_sha, policy_sha):
+    # Original owner enrollment used lowercase SHA256 and ToLowerInvariant().
+    # Keep this exact known historical format instead of trusting arbitrary PS.
+    return (
+        f"if ((Get-FileHash -LiteralPath '{entry}' -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant() "
+        f"-cne '{engine_sha}') {{ exit 2 }}\n"
+        f"& '{python}' -B -I '{entry}' --scheduled --policy-sha '{policy_sha}'\n"
+        "exit $LASTEXITCODE"
+    )
+
+
+def _exact_action_variants(value):
+    return (value, value + "\n", value.replace("\n", "\r\n"),
+            (value + "\n").replace("\n", "\r\n"))
+
+
+def protected_anchor_generation_chain(old, generations, final):
+    # Every intermediate PR is independently proven by native.chain() with
+    # exact-head Windows CI. No repeated or retired anchor generation is valid.
+    changes = [current for prior, current in zip([old] + generations, generations)
+               if prior != current]
+    require(1 <= len(changes) <= 8 and changes[-1] == final and final != old
+            and all(row != old and row not in changes[:i]
+                    for i, row in enumerate(changes)),
+            "ROTATION_PROTECTED_GENERATION_CHAIN_UNVERIFIED")
+    return changes
+
+
 def repin(action, entry, python, old, new):
     require(action.startswith(ARGUMENTS), "BOOTSTRAP_ENCODED_ACTION_PREFIX_CHANGED")
     encoded = action[len(ARGUMENTS):]
@@ -153,11 +181,17 @@ def repin(action, entry, python, old, new):
         raise Hold("BOOTSTRAP_ENCODED_ACTION_MALFORMED") from error
     require(base64.b64encode(raw).decode("ascii") == encoded,
             "BOOTSTRAP_ENCODED_ACTION_NOT_CANONICAL")
-    expected = wrapper(entry, python, old[ENGINE], old[POLICY])
-    require(original in (expected, expected + "\n", expected.replace("\n", "\r\n"),
-                         (expected + "\n").replace("\n", "\r\n")),
-            "BOOTSTRAP_ACTION_OR_OLD_PINS_CHANGED")
-    updated = original.replace(old[ENGINE].upper(), new[ENGINE].upper(), 1)
+    modern = wrapper(entry, python, old[ENGINE], old[POLICY])
+    enrolled = enrolled_lowercase_wrapper(entry, python, old[ENGINE], old[POLICY])
+    if original in _exact_action_variants(modern):
+        old_engine, new_engine = old[ENGINE].upper(), new[ENGINE].upper()
+    elif original in _exact_action_variants(enrolled):
+        old_engine, new_engine = old[ENGINE], new[ENGINE]
+    else:
+        raise Hold("BOOTSTRAP_ACTION_OR_OLD_PINS_CHANGED")
+    require(original.count(old_engine) == 1 and original.count(old[POLICY]) == 1,
+            "BOOTSTRAP_PIN_OPERAND_NOT_UNIQUE")
+    updated = original.replace(old_engine, new_engine, 1)
     updated = updated.replace(old[POLICY], new[POLICY], 1)
     return ARGUMENTS + base64.b64encode(updated.encode("utf-16-le")).decode("ascii")
 
@@ -413,8 +447,15 @@ class Rotation:
         anchors = {name: protected_blob(self.github, self.source, target, name) for name in ANCHORS}
         new = hashes(anchors)
         generations = [anchor_hashes(self.source, row["merge"]) for row in proof]
-        changes = [current for prior, current in zip([old] + generations, generations) if prior != current]
-        require(changes == [new] and new != old, "ROTATION_REQUIRES_EXACTLY_ONE_NEW_ANCHOR_GENERATION")
+        changes = protected_anchor_generation_chain(old, generations, new)
+        # Intermediate transitions are not trusted merely because the local Git
+        # checkout contains them: independently bind their exact GitHub blobs.
+        for row, current in zip(proof, generations):
+            if current != old and current != new:
+                for name in ANCHORS:
+                    require(digest(protected_blob(self.github, self.source, row["merge"], name))
+                            == current[name],
+                            "INTERMEDIATE_PROTECTED_ANCHOR_IDENTITY_UNVERIFIED")
         for name in ANCHORS:
             if old[name] != new[name]:
                 history = self.source.text("rev-list", "--first-parent", baseline, "--", name).splitlines()
