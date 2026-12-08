@@ -45,6 +45,40 @@ QUARANTINED = (
 )
 HEX = re.compile(r"[a-f0-9]{64}\Z")
 
+# The immutable 25 Nov original owner receipt predates three source-only,
+# zero-valued G3 highlight-worklist counters. This is NOT scientific approval.
+HISTORICAL_RECEIPT_20261125_SHA256 = "7c5c24c17be014505b58f88fcc31b716b84e7edf9b41e3b3107a44664b8932e2"
+HISTORICAL_G3_ZERO_COUNTERS = (
+    "new_publisher_quote_mapping_tasks",
+    "source_only_element_review_worklists",
+    "source_pinned_rebuild_worklists",
+)
+
+
+def _pinned_original_gate_matrix_matches(receipt_sha256: str, recorded: list, current: list) -> bool:
+    # Exact pinned source identity, only three absent zero-valued fields.
+    if recorded == current:
+        return True
+    if (receipt_sha256 != HISTORICAL_RECEIPT_20261125_SHA256
+            or type(recorded) is not list or type(current) is not list
+            or len(recorded) != len(current)):
+        return False
+    aligned = []
+    for original, expected in zip(recorded, current):
+        if type(original) is not dict or type(expected) is not dict:
+            return False
+        if expected.get("gate_id") == "G3_WITHIN_SLIDE_VISUAL_HIGHLIGHT_QA":
+            if (any(key in original for key in HISTORICAL_G3_ZERO_COUNTERS)
+                    or any(type(expected.get(key)) is not int or expected[key] != 0
+                           for key in HISTORICAL_G3_ZERO_COUNTERS)):
+                return False
+            aligned.append({key: value for key, value in expected.items()
+                            if key not in HISTORICAL_G3_ZERO_COUNTERS})
+        else:
+            aligned.append(expected)
+    return recorded == aligned
+
+
 
 def require(value, reason):
     if not value:
@@ -355,7 +389,8 @@ def assess(*, acceptance_root: Path, backlog_root: Path | None,
     verify_receipt_identity(receipt, filename=receipt_path.name, file_sha256=receipt_sha)
     metrics, gates = _acceptance(receipt)
     if receipt_pin is not None:
-        require(receipt_sha == expected_sha and gates == _gate_matrix(receipt["actions"]),
+        require(receipt_sha == expected_sha and _pinned_original_gate_matrix_matches(
+                    receipt_sha, gates, _gate_matrix(receipt["actions"])),
                 "Owner-attested receipt pin or original scheduler gate evidence differs")
     campaign_identity = _original_campaign_identity(receipt)
     g2_held = metrics["g2_required"] is None
