@@ -511,3 +511,31 @@ def owner_cycle(args, github):
         assert json.loads(result.stdout) == {"status": "HELD", "reason": reason}
     else:
         assert result.stdout.strip() == ("" if fault else "PINNED")
+
+
+def test_copied_journal_uses_explicit_sqlite_uri_mode(tmp_path, monkeypatch):
+    # Windows sqlite3 must explicitly enable URI mode for file:///...?...mode=ro.
+    # Otherwise the copied journal can fail to open.
+    real_connect = rotation.sqlite3.connect
+    observed = []
+
+    def checked_connect(database, *args, **kwargs):
+        if isinstance(database, str) and "mode=ro" in database:
+            observed.append(kwargs.get("uri"))
+            assert kwargs.get("uri") is True
+        return real_connect(database, *args, **kwargs)
+
+    journal = tmp_path / rotation.DB
+    with real_connect(journal) as database:
+        database.execute(
+            "CREATE TABLE checkpoints (id INTEGER PRIMARY KEY, phase TEXT, "
+            "evidence TEXT, recorded_utc TEXT, settled_utc TEXT)"
+        )
+        database.execute(
+            "INSERT INTO checkpoints (phase,evidence) VALUES (?,?)",
+            ("COMPLETE", '{"target":"verified-protected-main"}'),
+        )
+    monkeypatch.setattr(rotation.sqlite3, "connect", checked_connect)
+    rows = rotation.journal_rows({rotation.DB: journal.read_bytes()})
+    assert rows[0][1] == "COMPLETE"
+    assert observed == [True]
