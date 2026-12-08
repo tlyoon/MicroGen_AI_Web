@@ -88,7 +88,7 @@ WINDOWS_SOURCE_TESTS = (
     "test_development_continuity_executor_v71.py", "test_development_continuity_daemon_v71.py",
 )
 PROOF_SOURCES = {
-    "recovery_registry": "e93464e64154d43f9cd0bc072674bcb8fe87385a015d4f687f873aebe9678b2e",
+    "recovery_registry": "408047bf93f2f032eac07c81dc7bffb942ae5205aef06eef6ffbf640f3f0a22a",
     "development_ci_gated_merge_v1": "48b1d0d3541295acc0ae7bf6817a63fababd94b5b5f869bb339ef30ef0426bdb",
     "development_pending_merge_restart_bridge_v1": "638a57e662880fc526015331612451cb48bfba13ddafd02a377bff623f16513d",
 }

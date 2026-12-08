@@ -33,12 +33,12 @@ class NativePinGraphTests(unittest.TestCase):
     def test_all_source_integrity_dependencies_are_current(self):
         state=pin.check(ROOT)
         self.assertEqual(state["status"],"ALL_NATIVE_SHA_DEPENDENCIES_VERIFIED")
-        self.assertEqual(state["dependency_edges"],9)
+        self.assertEqual(state["dependency_edges"],12)
 
     def test_append_only_verified_repair_updates_all_native_pins(self):
         with tempfile.TemporaryDirectory(prefix="microgen_pin_") as temp:
             repo=Path(temp)
-            all_files=(pin.REGISTRY,pin.TEST,pin.INTEGRATOR,pin.RUNNER,
+            all_files=(pin.REGISTRY,*pin.PROOF_SOURCES,pin.TEST,pin.INTEGRATOR,pin.RUNNER,
                        pin.GUARD,pin.V10,pin.V12,pin.HELPER)
             for name in all_files:
                 source=ROOT/name;target=repo/name
@@ -75,7 +75,7 @@ class NativePinGraphTests(unittest.TestCase):
                 pin.check(repo)
             resolved=pin.sync(repo)
             self.assertEqual(resolved["new_reviewed_registry_rules"],1)
-            self.assertEqual(pin.check(repo)["dependency_edges"],9)
+            self.assertEqual(pin.check(repo)["dependency_edges"],12)
             # A future unrelated mutation must fail without an append-only rule.
             git(repo,"add",".")
             git(repo,"commit","-m","Reviewed appended recovery")
@@ -115,7 +115,7 @@ class NativePinGraphTests(unittest.TestCase):
     def test_tampered_review_test_pin_is_detected(self):
         with tempfile.TemporaryDirectory(prefix="microgen_testpin_") as temp:
             repo=Path(temp)
-            for name in (pin.REGISTRY,pin.TEST,pin.INTEGRATOR,pin.RUNNER,
+            for name in (pin.REGISTRY,*pin.PROOF_SOURCES,pin.TEST,pin.INTEGRATOR,pin.RUNNER,
                          pin.GUARD,pin.V10,pin.V12,pin.HELPER):
                 target=repo/name;target.parent.mkdir(parents=True,exist_ok=True)
                 shutil.copyfile(ROOT/name,target)
@@ -131,7 +131,7 @@ class NativePinGraphTests(unittest.TestCase):
     def test_tampered_consumer_pin_is_detected(self):
         with tempfile.TemporaryDirectory(prefix="microgen_pin_") as temp:
             repo=Path(temp)
-            for name in (pin.REGISTRY,pin.TEST,pin.INTEGRATOR,pin.RUNNER,
+            for name in (pin.REGISTRY,*pin.PROOF_SOURCES,pin.TEST,pin.INTEGRATOR,pin.RUNNER,
                          pin.GUARD,pin.V10,pin.V12,pin.HELPER):
                 target=repo/name;target.parent.mkdir(parents=True,exist_ok=True)
                 shutil.copyfile(ROOT/name,target)
@@ -144,5 +144,33 @@ class NativePinGraphTests(unittest.TestCase):
             with self.assertRaisesRegex(pin.IntegrityHold,"DEPENDENCY_OUTDATED"):
                 pin.check(repo)
 
+
+
+    def test_all_trusted_proof_module_sources_are_pinned_by_sanctioned_sync(self):
+        with tempfile.TemporaryDirectory(prefix="microgen_modulepins_") as temp:
+            repo = Path(temp)
+            files = (pin.REGISTRY, *pin.PROOF_SOURCES, pin.TEST, pin.INTEGRATOR,
+                     pin.RUNNER, pin.GUARD, pin.V10, pin.V12, pin.HELPER)
+            for name in files:
+                target = repo / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / name, target)
+            git(repo, "init", "-b", "main")
+            git(repo, "config", "user.name", "MicroGen fixture")
+            git(repo, "config", "user.email", "module-pin@example.invalid")
+            git(repo, "add", ".")
+            git(repo, "commit", "-m", "reviewed module pins")
+            self.assertEqual(pin.check(repo)["dependency_edges"], 12)
+            for module in pin.PROOF_SOURCES:
+                path = repo / module
+                clean = path.read_bytes()
+                path.write_bytes(clean + b"\n# source mutation requires a new reviewed pin\n")
+                with self.assertRaisesRegex(pin.IntegrityHold, "DEPENDENCY_OUTDATED"):
+                    pin.check(repo)
+                verified = pin.sync(repo, allow_existing=True)
+                self.assertEqual(verified["dependency_edges"], 12)
+                self.assertEqual(pin.check(repo)["status"], "ALL_NATIVE_SHA_DEPENDENCIES_VERIFIED")
+                git(repo, "add", ".")
+                git(repo, "commit", "-m", "refreshed exact trusted module pin")
 if __name__=="__main__":
     unittest.main()

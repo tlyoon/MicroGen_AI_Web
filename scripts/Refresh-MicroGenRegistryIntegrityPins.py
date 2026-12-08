@@ -1,6 +1,7 @@
 """Synchronize ALL native Yoga6 SHA pins after an append-only recovery edit.
 
 The SHA dependency graph is intentionally acyclic:
+three trusted proof modules -> integrator;
 reviewed integration test -> runner and V8 guard;
 registry -> integrator -> runner -> V8 guard -> V10 guard and V12 controller.
 Existing source and historical recovery rules must remain source-reviewed.
@@ -18,9 +19,15 @@ GUARD="scripts/Run-Yoga6LongHorizonV8-Guard.ps1"
 V10="scripts/Run-Yoga6LongHorizonV10-Guard.ps1"
 V12="scripts/Run-Yoga6V12AutonomousController.ps1"
 HELPER="scripts/Yoga6ProtectedMergeAutoV1.py"
+PROOF_SOURCES=(
+    "selenium_pipeline/recovery_registry.py",
+    "selenium_pipeline/development_ci_gated_merge_v1.py",
+    "selenium_pipeline/development_pending_merge_restart_bridge_v1.py",
+)
 HEX=re.compile(r"[0-9A-Fa-f]{64}\Z")
 PIN_PATTERN=re.compile(r'(?m)^CI_REGISTRY_SHA = "([a-f0-9]{64})"$')
 EDGES=(
+    *((name,(INTEGRATOR,)) for name in PROOF_SOURCES),
     (TEST,(RUNNER,GUARD)),
     (INTEGRATOR,(RUNNER,GUARD,V12)),
     (RUNNER,(GUARD,)),
@@ -30,6 +37,9 @@ EDGES=(
 # Match the actual native PowerShell operand, never an unrelated hash in
 # a comment, immutable receipt or provider safety proof.
 LOCATORS={
+    (PROOF_SOURCES[0],INTEGRATOR):r'(?m)^    "recovery_registry": "([a-f0-9]{64})",$',
+    (PROOF_SOURCES[1],INTEGRATOR):r'(?m)^    "development_ci_gated_merge_v1": "([a-f0-9]{64})",$',
+    (PROOF_SOURCES[2],INTEGRATOR):r'(?m)^    "development_pending_merge_restart_bridge_v1": "([a-f0-9]{64})",$',
     (TEST,RUNNER):r"(?m)^\$integrationTestHash='([A-F0-9]{64})'$",
     (TEST,GUARD):r"\(Get-FileHash -LiteralPath \$integrationTest -Algorithm SHA256\)\.Hash -cne '([A-F0-9]{64})'",
     (INTEGRATOR,RUNNER):r"(?m)^\$integratorHash='([A-F0-9]{64})'$",
@@ -179,7 +189,8 @@ def check_blobs(blob):
     need(len(matches)==1 and matches[0]==registry,
          "RECOVERY_REGISTRY_INTEGRATOR_SHA_MISMATCH")
     for parent,consumers in EDGES:
-        pinned=sha(blob(parent))
+        pinned=(sha(canonical_reg(blob(parent))).lower() if parent in PROOF_SOURCES
+                else sha(blob(parent)))
         for consumer in consumers:
             matches=re.findall(LOCATORS[parent,consumer],blob(consumer).decode("utf8"))
             need(len(matches)==1 and matches[0]==pinned,
@@ -204,6 +215,12 @@ def sync(repo,*,allow_existing=False):
     need(len(matches)==1,"MULTIPLE_OR_MISSING_CI_REGISTRY_PINS")
     text=PIN_PATTERN.sub('CI_REGISTRY_SHA = "'+registry+'"',text)
     file.write_bytes(text.encode("utf8"))
+    # Module source hashes were previously outside the sanctioned graph:
+    # the legacy V7 integration import then held even after all nine visible
+    # native pins passed. Every proof-module mutation must repin its owner.
+    for module in PROOF_SOURCES:
+        _replace_pin(repo,module,INTEGRATOR,
+                     sha(canonical_reg(read(repo,module))).lower())
     now_integrator=sha(read(repo,INTEGRATOR))
     for consumer in (RUNNER,GUARD,V12):
         _replace_pin(repo,INTEGRATOR,consumer,now_integrator)
