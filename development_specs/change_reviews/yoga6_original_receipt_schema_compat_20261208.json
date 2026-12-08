@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Permit an exact original 25 Nov 2026 SHA-pinned academic completion receipt to omit three later-added zero-value G3 highlight-worklist counters.",
+  "historical_reproduction": "The Dell-115 receipt SHA-256 7c5c24c17be014505b58f88fcc31b716b84e7edf9b41e3b3107a44664b8932e2 matches the protected pin. Its G3_WITHIN_SLIDE_VISUAL_HIGHLIGHT_QA row predates the fields new_publisher_quote_mapping_tasks, source_only_element_review_worklists and source_pinned_rebuild_worklists, which the current matrix derives as zero. Exact comparison falsely raises original academic evidence mismatch.",
+  "independent_test": "tests/test_development_pinned_original_receipt_compat_v1.py",
+  "scope": "Version-limited original receipt schema comparison only; original bytes, owner acceptance, paid sends and native bootstrap remain untouched.",
+  "fail_closed": "Deny any changed source hash, accepted flag, status, extra/missing gate, mixed old schema, or nonzero derived counter. Current receipts still require exact equality.",
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false
+}
