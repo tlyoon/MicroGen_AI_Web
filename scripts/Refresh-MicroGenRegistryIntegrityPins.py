@@ -120,7 +120,7 @@ def append_reviewed_rule(repo, entry):
     path=repo/REGISTRY
     old=read(repo,REGISTRY)
     parsed=json.loads(old.decode("utf8"))
-    require(type(parsed.get("entries")) is list and len(parsed["entries"]) < 200
+    require(type(parsed.get("entries")) is list and len(parsed["entries"]) < 2048
             and all(row.get("id")!=entry["id"] and
                     (row.get("match_type"),row.get("signature"))
                     != (entry.get("match_type"),entry["signature"])
@@ -134,6 +134,7 @@ def append_reviewed_rule(repo, entry):
     new_entry=json.dumps(entry,indent=2,ensure_ascii=True).encode("utf8")
     new_entry=new_entry.replace(b"\n",newline+b"    ")
     proposed=old[:-len(end)]+b","+newline+b"    "+new_entry+end
+    require(len(proposed) <= 2097152, "RECOVERY_REGISTRY_BYTE_CAPACITY_REACHED")
     require(json.loads(proposed)["entries"]==parsed["entries"]+[entry],
             "REGISTRY_APPEND_ENTRY_ALTERED")
     stage=path.with_name(path.name+".append-reviewed.pending")

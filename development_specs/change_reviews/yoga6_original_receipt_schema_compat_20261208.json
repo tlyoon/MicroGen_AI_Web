@@ -7,5 +7,8 @@
   "scope": "Version-limited original receipt schema comparison only; original bytes, owner acceptance, paid sends and native bootstrap remain untouched.",
   "fail_closed": "Deny any changed source hash, accepted flag, status, extra/missing gate, mixed old schema, or nonzero derived counter. Current receipts still require exact equality.",
   "student_publication_authorized": false,
-  "paid_fallback_authorized": false
+  "paid_fallback_authorized": false,
+  "registry_capacity_migration": "The executable recovery registry reached 200 append-only rules. Upgrade to a bounded 2-MiB / 2048-entry scheme, retain strict handler/schema/unique-identity validation, and update the sanctioned SHA-pin graph without reserializing historical registry bytes.",
+  "capacity_adversarial_test": "tests/test_recovery_registry_capacity_v2.py",
+  "additional_regression": "tests/test_development_browser_code_transport_v71.py::test_full_registry_growth_preserves_finite_schema_and_size_bounds"
 }

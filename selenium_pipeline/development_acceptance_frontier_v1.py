@@ -48,6 +48,8 @@ HEX = re.compile(r"[a-f0-9]{64}\Z")
 # The immutable 25 Nov original owner receipt predates three source-only,
 # zero-valued G3 highlight-worklist counters. This is NOT scientific approval.
 HISTORICAL_RECEIPT_20261125_SHA256 = "7c5c24c17be014505b58f88fcc31b716b84e7edf9b41e3b3107a44664b8932e2"
+SCHEMA_DRIFT_SIGNATURE = "PINNED_ORIGINAL_G2G3_RECEIPT_ZERO_COUNTER_SCHEMA_DRIFT"
+SCHEMA_DRIFT_MECHANISM = "SOURCE_HASH_BOUND_G3_NONACADEMIC_ZERO_COUNTER_ADAPTER"
 HISTORICAL_G3_ZERO_COUNTERS = (
     "new_publisher_quote_mapping_tasks",
     "source_only_element_review_worklists",
@@ -62,6 +64,8 @@ def _pinned_original_gate_matrix_matches(receipt_sha256: str, recorded: list, cu
     if (receipt_sha256 != HISTORICAL_RECEIPT_20261125_SHA256
             or type(recorded) is not list or type(current) is not list
             or len(recorded) != len(current)):
+        return False
+    if lookup_mechanism(KIND, SCHEMA_DRIFT_SIGNATURE) != SCHEMA_DRIFT_MECHANISM:
         return False
     aligned = []
     for original, expected in zip(recorded, current):
