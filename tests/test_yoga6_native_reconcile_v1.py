@@ -52,7 +52,9 @@ def history(tmp_path_factory):
     git(remote, "config", "user.email", "fixture@example.invalid")
     put(remote, "README.md", b"Fixture genesis\n")
     genesis = snapshot(remote, "genesis")
-    sources = set(reconcile.PACKAGE) | {reconcile.ANCHOR, reconcile.PIN_POLICY,
+    # Keep every trusted hash-graph source present in isolated native tests.
+    proof_sources = runpy.run_path(str(SOURCE / reconcile.PIN_POLICY))["PROOF_SOURCES"]
+    sources = set(reconcile.PACKAGE) | set(proof_sources) | {reconcile.ANCHOR, reconcile.PIN_POLICY,
                                         "scripts/Run-Yoga6LongHorizonV10-Guard.ps1"}
     for name in sources:
         put(remote, name, (SOURCE / name).read_bytes())
