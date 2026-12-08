@@ -344,7 +344,7 @@ def journal_rows(bodies):
         copy = Path(folder) / DB
         for name, body in bodies.items():
             (copy.parent / name).write_bytes(body)
-        with closing(sqlite3.connect(copy.as_uri() + "?mode=ro")) as db:
+        with closing(sqlite3.connect(copy.as_uri() + "?mode=ro", uri=True)) as db:
             db.execute("PRAGMA trusted_schema=OFF")
             require(db.execute("PRAGMA quick_check").fetchall() == [("ok",)],
                     "RELEASE_JOURNAL_INTEGRITY_FAILED")
