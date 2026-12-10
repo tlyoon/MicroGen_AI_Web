@@ -2816,6 +2816,20 @@
       "environment": "Yoga6 Windows native owner, source SHA-pinned Dell-115 original evidence, isolated read-only source witness and regression tests.",
       "retry_policy": "No selector retry on unchanged source. Accept only exact source-identity schema drift; no science, acoustic, highlight, publication or model-send approval.",
       "enabled": true
+    },
+    {
+      "id": "ZENBOOK_CROSS_PC_ORIGIN_BOOTSTRAP_20261210",
+      "match_type": "global_checkpoint_handoff",
+      "signature": "ZENBOOK_BOOTSTRAP_GIT_READ_UNAVAILABLE_ORIGIN_ONLY_TRUSTED_CLONE",
+      "mechanism": "SELECT_CONFIGURED_GITHUB_OR_EXACT_TRUSTED_ORIGIN_FOR_PROTECTED_MAIN_READ",
+      "classification": "CROSS_PC_BOOTSTRAP_REMOTE_NAME_ASSUMPTION",
+      "handler": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
+      "preconditions": "Authorized Windows checkout has no github remote and origin resolves exactly to https://github.com/tlyoon/MicroGen_AI_Web.git or the same URL without .git; protected-main SHA and contract verification remain required.",
+      "verification_test": "tests/test_development_five_gates_v1.py::LocalRemoteSelectionTests::test_origin_only_clone_uses_exact_trusted_url_and_main_ref",
+      "last_verified_date": "2026-12-10",
+      "environment": "Authorized Windows Zenbook isolated source checkout; offline local Git configuration and fault-injection regression.",
+      "retry_policy": "Read only. Prefer exact trusted github; use exact trusted origin only if github is absent. Hold on wrong or unreadable remote, Git read failure or unverified main SHA. No uncertain remote write retry or implied CI or scientific acceptance.",
+      "enabled": true
     }
   ]
 }

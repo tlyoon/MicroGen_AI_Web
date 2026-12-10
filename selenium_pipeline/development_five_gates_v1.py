@@ -17,14 +17,17 @@ def _sha(v):return type(v) is str and bool(SHA.fullmatch(v))
 def git(repo,*args):
     p=subprocess.run(["git","-C",str(repo),*args],capture_output=True,text=True,timeout=45)
     require(p.returncode==0,"GIT_READ_UNAVAILABLE")
-    return p.stdout.strip()
+    return p.stdout.rstrip("\r\n")
 def live_main(repo,main_provider=None):
     repo=Path(repo).resolve(strict=True)
     load_contract(repo)
-    url=git(repo,"remote","get-url","github").rstrip("/")
+    remotes=git(repo,"remote").splitlines()
+    remote="github" if "github" in remotes else "origin"
+    require(remote in remotes,"GIT_READ_UNAVAILABLE")
+    url=git(repo,"remote","get-url",remote)
     require(url in ("https://github.com/"+REPO,"https://github.com/"+REPO+".git"),"WRONG_REMOTE")
     if main_provider is None:
-        lines=git(repo,"ls-remote","github","refs/heads/main").splitlines()
+        lines=git(repo,"ls-remote",remote,"refs/heads/main").splitlines()
         require(len(lines)==1 and len(lines[0].split())==2,"MAIN_IDENTITY_UNAVAILABLE")
         head=lines[0].split()[0]
     else:head=main_provider()

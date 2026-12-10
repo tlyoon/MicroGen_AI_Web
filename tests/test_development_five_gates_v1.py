@@ -1,6 +1,7 @@
 """Fault-injection tests for five cross-session MicroGen development mechanisms."""
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -57,9 +58,12 @@ class FiveGatesTests(unittest.TestCase):
                     gate.compare_contract(root,A,read_blob=blob)
     def test_main_identity_live_not_stale_cache(self):
         with patch.object(gate,"load_contract"),patch.object(gate,"git") as cmd:
-            cmd.side_effect=["https://github.com/tlyoon/MicroGen_AI_Web.git",
+            cmd.side_effect=["github\norigin",
+                             "https://github.com/tlyoon/MicroGen_AI_Web.git",
                              A+"\trefs/heads/main"]
             self.assertEqual(gate.live_main(ROOT),A)
+            self.assertEqual(cmd.call_args_list[-1].args[1:],
+                             ("ls-remote","github","refs/heads/main"))
     def test_bootstrap_recovers_open_prs_and_can_render_new_chat_handoff(self):
         with patch.object(bootstrap,"live_main",return_value=A),patch.object(
             bootstrap,"compare_contract",return_value={"hashes":{"AGENTS.md":"c"*64}}):
@@ -288,3 +292,101 @@ class RegisteredRecoveryIntegrityTests(unittest.TestCase):
         integrator=(ROOT/"scripts/verified_git_integration_v1.py").read_text("utf8")
         self.assertIn('CI_REGISTRY_SHA = "'+registry_sha+'"', integrator)
         self.assertEqual(len(re.findall(r"(?m)^CI_REGISTRY_SHA = ",integrator)),1)
+
+class LocalRemoteSelectionTests(unittest.TestCase):
+    CANONICAL="https://github.com/tlyoon/MicroGen_AI_Web.git"
+
+    def git(self,root,*args):
+        return subprocess.run(["git","-C",str(root),*args],
+                              capture_output=True,text=True,check=True).stdout.strip()
+
+    def init(self,root,remotes=()):
+        self.git(root,"init","--quiet")
+        for name,url in remotes:
+            self.git(root,"remote","add",name,url)
+
+    def test_origin_only_clone_uses_exact_trusted_url_and_main_ref(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            self.init(root,[("origin",self.CANONICAL)])
+            with patch.object(gate,"load_contract"),patch.object(
+                    gate,"git",wraps=gate.git) as command:
+                self.assertEqual(gate.live_main(root,main_provider=lambda:A),A)
+            calls=[call.args[1:] for call in command.call_args_list]
+            self.assertIn(("remote","get-url","origin"),calls)
+            self.assertNotIn(("remote","get-url","github"),calls)
+        with patch.object(gate,"load_contract"),patch.object(gate,"git") as command:
+            command.side_effect=["origin",self.CANONICAL,A+"\trefs/heads/main"]
+            self.assertEqual(gate.live_main(ROOT),A)
+            self.assertEqual(command.call_args_list[-1].args[1:],
+                             ("ls-remote","origin","refs/heads/main"))
+
+    def test_wrong_origin_and_malformed_url_forms_fail_closed(self):
+        bad=("https://github.com/other/MicroGen_AI_Web.git",
+             "http://github.com/tlyoon/MicroGen_AI_Web.git",
+             "https://github.com/tlyoon/MicroGen_AI_Web.git/",
+             "https://github.com/tlyoon/MicroGen_AI_Web.git ",
+             "https://github.com/tlyoon/MicroGen_AI_Web.git?x=1",
+             "git@github.com:tlyoon/MicroGen_AI_Web.git")
+        for url in bad:
+            with self.subTest(url=url),tempfile.TemporaryDirectory() as d:
+                root=Path(d)
+                self.init(root,[("origin",url)])
+                with patch.object(gate,"load_contract"):
+                    with self.assertRaisesRegex(gate.ContinuityHold,"WRONG_REMOTE"):
+                        gate.live_main(root,main_provider=lambda:A)
+
+    def test_origin_exact_url_without_dot_git_is_allowed(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            self.init(root,[("origin","https://github.com/tlyoon/MicroGen_AI_Web")])
+            with patch.object(gate,"load_contract"):
+                self.assertEqual(gate.live_main(root,main_provider=lambda:A),A)
+
+    def test_existing_wrong_github_blocks_good_origin(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            self.init(root,[("origin",self.CANONICAL),
+                            ("github","https://github.com/attacker/repo.git")])
+            with patch.object(gate,"load_contract"),patch.object(
+                    gate,"git",wraps=gate.git) as command:
+                with self.assertRaisesRegex(gate.ContinuityHold,"WRONG_REMOTE"):
+                    gate.live_main(root,main_provider=lambda:A)
+            calls=[call.args[1:] for call in command.call_args_list]
+            self.assertIn(("remote","get-url","github"),calls)
+            self.assertNotIn(("remote","get-url","origin"),calls)
+
+    def test_exact_github_is_preferred_over_origin(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            self.init(root,[("origin","https://github.com/attacker/repo.git"),
+                            ("github",self.CANONICAL)])
+            with patch.object(gate,"load_contract"),patch.object(
+                    gate,"git",wraps=gate.git) as command:
+                self.assertEqual(gate.live_main(root,main_provider=lambda:A),A)
+            calls=[call.args[1:] for call in command.call_args_list]
+            self.assertIn(("remote","get-url","github"),calls)
+            self.assertNotIn(("remote","get-url","origin"),calls)
+
+    def test_missing_and_unreadable_remotes_and_git_failure_hold(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            self.init(root)
+            with patch.object(gate,"load_contract"):
+                with self.assertRaisesRegex(gate.ContinuityHold,"GIT_READ_UNAVAILABLE"):
+                    gate.live_main(root,main_provider=lambda:A)
+                self.git(root,"remote","add","origin",self.CANONICAL)
+                self.git(root,"config","--unset","remote.origin.url")
+                with self.assertRaisesRegex(gate.ContinuityHold,"WRONG_REMOTE"):
+                    gate.live_main(root,main_provider=lambda:A)
+        with tempfile.TemporaryDirectory() as d,patch.object(gate,"load_contract"):
+            with self.assertRaisesRegex(gate.ContinuityHold,"GIT_READ_UNAVAILABLE"):
+                gate.live_main(d,main_provider=lambda:A)
+
+    def test_origin_fallback_keeps_strict_protected_main_sha_validation(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            self.init(root,[("origin",self.CANONICAL)])
+            with patch.object(gate,"load_contract"):
+                with self.assertRaisesRegex(gate.ContinuityHold,"MAIN_SHA_NOT_VERIFIED"):
+                    gate.live_main(root,main_provider=lambda:"not-a-sha")

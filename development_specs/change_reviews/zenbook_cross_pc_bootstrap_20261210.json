@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Repair Zenbook cross-PC bootstrap when the only configured remote is the exact trusted origin for this repository.",
+  "independent_test": "tests/test_development_five_gates_v1.py",
+  "recovery_registry_id": "ZENBOOK_CROSS_PC_ORIGIN_BOOTSTRAP_20261210",
+  "historical_reproduction": "On the authorized Windows Zenbook, development_session_bootstrap_v2 --check held with GIT_READ_UNAVAILABLE because live_main queried remote github even though the clone had only origin=https://github.com/tlyoon/MicroGen_AI_Web.git. Adding a verified local github alias made the same check pass.",
+  "scope": "Select github when configured, otherwise origin. Require the selected remote URL to match the exact trusted canonical repository URL before reading refs/heads/main. Preserve contract loading and strict SHA validation.",
+  "review_lineage": "The existing five-gates bootstrap and universal continuity contract require a current protected-main identity. Offline Windows regression uses actual temporary Git repositories for origin-only, wrong and missing remotes, malformed URLs, malicious github precedence and Git read failures.",
+  "fail_closed": "A configured but wrong github remote blocks fallback; a wrong, malformed or unreadable origin blocks bootstrap. No network, GitHub write, model send, scientific acceptance, owner controller update, protected merge or source refresh is authorized by this repair.",
+  "protected_merge_and_remote_CI_required": true,
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false
+}
