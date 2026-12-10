@@ -2830,6 +2830,20 @@
       "environment": "Authorized Windows Zenbook isolated source checkout; offline local Git configuration and fault-injection regression.",
       "retry_policy": "Read only. Prefer exact trusted github; use exact trusted origin only if github is absent. Hold on wrong or unreadable remote, Git read failure or unverified main SHA. No uncertain remote write retry or implied CI or scientific acceptance.",
       "enabled": true
+    },
+    {
+      "id": "CROSS_PC_SOURCE_PAIR_SETTLEMENT_20261210",
+      "match_type": "autonomous_independent_test_job_selection",
+      "signature": "FRESH_PC_BACKLOG_MISSING_ALREADY_INTEGRATED_SOURCE_JOB",
+      "mechanism": "RECONCILE_PROTECTED_MAIN_SOURCE_TEST_PAIR_BEFORE_GLOBAL_CLAIM",
+      "classification": "CROSS_PC_LOCAL_BACKLOG_ABSENCE_RESELECTS_INTEGRATED_SOURCE",
+      "handler": "NORMAL_STAGED_NEXT_SOURCE_PINNED_INDEPENDENT_CODE_TASK",
+      "preconditions": "Exact clean protected main, reviewed Git operands and original independent test bytes; verify both regular Git blobs before consulting or creating a task claim.",
+      "verification_test": "tests/test_development_cross_pc_source_settlement_v1.py::test_fresh_pc_skips_exact_integrated_catalog_and_derives_distinct_job",
+      "last_verified_date": "2026-12-10",
+      "environment": "Zenbook Windows isolated Git worktree, real Git fixture and no-Send fault injection.",
+      "retry_policy": "Skip exact pairs and hold ambiguous evidence. Preserve original claims. Write intent before create-ref and verify owner, ref and live main before first Send. Never replay uncertain claims or Sends. Academic acceptance requires its own evidence.",
+      "enabled": true
     }
   ]
 }
