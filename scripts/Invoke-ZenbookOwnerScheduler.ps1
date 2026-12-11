@@ -1,16 +1,27 @@
 $ErrorActionPreference = 'Stop'
+# EncodedCommand serializes progress to stderr, including first-use module loading.
+$ProgressPreference = 'SilentlyContinue'
 if ($PSCommandPath) { throw 'Use the enrolled Zenbook owner guard' }
 [Console]::InputEncoding = [Text.UTF8Encoding]::new($false, $true)
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false, $true)
+function Deny-Owner($reason) {
+    [Console]::Error.WriteLine($reason)
+    exit 1
+}
+
 $r = [Console]::In.ReadToEnd() | ConvertFrom-Json
 $name = 'MicroGen_Zenbook_EngineeringSupervisor_v1'
+$machine = [Environment]::MachineName
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $sid = $identity.User.Value
 $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
-if ($env:COMPUTERNAME -ine 'ZENBOOK' -or $sid -cne 'S-1-5-21-4249466901-2053206008-1142694599-1001' -or
-    $sid -cne $r.sid -or $session -le 0 -or
-    ([Security.Principal.WindowsPrincipal]::new($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    throw 'ZENBOOK_ORDINARY_OWNER_REQUIRED'
+if ($machine -ine 'ZENBOOK') { Deny-Owner 'ZENBOOK_NATIVE_MACHINE_MISMATCH' }
+if ($sid -cne 'S-1-5-21-4249466901-2053206008-1142694599-1001' -or $sid -cne $r.sid) {
+    Deny-Owner 'ZENBOOK_ENROLLED_SID_MISMATCH'
+}
+if ($session -le 0) { Deny-Owner 'ZENBOOK_INTERACTIVE_SESSION_REQUIRED' }
+if (([Security.Principal.WindowsPrincipal]::new($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    Deny-Owner 'ZENBOOK_NON_ELEVATED_OWNER_REQUIRED'
 }
 
 function Write-Record($value) {
@@ -18,29 +29,42 @@ function Write-Record($value) {
 }
 
 if ($r.operation -eq 'identity') {
-    $registeredProfile = (Get-ItemProperty -LiteralPath (
-        'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $sid)).ProfileImagePath
-    if ($registeredProfile -ine [Environment]::GetFolderPath('UserProfile')) {
-        throw 'ZENBOOK_OWNER_PROFILE_REGISTRATION_CHANGED'
+    $profilePath = [Environment]::GetFolderPath('UserProfile')
+    try {
+        $registeredProfile = (Get-ItemProperty -LiteralPath (
+            'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $sid)).ProfileImagePath
+    } catch {
+        Deny-Owner 'ZENBOOK_OWNER_PROFILE_REGISTRATION_UNAVAILABLE'
     }
+    if (-not $profilePath -or $registeredProfile -ine $profilePath) {
+        Deny-Owner 'ZENBOOK_OWNER_PROFILE_REGISTRATION_CHANGED'
+    }
+
     $trusted = @($sid, 'S-1-5-18', 'S-1-5-32-544')
     foreach ($path in $r.paths) {
-        $acl = Get-Acl -LiteralPath $path
-        if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -cne $sid) {
-            throw 'ZENBOOK_LOCAL_PATH_OWNER_MISMATCH'
+        try {
+            $acl = Get-Acl -LiteralPath $path
+            $pathOwner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+            $rules = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+        } catch {
+            Deny-Owner 'ZENBOOK_LOCAL_PATH_ACL_UNAVAILABLE'
         }
-        foreach ($ace in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        if ($pathOwner -cne $sid) { Deny-Owner 'ZENBOOK_LOCAL_PATH_OWNER_MISMATCH' }
+        foreach ($ace in $rules) {
             if ($ace.AccessControlType -eq 'Allow' -and ([int]$ace.FileSystemRights -band 0xD0156) -and
                 $ace.IdentityReference.Value -notin $trusted -and
                 -not ($ace.IdentityReference.Value -eq 'S-1-3-0' -and
                       ($ace.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly))) {
-                throw 'ZENBOOK_LOCAL_PATH_SHARED_WRITE'
+                Deny-Owner 'ZENBOOK_LOCAL_PATH_SHARED_WRITE'
             }
         }
     }
-    $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToFileTimeUtc()
-    Write-Record @{sid=$sid; session=$session; machine=$env:COMPUTERNAME; boot=$boot;
-                   profile=[Environment]::GetFolderPath('UserProfile')}
+    try {
+        $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToFileTimeUtc()
+    } catch {
+        Deny-Owner 'ZENBOOK_NATIVE_BOOT_READ_UNAVAILABLE'
+    }
+    Write-Record @{sid=$sid; session=$session; machine=$machine; boot=$boot; profile=$profilePath}
     exit
 }
 

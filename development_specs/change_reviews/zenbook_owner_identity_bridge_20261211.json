@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Restore the native Zenbook owner identity bridge through Windows machine identity and progress-free PowerShell, with strict output validation and a read-only installed owner identity command.",
+  "independent_test": "tests/test_development_zenbook_owner_identity_bridge.py",
+  "recovery_registry_id": "ZENBOOK_OWNER_IDENTITY_BRIDGE_20261211",
+  "reviewed_base": "f0c3e8333f2d2189f5d1333efca35d5f91e7ea48",
+  "task_claim": "zenbook-owner-identity-bridge-repair-20261211a",
+  "historical_reproduction": "The PR 770 identity branch checked inherited COMPUTERNAME, which was absent in the original remote ordinary-owner child. An independent native read produced exit zero and valid UTF-8 JSON while PowerShell emitted CLIXML progress on stderr. Prepare still held in a normal local console after the separately verified installation ACL repair.",
+  "original_evidence_sha256": {
+    "MicroGen_Zenbook_Identity_Bridge_Reproduction_20261211.json": "b8a01cfe3eb6a7080cde5c1bd30938b70d025c3f3a6953d82b2aad3f4b505490",
+    "MicroGen_Zenbook_Controller_ACL_Repair_Receipt_20261211.json": "5c93ae09cfd706e34488f0f3405363f9cfa8b2e00857da3c09c88cc083b76314"
+  },
+  "scope": "One shared Scheduler bridge and its caller. Preserve the enrolled SID, interactive session, elevation, registered profile, owner ACL and protected source checks and each exact-plan approval. Document inherited access preflight and verified-tree staging for the owner following protected release.",
+  "fault_injection": "Real EncodedCommand children with missing and wrong COMPUTERNAME, reproduced progress-only CLIXML, wrong machine, request SID, session, elevation and profile, wrong owner and inherited shared-write ACL, and terminating and nonterminating genuine error and invalid-record cases. Identity inputs requiring the enrolled token use read-only isolated fixtures in the source worker tests.",
+  "remaining_authority": "Candidate source and offline Windows QA are separate from the protected release, guarded owner read-only proof, exact-plan owner approvals, and independently witnessed scheduled run. Preserve and later rebase the previous finite continuation candidate with both recovery rules and freshly synchronized pins.",
+  "protected_merge_and_remote_ci_required": true,
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false
+}

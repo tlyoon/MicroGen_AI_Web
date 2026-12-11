@@ -32,6 +32,8 @@ from .recovery_registry import lookup_mechanism
 KIND = "zenbook_native_owner_executor"
 SIGNATURE = "ZENBOOK_EXACT_ENROLLMENT_WITHOUT_OWNER_SCHEDULER_EXECUTOR"
 MECHANISM = "JOURNAL_EXACT_ZENBOOK_SCHEDULER_INTENT_AND_WITNESS_LOADED_PROCESS"
+IDENTITY_RECOVERY = ("zenbook_owner_identity_bridge", "ZENBOOK_SCHEDULER_IDENTITY_UNAVAILABLE",
+                     "NATIVE_ZENBOOK_IDENTITY_AND_PROGRESS_FREE_SCHEDULER_BRIDGE")
 TASK = "\\" + native.TASK_NAME
 OWNER_SID = "S-1-5-21-4249466901-2053206008-1142694599-1001"
 OWNER_PROFILE = Path(r"C:\Users\tlyoo")
@@ -41,6 +43,21 @@ NAMESPACE = "{http://schemas.microsoft.com/windows/2004/02/mit/task}"
 STATE = {1: "Disabled", 3: "Ready", 4: "Running"}
 OPERATIONS = ("register_disabled", "enable", "start", "stop")
 JOURNAL = "owner-executor"
+OWNER_REJECTIONS = {
+    (reason + "\r\n").encode("ascii"): reason
+    for reason in (
+        "ZENBOOK_NATIVE_MACHINE_MISMATCH",
+        "ZENBOOK_ENROLLED_SID_MISMATCH",
+        "ZENBOOK_INTERACTIVE_SESSION_REQUIRED",
+        "ZENBOOK_NON_ELEVATED_OWNER_REQUIRED",
+        "ZENBOOK_OWNER_PROFILE_REGISTRATION_UNAVAILABLE",
+        "ZENBOOK_OWNER_PROFILE_REGISTRATION_CHANGED",
+        "ZENBOOK_LOCAL_PATH_ACL_UNAVAILABLE",
+        "ZENBOOK_LOCAL_PATH_OWNER_MISMATCH",
+        "ZENBOOK_LOCAL_PATH_SHARED_WRITE",
+        "ZENBOOK_NATIVE_BOOT_READ_UNAVAILABLE",
+    )
+}
 
 
 def record(body):
@@ -163,12 +180,23 @@ class Scheduler:
         self.sid = sid
 
     def call(self, operation, **fields):
+        prefix = "ZENBOOK_SCHEDULER_" + operation.upper()
+        data = record({"operation": operation, "sid": self.sid, **fields})
         try:
-            return native.strict_record(_output(self.command, data=record({"operation": operation,
-                                                                         "sid": self.sid, **fields})))
-        except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            # Read failure is distinct from a successful exact-name absence.
-            raise ContinuityHold("ZENBOOK_SCHEDULER_" + operation.upper() + "_UNAVAILABLE") from exc
+            result = subprocess.run(self.command, input=data, capture_output=True, timeout=12, check=True)
+        except subprocess.CalledProcessError as exc:
+            # Only the exact bridge rejection format can provide a public reason.
+            reason = OWNER_REJECTIONS.get(exc.stderr) if exc.returncode == 1 and not exc.stdout else None
+            raise ContinuityHold(reason or prefix + "_FAILED") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise ContinuityHold(prefix + "_TIMEOUT") from exc
+        except OSError as exc:
+            raise ContinuityHold(prefix + "_LAUNCH_UNAVAILABLE") from exc
+        require(not result.stderr, prefix + "_UNEXPECTED_STDERR")
+        try:
+            return native.strict_record(result.stdout)
+        except ValueError as exc:
+            raise ContinuityHold(prefix + "_INVALID_RECORD") from exc
 
     def inventory(self):
         value = self.call("inventory")
@@ -453,8 +481,8 @@ class Executor:
 
 class LocalOwner:
     def __init__(self, home, manifest, source_reader):
-        require(os.name == "nt" and socket.gethostname().casefold() == "zenbook"
-                and not windows.token_elevated(), "ZENBOOK_ORDINARY_OWNER_REQUIRED")
+        require(os.name == "nt" and socket.gethostname().casefold() == "zenbook", "ZENBOOK_NATIVE_MACHINE_MISMATCH")
+        require(not windows.token_elevated(), "ZENBOOK_NON_ELEVATED_OWNER_REQUIRED")
         self.home, self.manifest, self.source_reader = home, manifest, source_reader
         self.profile = home.parents[3]
         self.source, self.state = home / "source", home / "state"
@@ -463,23 +491,31 @@ class LocalOwner:
         self.journal_root = self.state / JOURNAL
         self.interpreter = self.profile / "AppData/Local/Programs/Python/Python312/python.exe"
         self.sid = native.windows_sid()
-        require(self.sid == OWNER_SID and self.profile == OWNER_PROFILE, "ZENBOOK_ENROLLED_OWNER_REQUIRED")
+        require(self.sid == OWNER_SID, "ZENBOOK_ENROLLED_SID_MISMATCH")
+        require(self.profile == OWNER_PROFILE, "ZENBOOK_OWNER_PROFILE_PATH_MISMATCH")
         require(home == self.profile / "AppData/Local/BrilliantContentGenerator/zenbook-engineering-v1"
                 and os.path.samefile(sys.executable, self.interpreter), "ZENBOOK_INSTALLED_OWNER_PATHS_REQUIRED")
         self.scheduler = Scheduler(self.source, self.sid)
-        self.identity = self._identity()
         load_contract(self.source)
         require(lookup_mechanism(KIND, SIGNATURE) == MECHANISM, "ZENBOOK_OWNER_EXECUTOR_REGISTRY_MISSING")
+        kind, signature, mechanism = IDENTITY_RECOVERY
+        require(lookup_mechanism(kind, signature) == mechanism, "ZENBOOK_OWNER_IDENTITY_REGISTRY_MISSING")
+        self.identity = self._identity()
 
     def _identity(self):
         controlled = (self.home, self.source, self.source / ".git", self.state, self.guard.parent, self.guard)
         for path in (*controlled, *self.interpreter.parents, self.interpreter):
             _path(path)
         identity = self.scheduler.call("identity", paths=[str(path) for path in controlled])
-        require(identity["machine"].casefold() == "zenbook" and identity["sid"] == self.sid
-                and Path(identity["profile"]) == self.profile and identity["session"] > 0
-                and type(identity["boot"]) is int and identity["boot"] > post.WINDOWS_EPOCH,
-                "ZENBOOK_OWNER_PROFILE_OR_SESSION_CHANGED")
+        post.fields(identity, "machine sid profile session boot", "ZENBOOK_OWNER_IDENTITY_SCHEMA")
+        require(type(identity["machine"]) is str and identity["machine"].casefold() == "zenbook",
+                "ZENBOOK_NATIVE_MACHINE_MISMATCH")
+        require(identity["sid"] == self.sid, "ZENBOOK_ENROLLED_SID_MISMATCH")
+        require(type(identity["profile"]) is str and Path(identity["profile"]) == self.profile,
+                "ZENBOOK_OWNER_PROFILE_PATH_MISMATCH")
+        require(type(identity["session"]) is int and identity["session"] > 0, "ZENBOOK_INTERACTIVE_SESSION_REQUIRED")
+        require(type(identity["boot"]) is int and identity["boot"] > post.WINDOWS_EPOCH,
+                "ZENBOOK_NATIVE_BOOT_READ_UNAVAILABLE")
         return identity
 
     def journal(self):
@@ -631,7 +667,7 @@ def _watch(owner, raw, start_record):
 
 def main(home, manifest, source_reader, argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", nargs="?", choices=("prepare", "status", "approve-readback", *OPERATIONS))
+    parser.add_argument("operation", nargs="?", choices=("identity", "prepare", "status", "approve-readback", *OPERATIONS))
     parser.add_argument("--pr", type=int)
     parser.add_argument("--valid-until-100ns", type=int)
     parser.add_argument("--scheduled-readback", type=Path)
@@ -641,7 +677,15 @@ def main(home, manifest, source_reader, argv=None):
     code = 0
     try:
         owner = LocalOwner(home, manifest, source_reader)
-        if args.operation == "prepare":
+        if args.operation == "identity":
+            require(all(value is None for value in (args.pr, args.valid_until_100ns, args.scheduled_readback,
+                                                    args.run_ticket)) and not args.watch,
+                    "ZENBOOK_IDENTITY_OPERANDS_INVALID")
+            require(live_main() == manifest["head"], "ZENBOOK_STALE_OR_UNPROTECTED_MAIN")
+            result = {"status": "ZENBOOK_OWNER_IDENTITY_VERIFIED", "identity": owner.identity,
+                      "main": manifest["head"], "tree": manifest["tree"],
+                      "source_manifest_sha256": sha(record(manifest))}
+        elif args.operation == "prepare":
             require(args.pr is not None and args.valid_until_100ns is not None and args.scheduled_readback is None
                     and args.run_ticket is None and not args.watch, "ZENBOOK_PREPARE_OPERANDS_REQUIRED")
             result = owner.prepare(args.pr, args.valid_until_100ns)

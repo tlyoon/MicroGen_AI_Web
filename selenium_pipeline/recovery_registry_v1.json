@@ -2900,6 +2900,20 @@
       "environment": "Native Windows Python 3.12, isolated scheduler fault injection and a direct child with kernel process identity and exit.",
       "retry_policy": "Journal an intent before each call. Reconcile exact XML transition, or the original ticket, instance and kernel process. Never repeat a pending effect or adopt an unrelated task or run.",
       "enabled": true
+    },
+    {
+      "id": "ZENBOOK_OWNER_IDENTITY_BRIDGE_20261211",
+      "match_type": "zenbook_owner_identity_bridge",
+      "signature": "ZENBOOK_SCHEDULER_IDENTITY_UNAVAILABLE",
+      "mechanism": "NATIVE_ZENBOOK_IDENTITY_AND_PROGRESS_FREE_SCHEDULER_BRIDGE",
+      "classification": "ENVIRONMENT_MACHINE_NAME_AND_ENCODED_POWERSHELL_PROGRESS",
+      "handler": "NORMAL_ZENBOOK_LOCAL_OWNER_IDENTITY_AND_SCHEDULER_CALL",
+      "preconditions": "Source-bound protected release, ordinary enrolled Zenbook SID, interactive non-elevated session, registered profile, owner-controlled paths and native boot evidence. Scheduler mutations retain separate exact-plan approvals.",
+      "verification_test": "tests/test_development_zenbook_owner_identity_bridge.py::test_encoded_identity_survives_missing_or_wrong_computername_and_progress",
+      "last_verified_date": "2026-12-11",
+      "environment": "Native Windows PowerShell EncodedCommand and Python 3.12 with isolated read-only identity fault injection and strict process output validation.",
+      "retry_policy": "Use the guarded read-only identity probe after protected release refresh. Hold genuine stderr, failed processes and identity or ACL mismatch. Reconcile original pending Scheduler intent by readback before further effects.",
+      "enabled": true
     }
   ]
 }
