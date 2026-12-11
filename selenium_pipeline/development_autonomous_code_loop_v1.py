@@ -20,7 +20,7 @@ import time
 
 from .development_verified_candidate_promotion_v1 import promote
 from .development_certified_candidate_deploy_v1 import deploy
-from .development_source_pinned_next_job_v1 import select
+from .development_source_pinned_next_job_v1 import select, ExistingSourcePairHold
 from .development_ci_merged_main_autocutover_v1 import catch_up
 from .development_universal_integration_contract_v1 import load_contract
 from .development_five_gates_v1 import live_main, compare_contract, ContinuityHold
@@ -227,6 +227,9 @@ def cycle(*,backlog_root:Path,control_root:Path,catalog_path:Path,
         added=select_fn(catalog_path=catalog_path,
                         backlog_root=backlog_root,repo_root=main_repo)
         result["new_job"]=added
+    except ExistingSourcePairHold as exc:
+        result["new_job"]={"status":"EXISTING_SOURCE_PAIR_RECONCILIATION_HELD",
+                           "job":exc.job_id,"reason":exc.reason,"model_sends":0}
     except (ValueError,KeyError,OSError,TypeError,
             subprocess.TimeoutExpired) as exc:
         result["new_job"]={"status":"NEW_SOURCE_JOB_ADMISSION_HELD",

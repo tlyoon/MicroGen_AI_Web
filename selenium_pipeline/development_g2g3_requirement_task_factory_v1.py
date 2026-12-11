@@ -44,14 +44,10 @@ def read_json(path: Path, size=50_000):
          "Missing or unsafe immutable G2/G3 source evidence")
     return json.loads(path.read_text(encoding="utf8"))
 
-def _rules(repo: Path, git) -> tuple[list, str]:
-    path = repo / MANIFEST
-    require_path = git(["git", "-C", str(repo), "ls-files",
-                        "--error-unmatch", "--", MANIFEST])
-    need(require_path.replace("\\", "/") == MANIFEST
-         and not path.parent.is_symlink(),
-         "G2/G3 requirement rules not reviewed and committed on main")
-    data = read_json(path)
+def _rules(repo: Path, current, git) -> tuple[list, str]:
+    from .development_source_pinned_next_job_v1 import read_pinned_file
+    raw = read_pinned_file(repo, current, MANIFEST, git, maximum=50000)
+    data = json.loads(raw.decode("utf8"))
     need(type(data) is dict and set(data) == {
         "schema_version", "status", "paid_api_authorized",
         "student_publication_authorized", "requirements"
@@ -85,7 +81,7 @@ def _rules(repo: Path, git) -> tuple[list, str]:
                      for f in rule["false_flags"]),
              "Unreviewed, unsafe or duplicate derived G2/G3 task rule")
         seen.add(rule["id"])
-    return data["requirements"], sha(path.read_bytes())
+    return data["requirements"], sha(raw)
 
 def _gate_open(rule: dict, checkpoint: dict) -> bool:
     # Do not mistake an absence of evidence for scientific acceptance.
@@ -391,6 +387,9 @@ def derive(*, backlog_root: Path, repo_root: Path, git):
     """Stage one new technical code task based on a real unresolved QA gate."""
     need(lookup_mechanism(KIND, SIGNATURE) == MECHANISM,
          "Source-grounded test derivation not in executable recovery registry")
+    from .development_source_pinned_next_job_v1 import (
+        MAIN_QUERY, reconcile_source_pair, reserve_new_job, verify_staged_base,
+    )
     backlog_root = Path(backlog_root).absolute()
     repo_root = Path(repo_root).absolute()
     rule_file = repo_root / MANIFEST
@@ -403,50 +402,71 @@ def derive(*, backlog_root: Path, repo_root: Path, git):
          and not backlog_root.is_symlink() and not repo_root.is_symlink()
          and (backlog_root / "inbox").is_dir()
          and (backlog_root / "state").is_dir()
+         and (backlog_root / "inbox").resolve() == backlog_root / "inbox"
          and not (backlog_root / "inbox").is_symlink()
-         and not repo_root.is_relative_to(backlog_root),
+         and not repo_root.is_relative_to(backlog_root)
+         and not backlog_root.is_relative_to(repo_root),
          "Source-grounded task store inaccessible or aliased")
     current = git(["git", "-C", str(repo_root), "rev-parse", "HEAD"])
-    remote = git(["gh", "api", "repos/tlyoon/MicroGen_AI_Web/commits/main",
-                  "--jq", ".sha"])
+    remote = git(MAIN_QUERY)
     need(re.fullmatch(r"[a-f0-9]{40}", current)
          and remote == current
          and git(["git", "-C", str(repo_root), "status", "--porcelain"]) == "",
          "Source rules not on clean exact protected GitHub main")
-    rules, rule_sha = _rules(repo_root, git)
-    if not checkpoint_file.is_file() or checkpoint_file.is_symlink():
-        return {"status":"SOURCE_G2G3_CHECKPOINT_UNAVAILABLE_NO_NEW_JOB",
-                "new_coding_jobs":0,"model_sends":0,
-                "paid_api_requests":0,"student_publication_authorized":False}
-    checkpoint = read_json(checkpoint_file)
-    need(type(checkpoint) is dict,
-         "Corrupt G2/G3 checkpoint cannot authorize new development")
-    discovered = 0
+    rules, rule_sha = _rules(repo_root, current, git)
+    reconciled = []
+    candidates = []
     for rule in rules:
-        if not _gate_open(rule, checkpoint):
-            continue
-        discovered += 1
         job_id = rule["id"]
         manifest = backlog_root / "inbox" / (job_id + ".json")
         need(not manifest.is_symlink(), "Derived original claim redirected")
         if manifest.exists():
             need(manifest.is_file(), "Existing original code job is not a file")
             continue
-        worktrees = backlog_root.parent / "MICROGEN_AUTONOMOUS_CODE_WORKTREES_V1"
-        need(worktrees.is_dir() and not worktrees.is_symlink(),
-             "Isolated original code worktree root not certified")
-        repo = worktrees / ("job_" + job_id)
-        need(not repo.exists() and not repo.is_symlink(),
-             "Unreconciled previous source-grounded Git worktree")
         test = "tests/test_" + job_id + ".py"
         target = "selenium_pipeline/" + job_id + ".py"
         source = compile_independent_test(rule)
+        if reconcile_source_pair(repo_root=repo_root, current=current,
+                                 job_id=job_id, target=target, test=test,
+                                 original_test=source, git=git):
+            reconciled.append(job_id)
+        else:
+            candidates.append((rule, manifest, test, target, source))
+    if (not checkpoint_file.is_file() or checkpoint_file.is_symlink()
+            or checkpoint_file.resolve() != checkpoint_file):
+        return {"status":"SOURCE_G2G3_CHECKPOINT_UNAVAILABLE_NO_NEW_JOB",
+                "reconciled_source_jobs":reconciled,
+                "new_coding_jobs":0,"model_sends":0,
+                "paid_api_requests":0,"student_publication_authorized":False}
+    checkpoint = read_json(checkpoint_file)
+    need(type(checkpoint) is dict,
+         "Corrupt G2/G3 checkpoint cannot authorize new development")
+    discovered = any(_gate_open(rule, checkpoint) for rule in rules)
+    held_claims = {}
+    for rule, manifest, test, target, source in candidates:
+        if not _gate_open(rule, checkpoint):
+            continue
+        job_id = rule["id"]
         digest = sha(source)
+        worktrees = backlog_root.parent / "MICROGEN_AUTONOMOUS_CODE_WORKTREES_V1"
+        need(worktrees.is_dir() and worktrees.resolve() == worktrees and not worktrees.is_symlink(),
+             "Isolated original code worktree root not certified")
+        repo = worktrees / ("job_" + job_id)
+        if repo.exists() or repo.is_symlink():
+            held_claims[job_id] = "ORIGINAL_WORKTREE_RECONCILIATION_REQUIRED"
+            continue
         receipt_dir = backlog_root / "derived_requirements_v1"
-        receipt_dir.mkdir(exist_ok=True)
-        need(not receipt_dir.is_symlink(),
+        need(receipt_dir.resolve() == receipt_dir and not receipt_dir.is_symlink()
+             and (not receipt_dir.exists() or receipt_dir.is_dir()),
              "Pinned independent-test receipt redirected")
         receipt_file = receipt_dir / (job_id + ".json")
+        if receipt_file.exists() or receipt_file.is_symlink():
+            held_claims[job_id] = "ORIGINAL_DERIVED_EVIDENCE_RECONCILIATION_REQUIRED"
+            continue
+        held = reserve_new_job(backlog_root=backlog_root, ident=job_id, current=current, git=git)
+        if held:
+            held_claims[job_id] = held
+            continue
         pinned = {
             "schema_version":1, "job_id":job_id, "gate":rule["gate"],
             "requirement_rule_sha256":rule_sha,
@@ -460,17 +480,14 @@ def derive(*, backlog_root: Path, repo_root: Path, git):
             "independent_academic_acceptance":False
         }
         content = (json.dumps(pinned,sort_keys=True,indent=2)+"\n").encode("utf8")
-        if receipt_file.exists():
-            need(receipt_file.is_file() and receipt_file.read_bytes()==content,
-                 "Existing original G2/G3 requirement evidence changed")
-        else:
-            with receipt_file.open("xb") as out:
-                out.write(content)
-                out.flush()
-                os.fsync(out.fileno())
+        receipt_dir.mkdir(exist_ok=True)
+        with receipt_file.open("xb") as out:
+            out.write(content)
+            out.flush()
+            os.fsync(out.fileno())
         branch = "feature/approved_" + job_id
         git(["git","-C",str(repo_root),"worktree","add","-b",branch,
-             str(repo),"HEAD"],timeout=90)
+             str(repo),current],timeout=90)
         destination = repo / test
         destination.parent.mkdir(parents=True,exist_ok=True)
         need(not destination.parent.is_symlink(), "Untrusted test directory")
@@ -484,6 +501,7 @@ def derive(*, backlog_root: Path, repo_root: Path, git):
         git(["git","-C",str(repo),"commit","-m",
              "Pin source-grounded independently constructed test "+job_id])
         base = git(["git","-C",str(repo),"rev-parse","HEAD"])
+        verify_staged_base(repo, base, current, test, source, git)
         job = {
             "schema_version":1, "project":"MicroGen_AI_Web",
             "job_id":job_id, "authorized":True,
@@ -505,15 +523,23 @@ def derive(*, backlog_root: Path, repo_root: Path, git):
         return {
             "status":"SOURCE_GROUNDED_INDEPENDENT_TEST_JOB_STAGED",
             "job":job_id,"source_gate":rule["gate"],
+            "reconciled_source_jobs":reconciled,
+            "held_source_claims":held_claims,
             "source_main_sha":current,
             "independent_test_sha256":digest,
             "manifest_sha256":sha(job_data),"source_commit":base,
             "new_coding_jobs":1,"model_sends":0,
             "paid_api_requests":0,"student_publication_authorized":False
         }
+    status = "NO_VERIFIED_OPEN_G2G3_REQUIREMENT"
+    if held_claims:
+        status = "ORIGINAL_SOURCE_CLAIM_RECONCILIATION_HELD"
+    elif discovered:
+        status = "SOURCE_G2G3_REQUIREMENT_TEST_JOBS_EXHAUSTED"
     return {
-        "status":("SOURCE_G2G3_REQUIREMENT_TEST_JOBS_EXHAUSTED"
-                  if discovered else "NO_VERIFIED_OPEN_G2G3_REQUIREMENT"),
+        "status":status,
+        "reconciled_source_jobs":reconciled,
+        "held_source_claims":held_claims,
         "new_coding_jobs":0,"model_sends":0,
         "paid_api_requests":0,"student_publication_authorized":False
     }

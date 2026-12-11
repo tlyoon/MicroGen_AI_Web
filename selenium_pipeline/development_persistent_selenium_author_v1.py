@@ -600,6 +600,9 @@ def step(*, root: Path, job_path: Path, sender=None,
                     "Offline reconciliation cannot create a new browser Send claim")
             require(git(repo, "status", "--porcelain") == "",
                     "Source branch not clean before first model claim")
+            if job["branch"] == "feature/approved_" + job["job_id"]:
+                from .development_source_pinned_next_job_v1 import verify_new_send_claim
+                verify_new_send_claim(root, repo, job)
             state = {
                 "schema_version": 1, "status": "SEND_CLAIMED_UNCERTAIN",
                 "job_sha256": job_hash, "base_sha": job["base_sha"],
