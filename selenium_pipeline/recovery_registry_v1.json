@@ -2858,6 +2858,20 @@
       "environment": "Native Windows Python 3.12 Zenbook isolated checkout. PR 767 run 48578548526 job 149265589612 reproduced the historical Path decode failure.",
       "retry_policy": "Hold on missing, redirected, oversized or modified catalog input. A valid JSON document still requires the expected Git blob or legacy SHA. Give the parser the same verified bytes.",
       "enabled": true
+    },
+    {
+      "id": "ZENBOOK_POSTWORKER_DURABLE_ACCEPTANCE_20261211",
+      "match_type": "zenbook_engineering_postworker",
+      "signature": "ZENBOOK_TERMINAL_WORKER_RESULT_WITHOUT_DURABLE_POSTWORKER_CUSTODY",
+      "mechanism": "ATOMIC_OWNER_BOUND_TERMINAL_ACCEPTANCE_AND_NEXT_EVIDENCE_INTENT",
+      "classification": "MISSING_ZENBOOK_TERMINAL_TO_SUPERVISOR_TRANSACTION",
+      "handler": "NORMAL_ZENBOOK_OWNER_BOUND_POSTWORKER_EVIDENCE_RECONCILIATION",
+      "preconditions": "Pinned Zenbook owner, attempt, start, terminal result and independent exit witness. Live use additionally requires approved native owner enrollment and loaded-source attestation.",
+      "verification_test": "tests/test_development_zenbook_postworker_v1.py::test_real_windows_terminal_commit_recovers_on_both_sides",
+      "last_verified_date": "2026-12-11",
+      "environment": "Windows isolated provider-free process and SQLite continuation entrypoint. Native Zenbook enrollment remains independently held.",
+      "retry_policy": "Reconcile original artifact, current generation and pending readback. Preserve original budget and process identity. Never replay a launch or write on expiry or lost acknowledgment.",
+      "enabled": true
     }
   ]
 }

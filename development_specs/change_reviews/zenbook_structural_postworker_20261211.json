@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Record Zenbook engineering terminal custody and its pending QA readback transactionally through the existing continuation CLI.",
+  "independent_test": "tests/test_development_zenbook_postworker_v1.py",
+  "recovery_registry_id": "ZENBOOK_POSTWORKER_DURABLE_ACCEPTANCE_20261211",
+  "historical_reproduction": "The 00:06 renderer worker exited. The 08:48 scheduled run retrieved no terminal output and produced no acceptance or next operation. The exact native scheduler state was unavailable.",
+  "source_audit_sha256": "2ac6afc74a8976efa649a9c9ba57e035aedefdffdc4777e3cbd605351faf958c",
+  "reviewed_base": "1ecf8ae48868bbf3174d1f52e4c9bfc027cc2640",
+  "original_attempt": {
+    "claim_id": "zenbook-structural-postworker-reconciliation-20261211a",
+    "base": "f830a2c81ac83ebe72592cef7c96199a87ea42a1",
+    "worker_session": "01a262e5-6530-7b20-a64f-7b5427e6c8eb",
+    "claim_receipt_sha256": "3fcb7e3a2ec48a2ce8cbf522a44b9bc66f7badd5e8330f669937a846010365f4",
+    "independent_windows_log_sha256": "3b88725c65aacbd653f030e41f3f55b89209a740513141ad4c61b2c3799837dc",
+    "independent_windows_result": "76 tests and 6 subtests passed on native Windows Python for the original candidate."
+  },
+  "protected_base_evidence": {
+    "pull_request": 767,
+    "tested_head": "ce4d4a27f1d10bc08dbc1acc582ef5a22a22db27",
+    "tested_and_merged_tree": "398953bbf7f8d15289521a7d5b5e369d849a2993",
+    "windows_run_id": 48706448225,
+    "offline_regressions_job_id": 149718737408,
+    "full_offline_suite_job_id": 149718736937,
+    "owner_refresh": "PENDING"
+  },
+  "scope": "Reuse the evidence graph's SQLite receipts and Windows lock, published task-claim schema, and read-only CI gate. Require independently pinned original start and exit evidence and bind exact candidate bytes, current lease generation and QA. Keep the live Zenbook release enrollment held.",
+  "fail_closed": "Expired or missing identity evidence allows original readback only. Independent lane records never schedule effects. Exact CI allows only the existing protected integration path. Yoga6 and Dell owner, academic and publication authority are separate.",
+  "registry_ordering": "Preserve both PR #767 rules and the prior registry bytes. Append the original structural rule and regenerate its native pin dependencies using the approved updater.",
+  "windows_qa_scope": "Exercise the real pre-commit and post-commit crash paths and restart on the current-base fixture. Preserve the historical renderer hold at its original base while the current-base lane advances. Verify the historical PR #767 source-pair and catalog caller tests. The bounded test-only interpreter probe retains strict executable, PID and parent identity validation.",
+  "protected_merge_and_remote_CI_required": true,
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false
+}
