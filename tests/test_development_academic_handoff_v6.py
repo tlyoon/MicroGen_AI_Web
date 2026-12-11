@@ -63,8 +63,8 @@ def staged(tmp_path, checkout):
 
 def add_job(case, job_id=PNG):
     frontier, checkout = case.frontier, case.checkout
-    catalog = ROOT / "development_specs" / "approved_source_jobs_v1.json"
-    entries = approved._catalog(catalog, reviewed_main=True)["jobs"]
+    catalog = ROOT / approved.CATALOG_RELATIVE
+    entries = approved.read_pinned_catalog(ROOT, git(ROOT, "rev-parse", "HEAD"))["jobs"]
     [row] = [entry for entry in entries if entry["job_id"] == job_id]
     source = frontier.originals / job_id
     source.mkdir()

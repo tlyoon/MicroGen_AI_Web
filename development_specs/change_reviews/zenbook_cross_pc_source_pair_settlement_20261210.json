@@ -21,5 +21,25 @@
       "Cover absent or fabricated academic evidence, source drift, redirected inputs, stale review, completed and duplicate IDs across PCs, more than 16 historical completions, unavailable owner, restart before and after claim creation, uncertain worker start and selection of an unrelated eligible repair. Require independent worker-start evidence under the exact claim before representing a dispatch.",
       "Confirm the distinct task ID and exact source operands are unclaimed through read-only discovery, then acquire and verify the atomic claim only when its reviewed scope and authorized native runner are ready. Any model-assisted path also requires its own approved provider and budget. No G2/G3 checkpoint is an engineering admission prerequisite."
     ]
+  },
+  "pr767_catalog_ci_repair": {
+    "task_id": "zenbook-crosspc-settled-source-20261210a",
+    "pull_request": 767,
+    "base_sha": "f830a2c81ac83ebe72592cef7c96199a87ea42a1",
+    "failed_head_sha": "1ec7950ce72bdb27aea7f98cfecc410493579ef5",
+    "ci_run_id": 48578548526,
+    "ci_job_id": 149265589612,
+    "recovery_registry_id": "SOURCE_PINNED_CATALOG_BYTE_INPUT_COMPAT_20261210",
+    "historical_reproduction": "The hosted full Windows suite stopped at 783 passed, 53 skipped and one failure. The same historical test failed locally at add_job calling _catalog with a WindowsPath. The byte parser raised AttributeError at decode.",
+    "source_review": "The selector and the sole historical Path caller use read_pinned_catalog. It checks the regular, size-bounded working file against the Git blob at the requested commit and parses the verified bytes. The legacy catalog still requires its built-in SHA-256. Coverage includes valid Path and byte inputs, modified working-tree and legacy bytes, and missing, nonregular or oversized files. The prior settlement rule and all 203 prior registry entries are preserved.",
+    "local_verification": {
+      "exact_historical_test": "tests/test_development_yoga6_academic_frontier_v12.py::test_original_quarantine_dispatches_real_offline_workers_once_after_fault reproduced the Path decode failure before repair and passed after repair.",
+      "historical_modules": "13 passed and 62 skipped across the five complete Yoga6 and handoff modules. The skips require physical Yoga6 or its native checkout.",
+      "related_regressions": "130 passed and 10 subtests passed across settlement, code loop, requirement factory, persistent author, registry capacity, registry integrity and Windows CI contract modules.",
+      "contract_and_pins": "78 unittests passed. The universal contract, protected-main contract bytes, append-only registry and all 12 native SHA dependencies were verified.",
+      "interpreter": "The requested Python 3.12.10 QA venv used the existing ABI-compatible PyMuPDF package. The historical worker tests passed with the matching native Python executable and the same installed QA packages because the Windows venv redirector and its Python child report different PIDs. A process-local RemoteSigned setting allowed the native PowerShell fixture scripts.",
+      "full_offline_suite": "HELD during collection with WinError 5 on the G: Chapter 11 source fixture in tests/test_ch11_stage_only_pdf_text_parity_v1.py."
+    },
+    "integration_status": "HELD for the integration supervisor. The candidate is uncommitted in this isolated worktree. PR 767 remains open at the failed head. Candidate Windows CI, protected merge, owner refresh and any successor dispatch are pending their authorized stages."
   }
 }

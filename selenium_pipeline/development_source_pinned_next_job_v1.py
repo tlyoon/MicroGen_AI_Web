@@ -24,10 +24,14 @@ SIGNATURE="CODE_AUTHOR_RUNNING_WITHOUT_NEW_SOURCE_PINNED_ELIGIBLE_JOB"
 MECHANISM="STAGE_APPROVED_TEST_SHA_TO_DISTINCT_GIT_WORKTREE_ONCE"
 RENEW_SIGNATURE="SOURCE_PINNED_CATALOG_EXHAUSTED_LOCAL_COPY_WHILE_REVIEWED_GIT_MAIN_ADVANCES"
 RENEW_MECHANISM="ADMIT_CLEAN_MAIN_TRACKED_CATALOG_SPECS_NO_REPLAY"
+CATALOG_INPUT_SIGNATURE="REVIEWED_CATALOG_PATH_PASSED_TO_BYTE_PARSER"
+CATALOG_INPUT_MECHANISM="READ_GIT_PINNED_CATALOG_BYTES_BEFORE_PARSING"
 SETTLEMENT_SIGNATURE="FRESH_PC_BACKLOG_MISSING_ALREADY_INTEGRATED_SOURCE_JOB"
 SETTLEMENT_MECHANISM="RECONCILE_PROTECTED_MAIN_SOURCE_TEST_PAIR_BEFORE_GLOBAL_CLAIM"
 SCHEMA="MICROGEN_SOURCE_PINNED_NEXT_JOB_CATALOG_V1"
+CATALOG_RELATIVE="development_specs/approved_source_jobs_v1.json"
 CATALOG_SHA256="cbec12b6286e0d9225cb8b7ca8933f6c71dd31b21810e4f074f569ac6ca46a7c"
+CATALOG_MAX_BYTES=40_000
 SHA64=re.compile(r"^[a-f0-9]{64}$")
 ID=re.compile(r"^[a-z][a-z0-9_]{6,50}$")
 MAX_SPECS=20
@@ -51,7 +55,9 @@ def cmd(args,timeout=60):
     return out.stdout.strip()
 
 
-def _catalog(data, *, reviewed_main):
+def _catalog(data: bytes, *, reviewed_main: bool):
+    need(type(data) is bytes and 0 < len(data) <= CATALOG_MAX_BYTES,
+         "Approved next-task catalog must be nonempty bounded bytes")
     if not reviewed_main:
         need(hashlib.sha256(data).hexdigest()==CATALOG_SHA256,
              "Approved next-task catalog SHA differs from reviewed Git source")
@@ -127,6 +133,15 @@ def read_pinned_file(repo_root, current, relative, git, *, maximum):
     need(_git_blobs(repo_root, current, (relative,), git).get(relative) == _blob_id(data),
          "Reviewed file differs from pinned Git source: " + relative)
     return data
+
+
+def read_pinned_catalog(repo_root, current, git=cmd):
+    """Parse catalog bytes verified against the caller's exact Git commit."""
+    need(lookup_mechanism(KIND, CATALOG_INPUT_SIGNATURE) == CATALOG_INPUT_MECHANISM,
+         "Pinned catalog byte reader missing from recovery registry")
+    data = read_pinned_file(repo_root, current, CATALOG_RELATIVE, git,
+                            maximum=CATALOG_MAX_BYTES)
+    return _catalog(data, reviewed_main=True)
 
 
 def reconcile_source_pair(*, repo_root, current, job_id, target, test,
@@ -276,20 +291,19 @@ def select(*,catalog_path:Path,backlog_root:Path,repo_root:Path,
     # This allows new independent test jobs to become eligible after CI and
     # guarded deployment without editing an unreviewed mutable local catalog.
     # Keep the legacy hardcoded-SHA catalog for older isolated installations.
-    main_catalog=repo_root/"development_specs"/"approved_source_jobs_v1.json"
+    main_catalog=repo_root/CATALOG_RELATIVE
     reviewed_main=main_catalog.exists() or main_catalog.is_symlink()
     if reviewed_main:
         need(lookup_mechanism(KIND,RENEW_SIGNATURE)==RENEW_MECHANISM,
              "Verified-main source-catalog renewal absent from registry")
         catalog_path=main_catalog
-        data=read_pinned_file(repo_root,current,catalog_path.relative_to(repo_root).as_posix(),
-                             git,maximum=40000)
+        catalog = read_pinned_catalog(repo_root, current, git)
     else:
         need(catalog_path.is_file() and not catalog_path.is_symlink()
-             and catalog_path.stat().st_size<=40000,
+             and catalog_path.resolve()==catalog_path
+             and 0 < catalog_path.stat().st_size <= CATALOG_MAX_BYTES,
              "Missing or oversized approved independent-test catalog")
-        data=catalog_path.read_bytes()
-    catalog=_catalog(data,reviewed_main=reviewed_main)
+        catalog = _catalog(catalog_path.read_bytes(), reviewed_main=False)
     reconciled=[]
     held_claims={}
     for row in catalog["jobs"]:

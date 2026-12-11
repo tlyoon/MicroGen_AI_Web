@@ -1,4 +1,5 @@
 """Offline regression: clean new PC must not claim already integrated tasks."""
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -181,6 +182,44 @@ def test_unreviewed_catalog_bytes_hidden_from_git_status_hold(env):
     with pytest.raises(ValueError, match="differs from pinned Git source"):
         select(env, path)
     assert_no_job(env)
+
+
+def test_catalog_file_and_pinned_bytes_parse_identically(env, monkeypatch):
+    path, rows = catalog(env)
+    commit(env, "Original reviewed catalog")
+    main = env["main"]
+    current = git(main, "rev-parse", "HEAD")
+    data = path.read_bytes()
+    monkeypatch.setattr(selector, "CATALOG_SHA256", hashlib.sha256(data).hexdigest())
+
+    reviewed = selector.read_pinned_catalog(main, current, env["git"])
+    assert reviewed["jobs"] == rows
+    assert selector._catalog(data, reviewed_main=False) == reviewed
+
+    with pytest.raises(ValueError, match="SHA differs"):
+        selector._catalog(data + b"\n", reviewed_main=False)
+    with pytest.raises(ValueError, match="nonempty bounded bytes"):
+        selector._catalog(path, reviewed_main=True)
+
+
+def test_pinned_catalog_rejects_missing_nonregular_and_oversized_files(env):
+    path, _ = catalog(env)
+    commit(env, "Original reviewed catalog")
+    main = env["main"]
+    current = git(main, "rev-parse", "HEAD")
+
+    path.unlink()
+    with pytest.raises(ValueError, match="Unsafe reviewed Git file"):
+        selector.read_pinned_catalog(main, current, env["git"])
+
+    path.mkdir()
+    with pytest.raises(ValueError, match="Unsafe reviewed Git file"):
+        selector.read_pinned_catalog(main, current, env["git"])
+
+    path.rmdir()
+    path.write_bytes(b" " * (selector.CATALOG_MAX_BYTES + 1))
+    with pytest.raises(ValueError, match="Unsafe reviewed Git file"):
+        selector.read_pinned_catalog(main, current, env["git"])
 
 
 def test_ignored_source_path_is_not_an_absent_source_pair(env):
