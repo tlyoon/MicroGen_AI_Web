@@ -59,6 +59,7 @@ _HANDLERS = {
         "NORMAL_ZENBOOK_EXACT_PLAN_NATIVE_POSTWORKER_READBACK",
     "zenbook_native_owner_executor":
         "NORMAL_ZENBOOK_GUARDED_SCHEDULER_EXECUTION_AND_PROCESS_RECONCILIATION",
+    "zenbook_owner_identity_bridge": "NORMAL_ZENBOOK_LOCAL_OWNER_IDENTITY_AND_SCHEDULER_CALL",
     "autonomous_certified_code_candidate_deployment":
         "NORMAL_BOTH_WINDOWS_WORKERS_GUARDED_CERTIFIED_CUTOVER",
     "daemon_owner_attestation": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
