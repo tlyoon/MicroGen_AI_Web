@@ -2872,6 +2872,20 @@
       "environment": "Windows isolated provider-free process and SQLite continuation entrypoint. Native Zenbook enrollment remains independently held.",
       "retry_policy": "Reconcile original artifact, current generation and pending readback. Preserve original budget and process identity. Never replay a launch or write on expiry or lost acknowledgment.",
       "enabled": true
+    },
+    {
+      "id": "ZENBOOK_NATIVE_SUPERVISOR_ENROLLMENT_20261211",
+      "match_type": "zenbook_native_supervisor_enrollment",
+      "signature": "ZENBOOK_NATIVE_ENGINEERING_SUPERVISOR_ABSENT_AFTER_PROTECTED_POSTWORKER_MERGE",
+      "mechanism": "EXACT_ZENBOOK_ENROLLMENT_PLAN_AND_BOUNDED_POSTWORKER_READBACK",
+      "classification": "MISSING_OWNER_BOUND_ZENBOOK_NATIVE_ADAPTER",
+      "handler": "NORMAL_ZENBOOK_EXACT_PLAN_NATIVE_POSTWORKER_READBACK",
+      "preconditions": "Exact current protected source, independently approved plan, ordinary Zenbook owner, verified scheduler definition and kernel-loaded process, approved request and original evidence. Offline tests are isolated.",
+      "verification_test": "tests/test_development_zenbook_native_supervisor_v1.py::test_native_adapter_offline_process_restarts_on_both_sides_of_custody",
+      "last_verified_date": "2026-12-11",
+      "environment": "Windows native Python 3.12 provider-free child, independent QA process, exact-plan verification and SQLite crash/restart.",
+      "retry_policy": "Read original evidence under a no-overlap lease. Preserve claims, pending operation and original finite budget. Hold uncertain effects, missing ownership, live enrollment and protected successor integration until independently witnessed.",
+      "enabled": true
     }
   ]
 }

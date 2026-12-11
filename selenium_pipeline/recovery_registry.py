@@ -55,6 +55,8 @@ _HANDLERS = {
         "NORMAL_EXACT_HEAD_SOURCE_VERIFIED_PR_AND_CI_PROMOTION",
     "zenbook_engineering_postworker":
         "NORMAL_ZENBOOK_OWNER_BOUND_POSTWORKER_EVIDENCE_RECONCILIATION",
+    "zenbook_native_supervisor_enrollment":
+        "NORMAL_ZENBOOK_EXACT_PLAN_NATIVE_POSTWORKER_READBACK",
     "autonomous_certified_code_candidate_deployment":
         "NORMAL_BOTH_WINDOWS_WORKERS_GUARDED_CERTIFIED_CUTOVER",
     "daemon_owner_attestation": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
