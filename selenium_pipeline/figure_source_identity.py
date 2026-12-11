@@ -14,9 +14,6 @@ import json
 import re
 from pathlib import Path
 
-import pymupdf
-
-
 class FigureIdentityReviewRequired(ValueError):
     """Evidence cannot establish an unambiguous whole-image candidate."""
 
@@ -39,7 +36,9 @@ def _norm(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
-def _caption_boxes(page, caption: str) -> list[pymupdf.Rect]:
+def _caption_boxes(page, caption: str) -> list:
+    import pymupdf
+
     return [
         pymupdf.Rect(block[:4])
         for block in page.get_text("blocks")
@@ -121,6 +120,8 @@ def inspect_whole_raster_candidate(
             "Caption must identify a numbered source figure")
     require(not re.search(r"\([a-f]\)", caption, re.I),
             "Panel-labelled caption needs a separate panel completeness audit")
+    import pymupdf
+
     with pymupdf.open(source) as textbook, pymupdf.open(slides) as deck:
         require(0 < len(textbook) <= 250 and 0 < len(deck) <= 500,
                 "Empty or oversized PDF")

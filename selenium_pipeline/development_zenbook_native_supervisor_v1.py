@@ -80,26 +80,32 @@ def proposed_plan(spec):
                      "execution_seconds": EXECUTION_SECONDS,
                      "actions": [{"execute": str(interpreter), "working_directory": str(source),
                                   "arguments": subprocess.list2cmdline([
-                                      "-I", "-B", str(guard), "--scheduled-readback",
-                                      str(home / "owner-guard" / "enrollment.json")])}]}}
+                                      "-I", "-B", "-S", str(guard), "--scheduled-readback",
+                                      str(home / "owner-guard" / "enrollment.json"),
+                                      "--run-ticket", "$(Arg0)"])}]}}
 
 
-def check_enrollment(raw_plan, *, approval, observed, operation):
-    """Check exact operands from the independent owner guard before an operation.
-
-    The OS observer and approval source are supplied by the owner guard in
-    process. This function performs no scheduler mutations and provides no CLI
-    for trusting a caller's approval or observation file.
-    """
+def exact_plan(raw_plan):
     plan = strict_record(raw_plan)
     require(type(plan.get("spec")) is dict and raw_plan == encode(proposed_plan(plan["spec"])) + b"\n",
             "ZENBOOK_EXACT_PLAN_REQUIRED")
-    spec = plan["spec"]
+    return plan
+
+
+def check_enrollment(raw_plan, *, approval, observed, operation):
+    """Check exact operands and in-process owner approval before an operation."""
+    plan = exact_plan(raw_plan)
     post.fields(approval, "plan_sha256 operation", "ZENBOOK_INDEPENDENT_APPROVAL_REQUIRED")
     require(approval == {"plan_sha256": sha(raw_plan), "operation": operation},
             "ZENBOOK_EXACT_PLAN_OPERATION_UNAPPROVED")
+    return plan, verify_enrollment_observation(plan, sha(raw_plan), observed, operation)
+
+
+def verify_enrollment_observation(plan, plan_sha, observed, operation):
+    """Validate readback independently of the operation's approval."""
     require(operation in ("register_disabled", "status", "enable", "start", "stop", "readback"),
             "ZENBOOK_UNKNOWN_OPERATION")
+    spec = plan["spec"]
     require(observed["machine"].casefold() == "zenbook" and observed["sid"] == spec["sid"]
             and observed["elevated"] is False, "ZENBOOK_ORDINARY_OWNER_REQUIRED")
     require(post.now_100ns() < spec["valid_until_100ns"], "ZENBOOK_PLAN_EXPIRED")
@@ -114,7 +120,7 @@ def check_enrollment(raw_plan, *, approval, observed, operation):
     task = observed["task"]
     if task is None:
         require(operation in ("register_disabled", "status"), "ZENBOOK_REGISTRATION_REQUIRED")
-        return plan, "ABSENT"
+        return "ABSENT"
     require(encode(task["definition"]) == encode(plan["task"]) and post.pinned(task["xml_sha256"]),
             "ZENBOOK_TASK_PRINCIPAL_ACTION_OR_POLICY_DRIFT")
     state = task["state"]
@@ -123,19 +129,19 @@ def check_enrollment(raw_plan, *, approval, observed, operation):
             "ZENBOOK_TASK_ENABLED_STATE_MISMATCH")
     if operation == "register_disabled":
         require(state == "Disabled", "ZENBOOK_EXISTING_TASK_NOT_DISABLED")
-        return plan, "VERIFY_EXISTING_DISABLED_READBACK"
+        return "VERIFY_EXISTING_DISABLED_READBACK"
     if operation != "status":
         # The guard records this original evidence at disabled registration.
         # It must independently compare the current full definition to that
         # readback, allowing only the expected Enabled transition.
         original = task["verified_disabled_registration"]
-        require(type(original) is dict and original.get("plan_sha256") == sha(raw_plan)
+        require(type(original) is dict and original.get("plan_sha256") == plan_sha
                 and post.pinned(original.get("xml_sha256"))
                 and (operation != "enable" or original["xml_sha256"] == task["xml_sha256"]),
                 "ZENBOOK_DISABLED_READBACK_REQUIRED")
         require(state == {"enable": "Disabled", "start": "Ready", "stop": "Running",
                           "readback": "Running"}[operation], "ZENBOOK_EFFECT_STATE_CHANGED_READ_ONLY")
-    return plan, state
+    return state
 
 
 def interpreter_preflight(interpreter):
@@ -300,15 +306,20 @@ def native_readback(raw_plan, *, approval, observed, approved_request_sha):
                        "interpreter_sha256": plan["spec"]["interpreter_sha256"],
                        "task_xml_sha256": observed["task"]["xml_sha256"], "request_sha256": approved_request_sha,
                        "boot_sha256": observed["boot_sha256"]}
-            and post.pinned(observed["boot_sha256"]) and post.pinned(approved_request_sha),
+            and post.pinned(observed["boot_sha256"])
+            and (approved_request_sha is None or post.pinned(approved_request_sha)),
             "ZENBOOK_EXACT_SCHEDULER_PROCESS_AND_REQUEST_REQUIRED")
     require(ROOT == Path(plan["source"]).resolve(strict=True)
-            and sys.flags.isolated and sys.dont_write_bytecode
+            and sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode
             and os.path.samefile(sys.argv[0], plan["guard"])
             and sha(Path(plan["guard"]).read_bytes()) == plan["spec"]["guard_sha256"]
             and os.path.samefile(sys.executable, plan["task"]["actions"][0]["execute"])
             and sha(Path(sys.executable).read_bytes()) == plan["spec"]["interpreter_sha256"],
             "ZENBOOK_LOADED_REPO_OR_INTERPRETER_CHANGED")
+    if approved_request_sha is None:
+        return {"status": "NATIVE_LOADED_SOURCE_VERIFIED", "loaded": loaded,
+                "continuation": {"status": "HELD_ZENBOOK_ORIGINAL_CODEX_EVIDENCE",
+                                 "wake": "verified original Zenbook Codex claim, launch, budget, terminal and QA producer"}}
     owner = {"scope": post.NATIVE, "pc": "ZENBOOK", "machine": "ZENBOOK", "sid": plan["spec"]["sid"],
              "boot_sha256": observed["boot_sha256"]}
     seconds_left = (plan["spec"]["valid_until_100ns"] - post.now_100ns()) / post.SLOTS_PER_SECOND

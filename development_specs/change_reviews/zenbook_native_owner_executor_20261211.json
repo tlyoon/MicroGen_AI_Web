@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Run the exact, separately owner-approved Zenbook Scheduler enrollment and first loaded-source readback under a durable no-overlap lease.",
+  "independent_test": "tests/test_development_zenbook_owner_executor_v1.py",
+  "recovery_registry_id": "ZENBOOK_NATIVE_OWNER_EXECUTOR_20261211",
+  "reviewed_base": "3726434c4f4eb6784c6ae048b3a4c10135c9baee",
+  "task_claim": "zenbook-native-owner-executor-20261211a",
+  "historical_reproduction": "The original Zenbook scheduler inventory found teaching and fusion tasks but no engineering supervisor. PR 769 shipped an exact plan compiler and a readback port without a scheduler mutator or loaded-process observer. A lost registration or start acknowledgment therefore had no owner-local recovery path.",
+  "protected_base_evidence": {
+    "pull_request": 769,
+    "tested_head": "08fe01d64a82fe1f8421ee8bd056a0df2fbce674",
+    "tested_and_merged_tree": "6abc6bc7413407bb928b8aaa812c40a040fb4e22",
+    "windows_run_id": 48737668692,
+    "both_required_jobs": "success",
+    "owner_refresh": "UNATTESTED"
+  },
+  "scope": "One source-bound Python guard and fixed Scheduler bridge for the enrolled ordinary Zenbook owner. Create disabled once, read back the entire XML, gate each transition and stop only the witnessed instance. Bind the first one-shot task to its independently read launch ticket, process identity, installed bytes, governor observation and retained kernel exit evidence.",
+  "fault_injection": "Distinct read failure and absence; exact approval and owner mismatch; full XML drift and existing task; crash after Scheduler create; uncertain enable and Run; wrong ticket or instance; actual native Python child and consumed-ticket rejection.",
+  "remaining_authority": "The first native run witnesses the supervisor. Finite Codex custody requires original Zenbook claim creation and readback, charged dispatch, kernel start/terminal capture and candidate/QA evidence from reviewed producers. Distinct dispatch remains gated by existing protected integration, guarded refresh and admission authorities.",
+  "protected_merge_and_remote_ci_required": true,
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false
+}
