@@ -16,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import time
 
 from .development_verified_candidate_promotion_v1 import promote
@@ -332,7 +333,12 @@ def serve(*,backlog_root:Path,control_root:Path,catalog_path:Path,
 
 
 def main(argv=None):
-    p=argparse.ArgumentParser(description=__doc__)
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "zenbook-postworker":
+        from .development_zenbook_postworker_v1 import main as zenbook_postworker
+        return zenbook_postworker(argv[1:])
+    p=argparse.ArgumentParser(description=__doc__,
+        epilog="Use zenbook-postworker --help for the isolated Zenbook engineering evidence mode.")
     p.add_argument("--backlog-root",required=True,type=Path)
     p.add_argument("--control-root",required=True,type=Path)
     p.add_argument("--catalog",required=True,type=Path)
