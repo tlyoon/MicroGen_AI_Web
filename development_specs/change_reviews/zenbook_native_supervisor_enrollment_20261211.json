@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Compile an exact Zenbook owner enrollment proposal and bridge independently witnessed terminal and QA evidence into existing durable custody.",
+  "independent_test": "tests/test_development_zenbook_native_supervisor_v1.py",
+  "recovery_registry_id": "ZENBOOK_NATIVE_SUPERVISOR_ENROLLMENT_20261211",
+  "reviewed_base": "fc1c017c5cf89b4e955077549f157f51326cc893",
+  "task_claim": "zenbook-native-supervisor-enrollment-20261211a",
+  "historical_reproduction": "The owner-local scheduler query completed and returned 205 tasks. The name/action matches were four unrelated tasks. The protected Zenbook custody code had no enrolled engineering supervisor to consume original terminal evidence.",
+  "scheduler_readback_sha256": "fbeb43ca72196af55c3c6bafe6e3f2e4998340ca461c34d2437523572e5e5a7b",
+  "protected_base_evidence": {
+    "pull_request": 768,
+    "tested_head": "4cdcaec1566346eec7a986231f2f81c9fa62ffd6",
+    "tested_and_merged_tree": "7d3b5d99889662d1b34acf100ba47e5c48a4f082",
+    "windows_run_id": 48726482404,
+    "both_required_jobs": "success",
+    "owner_refresh": "UNATTESTED"
+  },
+  "scope": "One exact-plan compiler and in-process owner-guard port. Reuse the existing postworker evidence graph, Windows lease, original claim/start/exit validation and pending QA transition. Fixture scope records an independently reviewed, distinct real successor start. Native scope holds protected continuation until its original authority supplies receipts.",
+  "fail_closed": "Plan generation conveys zero authority. The production owner observer and approval provider are separate prerequisites. Initial scheduler registration is disabled, with no triggers, one Python 3.12 action, a limited interactive owner and a bounded one-shot runtime. Approval, owner, active task, source, interpreter and evidence drift hold the operation. Existing tasks, policies, ACLs and trust anchors are out of scope.",
+  "windows_qa_scope": "Run a direct native Python 3.12 interpreter probe and process-backed crashes on each side of the terminal transaction. Reconcile terminal and QA receipts and verify a distinct witnessed start with replay and conflicting-intent checks. Exercise exact plan, owner, base, task action, independent witness and UTF-8 failures.",
+  "protected_merge_and_remote_CI_required": true,
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false
+}

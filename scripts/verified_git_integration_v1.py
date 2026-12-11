@@ -38,7 +38,7 @@ EXTERNAL_SUCCESSOR_MECHANISM = "ATTEST_AND_JOURNAL_EXTERNAL_SUCCESSOR_FAST_FORWA
 TESTED_SOURCE_DRIFT = "YOGA6_V11_TESTED_SOURCE_INVENTORY_DRIFT"
 CI_RECOVERY = "YOGA6_V11_EXACT_HEAD_WINDOWS_CI_FAILURE"
 CI_RECOVERY_MECHANISM = "RESERVE_ISOLATED_CI_REPAIR_AND_ATTEST_FAST_FORWARD"
-CI_REGISTRY_SHA = "d188a8b0d5e5a96dc0f2bb4cd6eefa1c30de444992189b926616b67eeb0a95b1"
+CI_REGISTRY_SHA = "f56c29e8bab719e983e8dd66861172d49eac02457a28ba1f5e298ade50e234de"
 CI_WORKFLOW = "microgen-reliability-tests.yml"
 CI_WORKFLOW_NAME = "MicroGen reliability regressions"
 CI_WORKFLOW_PATH = f".github/workflows/{CI_WORKFLOW}"
@@ -88,7 +88,7 @@ WINDOWS_SOURCE_TESTS = (
     "test_development_continuity_executor_v71.py", "test_development_continuity_daemon_v71.py",
 )
 PROOF_SOURCES = {
-    "recovery_registry": "9086d383d2fddfcceccdcd7300ef226ba2d71b3407baee4e498b0aa9c08f0f63",
+    "recovery_registry": "8f04b0c1d77b54ea05bf6f286cc676a6ab3d7cdc013320ffd17fddb0315a3381",
     "development_ci_gated_merge_v1": "48b1d0d3541295acc0ae7bf6817a63fababd94b5b5f869bb339ef30ef0426bdb",
     "development_pending_merge_restart_bridge_v1": "638a57e662880fc526015331612451cb48bfba13ddafd02a377bff623f16513d",
 }

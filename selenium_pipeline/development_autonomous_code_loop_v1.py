@@ -337,8 +337,11 @@ def main(argv=None):
     if argv and argv[0] == "zenbook-postworker":
         from .development_zenbook_postworker_v1 import main as zenbook_postworker
         return zenbook_postworker(argv[1:])
+    if argv and argv[0] == "zenbook-native-supervisor":
+        from .development_zenbook_native_supervisor_v1 import main as zenbook_supervisor
+        return zenbook_supervisor(argv[1:])
     p=argparse.ArgumentParser(description=__doc__,
-        epilog="Use zenbook-postworker --help for the isolated Zenbook engineering evidence mode.")
+        epilog="Use zenbook-postworker --help or zenbook-native-supervisor --help for Zenbook engineering evidence.")
     p.add_argument("--backlog-root",required=True,type=Path)
     p.add_argument("--control-root",required=True,type=Path)
     p.add_argument("--catalog",required=True,type=Path)

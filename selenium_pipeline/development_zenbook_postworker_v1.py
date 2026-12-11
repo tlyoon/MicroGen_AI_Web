@@ -66,17 +66,17 @@ class Artifacts:
         return body
 
     def record(self, digest):
-        return json.loads(self.read(digest, RECORD_LIMIT), object_pairs_hook=unique_fields)
+        return json.loads(self.read(digest, RECORD_LIMIT).decode("utf-8"), object_pairs_hook=unique_fields)
 
 
-def verify_attempt(store, owner, attempt_sha, start_sha):
+def verify_attempt(store, owner, attempt_sha, start_sha, *, _scope=OFFLINE):
     """Bind the result to the independently selected attempt and original start."""
     fields(owner, "scope pc machine sid boot_sha256", "POSTWORKER_OWNER_SCHEMA")
     require(owner["scope"] in (OFFLINE, NATIVE) and owner["pc"] == "ZENBOOK"
             and type(owner["machine"]) is str and 0 < len(owner["machine"]) <= 255
             and pinned(owner["sid"], SID) and pinned(owner["boot_sha256"]),
             "ZENBOOK_OWNER_REQUIRED")
-    require(owner["scope"] == OFFLINE, "NATIVE_EVIDENCE_REQUIRES_ENROLLED_ZENBOOK_ADAPTER")
+    require(owner["scope"] == _scope, "NATIVE_EVIDENCE_REQUIRES_ENROLLED_ZENBOOK_ADAPTER")
     attempt = store.record(attempt_sha)
     fields(attempt, "owner lane task objective_sha256 base worktree_sha256 nonce "
            "claim_sha256 launch_sha256 budget_sha256 image_sha256 command_sha256 "
@@ -165,23 +165,25 @@ def operation(binding, kind, wake):
     return {"id": sha(encode({"binding": binding, "kind": kind})), "kind": kind, "wake": wake}
 
 
-def scoped_journal(root, scope):
+def scoped_journal(root, scope, *, _scope=OFFLINE):
     # The offline caller can never open the native database.
-    require(scope == OFFLINE, "NATIVE_EVIDENCE_REQUIRES_ENROLLED_ZENBOOK_ADAPTER")
+    require(scope == _scope and scope in (OFFLINE, NATIVE),
+            "NATIVE_EVIDENCE_REQUIRES_ENROLLED_ZENBOOK_ADAPTER")
     return owner_journal(_under(root, root / scope.lower()))
 
 
-def reconcile(root, *, owner, attempt_sha, start_sha, result_sha=None, witness_sha=None):
+def reconcile(root, *, owner, attempt_sha, start_sha, result_sha=None, witness_sha=None,
+              _scope=OFFLINE):
     """Record custody and one pending operation in the same SQLite transaction.
 
-    The release keeps native enrollment held. The caller supplies the exact
-    pointers from the independent offline launch/exit observer.
+    Only the enrolled adapter selects the native namespace. The caller
+    supplies exact pointers from the independent launch/exit observer.
     """
     require(lookup_mechanism(KIND, SIGNATURE) == MECHANISM, "ZENBOOK_POSTWORKER_REGISTRY_MISSING")
     store = Artifacts(root)
-    attempt, start = verify_attempt(store, owner, attempt_sha, start_sha)
+    attempt, start = verify_attempt(store, owner, attempt_sha, start_sha, _scope=_scope)
     lane = "lane:" + attempt["lane"]
-    with scoped_journal(root, owner["scope"]) as journal:
+    with scoped_journal(root, owner["scope"], _scope=_scope) as journal:
         stable_owner = {key: owner[key] for key in ("scope", "pc", "machine", "sid")}
         require(journal.read("owner") in (None, stable_owner), "POSTWORKER_JOURNAL_OWNER_CHANGED")
         prior = journal.read(lane)
@@ -247,11 +249,11 @@ def qa_state(journal, owner, lane, effect_id):
 
 
 def lease_qa_readback(root, *, owner, lane, effect_id, expected_generation, consumer_sha,
-                      ttl_seconds=60):
+                      ttl_seconds=60, _scope=OFFLINE):
     """Fence readers. Recovery of an expired lease permits readback only."""
     require(pinned(consumer_sha) and type(ttl_seconds) is int and 1 <= ttl_seconds <= 300
             and type(expected_generation) is int, "POSTWORKER_LEASE_SCOPE_INVALID")
-    with scoped_journal(root, owner["scope"]) as journal:
+    with scoped_journal(root, owner["scope"], _scope=_scope) as journal:
         state = qa_state(journal, owner, lane, effect_id)
         now = now_100ns()
         lease = state["lease"]
@@ -276,10 +278,11 @@ def verify_qa(store, state, qa_sha):
     return qa
 
 
-def accept_qa_readback(root, *, owner, lane, effect_id, generation, consumer_sha, qa_sha):
+def accept_qa_readback(root, *, owner, lane, effect_id, generation, consumer_sha, qa_sha,
+                       _scope=OFFLINE):
     """Attach independent Windows QA evidence. Never execute a test command here."""
     store = Artifacts(root)
-    with scoped_journal(root, owner["scope"]) as journal:
+    with scoped_journal(root, owner["scope"], _scope=_scope) as journal:
         require(pinned(lane, TASK), "POSTWORKER_LANE_INVALID")
         prior = journal.read("lane:" + lane)
         acknowledgement = {"effect_id": effect_id, "generation": generation,
@@ -346,19 +349,23 @@ def inspect_reviewed_ci(state, review, *, fetch):
     return proof
 
 
-def offline_qa(root, state, qa_sha):
+def _read_qa(root, state, qa_sha, *, _scope=OFFLINE):
     if state.get("qa_sha256") == qa_sha:
         return state, 0
     require(state["pending"]["kind"] == "VERIFY_INDEPENDENT_QA", "POSTWORKER_PENDING_EFFECT_CHANGED")
     verify_qa(Artifacts(root), state, qa_sha)
     owner, lane, effect_id = state["owner"], state["lane"], state["pending"]["id"]
-    consumer = sha(encode({"adapter": OFFLINE, "qa_sha256": qa_sha}))
+    consumer = sha(encode({"adapter": _scope, "qa_sha256": qa_sha}))
     lease = state["lease"]
     if lease is None or now_100ns() >= lease["expires_100ns"]:
         state = lease_qa_readback(root, owner=owner, lane=lane, effect_id=effect_id,
-                                  expected_generation=state["generation"], consumer_sha=consumer)
+                                  expected_generation=state["generation"], consumer_sha=consumer, _scope=_scope)
     return accept_qa_readback(root, owner=owner, lane=lane, effect_id=effect_id,
-                              generation=state["generation"], consumer_sha=consumer, qa_sha=qa_sha)
+                              generation=state["generation"], consumer_sha=consumer, qa_sha=qa_sha, _scope=_scope)
+
+
+def offline_qa(root, state, qa_sha):
+    return _read_qa(root, state, qa_sha)
 
 
 def main(argv=None):
