@@ -2886,6 +2886,20 @@
       "environment": "Windows native Python 3.12 provider-free child, independent QA process, exact-plan verification and SQLite crash/restart.",
       "retry_policy": "Read original evidence under a no-overlap lease. Preserve claims, pending operation and original finite budget. Hold uncertain effects, missing ownership, live enrollment and protected successor integration until independently witnessed.",
       "enabled": true
+    },
+    {
+      "id": "ZENBOOK_NATIVE_OWNER_EXECUTOR_20261211",
+      "match_type": "zenbook_native_owner_executor",
+      "signature": "ZENBOOK_EXACT_ENROLLMENT_WITHOUT_OWNER_SCHEDULER_EXECUTOR",
+      "mechanism": "JOURNAL_EXACT_ZENBOOK_SCHEDULER_INTENT_AND_WITNESS_LOADED_PROCESS",
+      "classification": "MISSING_EXACT_ORDINARY_OWNER_WINDOWS_EFFECT_AND_READBACK",
+      "handler": "NORMAL_ZENBOOK_GUARDED_SCHEDULER_EXECUTION_AND_PROCESS_RECONCILIATION",
+      "preconditions": "Exact protected release, installed byte manifest, ordinary interactive Zenbook owner, original absence and disabled XML, and separate console approval for each exact plan operation.",
+      "verification_test": "tests/test_development_zenbook_owner_executor_v1.py::test_uncertain_scheduler_effects_are_reconciled_on_restart_without_replay",
+      "last_verified_date": "2026-12-11",
+      "environment": "Native Windows Python 3.12, isolated scheduler fault injection and a direct child with kernel process identity and exit.",
+      "retry_policy": "Journal an intent before each call. Reconcile exact XML transition, or the original ticket, instance and kernel process. Never repeat a pending effect or adopt an unrelated task or run.",
+      "enabled": true
     }
   ]
 }

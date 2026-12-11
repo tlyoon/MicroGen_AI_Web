@@ -1,5 +1,7 @@
 # Proposed Zenbook native supervisor enrollment
 
+This document preserves the PR #769 design and historical hold. Use the [owner executor and first-run instructions](MicroGen_Zenbook_Native_Owner_Executor_20261211.md) for the executable enrollment workflow after the executor's protected integration.
+
 The owner scheduler inventory returned 205 tasks. The four matching names or actions were `Taizhisen-Weighted-Fusion-Zenbook`, `ZCA101_Chapter9_BillingRecovery`, `ZCA101_Chapter9_NeonRecovery` and `ZCA101_Chapter9_Zenbook`. The inventory SHA-256 is `fbeb43ca72196af55c3c6bafe6e3f2e4998340ca461c34d2437523572e5e5a7b`. This source task started at protected `fc1c017c5cf89b4e955077549f157f51326cc893` after PR #768. The approved plan for an eventual release must use that release's own protected merge, exact tested tree and independent evidence. [PR #768](https://github.com/tlyoon/MicroGen_AI_Web/pull/768) · [Windows CI](https://github.com/tlyoon/MicroGen_AI_Web/actions/runs/48726482404)
 
 ## Proposed task and paths
