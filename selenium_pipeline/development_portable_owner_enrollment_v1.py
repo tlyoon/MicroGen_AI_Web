@@ -60,6 +60,9 @@ def pin(value, pattern=SHA64):
 
 
 def owner_home(owner):
+    if owner["machine"].upper() == "HP":
+        from .development_hp_owner_layout_v1 import home
+        return Path(home(owner))
     return Path(owner["profile"]) / "AppData/Local/BrilliantContentGenerator" / HOME
 
 
@@ -231,7 +234,8 @@ class LocalEnrollment:
         # Ancestors cannot replace the controlled tree. Their ACLs must also
         # be independently reviewed for prospective installation inheritance.
         for parent in reversed(self.home.parents):
-            stack.enter_context(native.locked_path(parent, owner["sid"], directory=True, ancestor=True))
+            stack.enter_context(native.locked_path(parent, owner["sid"], directory=True, ancestor=True,
+                hp_volume_root=owner["machine"].upper() == "HP" and parent == Path("C:/")))
         for path in controlled:
             stack.enter_context(native.locked_path(path, owner["sid"], directory=True))
         guard = self.home / "owner-guard" / "Enter-PortableWindowsOwner.py"
@@ -239,11 +243,15 @@ class LocalEnrollment:
         require(native.digest(native.read_handle(handle)) == self.manifest["files"][GUARD],
                 "PORTABLE_INSTALLED_GUARD_CHANGED")
         interpreter = Path(owner["profile"]) / "AppData/Local/Programs/Python/Python312/python.exe"
+        if owner["machine"].upper() == "HP":
+            from .development_hp_owner_layout_v1 import interpreter as hp_interpreter
+            interpreter = Path(hp_interpreter(owner))
         require(Path(observation["process"]["image"]) == interpreter
                 and os.path.samefile(sys.executable, interpreter) and sys.version_info[:2] == (3, 12),
                 "PORTABLE_DIRECT_NATIVE_OWNER_PYTHON312_REQUIRED")
         for parent in reversed(interpreter.parents):
-            stack.enter_context(native.locked_path(parent, owner["sid"], directory=True, ancestor=True))
+            stack.enter_context(native.locked_path(parent, owner["sid"], directory=True, ancestor=True,
+                hp_volume_root=owner["machine"].upper() == "HP" and parent == Path("C:/")))
         image_handle, _ = stack.enter_context(native.locked_path(interpreter, owner["sid"]))
         image_sha = native.digest(native.read_handle(image_handle, limit=32 * 1024 * 1024))
         require(self.source_reader(self.source) == self.manifest and live_main() == self.manifest["head"],

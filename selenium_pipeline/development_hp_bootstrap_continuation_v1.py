@@ -1,0 +1,363 @@
+"""Finite HP bootstrap, executable before installation of the recurring guard.
+
+The CLI can execute ordinary-owner offline QA. Remote publication, review,
+merge and installation remain with the existing controller/owner. Readbacks
+use their original effects; a pending boundary does not start a polling loop.
+No caller JSON grants owner approval, budget, merge or launcher authority.
+"""
+from contextlib import ExitStack
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+
+from . import development_hp_independent_qa_v1 as qa
+from .development_hp_qa_process_v1 import encode, read_record, regular, sha, write_once
+from .development_five_gates_v1 import require
+from .recovery_registry import lookup_mechanism
+
+KIND = "hp_bootstrap_continuation"
+SIGNATURE = "HP_SUPERVISOR_DEPLOYMENT_BLOCKED_BY_ITS_OWN_UNINTEGRATED_REPAIRS"
+MECHANISM = "FINITE_PREINSTALL_QA_PROTECTED_INTEGRATION_AND_SEPARATE_ACTIVATION"
+STAGES = ("SOURCE", "INDEPENDENT_QA", "INTEGRATION_READY", "PR_REVIEW", "EXACT_CI",
+          "PROTECTED_MERGE", "MERGED_FILES", "OWNER_PREPARATION", "ACTIVATION",
+          "PERIODIC_WITNESS", "DISTINCT_DISPATCH")
+STATES = {"VERIFIED", "READY", "ENGINEERING_DEFECT", "MISSING_PERMISSION", "PENDING_CI", "UNCERTAIN_EFFECT"}
+
+
+def result(state, reason, **evidence):
+    require(state in STATES, "HP_BOOTSTRAP_UNKNOWN_STATE")
+    return dict(state=state, reason=reason, **evidence)
+
+
+class Bootstrap:
+    """Fixed order, bounded pass, append-only checkpoints; reread originals on restart.
+
+    Ports are reviewed native code, never deserialized from a request. Tests
+    explicitly label their mock remote/owner effects in every result.
+    """
+    def __init__(self, root, ports, identity):
+        self.root, self.ports, self.identity = regular(Path(root), directory=True), ports, identity
+        require(lookup_mechanism(KIND, SIGNATURE) == MECHANISM, "HP_BOOTSTRAP_NOT_REGISTERED")
+        path = self.root / "bootstrap-identity.json"
+        if not path.exists():
+            write_once(path, encode(identity))
+        require(read_record(path) == identity, "HP_BOOTSTRAP_IDENTITY_CHANGED_NEW_LANE_REQUIRED")
+
+    def run(self):
+        from .development_conditional_codex_supervisor_v1 import lock
+        rows, integration_ready, integrated, activated = [], False, False, False
+        with lock(self.root):
+            for stage in STAGES:
+                # Every pass invokes readback, even for a previously verified
+                # checkpoint. New authority/source cannot inherit an old PASS.
+                try:
+                    row = self.ports.step(stage)
+                    require(type(row) is dict and row.get("state") in STATES, "HP_BOOTSTRAP_BAD_PORT_RESULT")
+                except PermissionError as exc:
+                    row = result("MISSING_PERMISSION", str(exc))
+                except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+                    row = result("UNCERTAIN_EFFECT", type(exc).__name__ + ": " + str(exc))
+                rows.append(dict(stage=stage, **row))
+                if row["state"] != "VERIFIED":
+                    break
+                integration_ready |= stage == "INTEGRATION_READY"
+                integrated |= stage == "MERGED_FILES"
+                activated |= stage == "PERIODIC_WITNESS"
+            body = dict(schema_version=1, task=self.identity["task"], rows=rows,
+                state=rows[-1]["state"], next_stage=rows[-1]["stage"],
+                source_integration_ready=integration_ready, protected_integrated=integrated,
+                periodic_supervision_witnessed=activated,
+                cycle_closed=activated and rows[-1]["stage"] == "DISTINCT_DISPATCH" and rows[-1]["state"] == "VERIFIED",
+                mock_effects=self.ports.mock_effects, independent_approval=False,
+                provider_calls=0, student_publication_authorized=False)
+            raw = encode(body)
+            output = self.root / (sha(raw) + ".bootstrap.json")
+            if not output.exists():
+                write_once(output, raw)
+            require(read_record(output) == body, "HP_BOOTSTRAP_CHECKPOINT_CHANGED")
+            return dict(body, receipt=str(output), receipt_sha256=sha(raw))
+
+
+def owner_preparation(owner, files):
+    """Read-only bill of materials. Existence grants no custody or consent."""
+    from .development_hp_owner_layout_v1 import home, interpreter
+    native_home = Path(home(owner))
+    operands = {"home": native_home, "interpreter": Path(interpreter(owner)),
+                "windowless_interpreter": Path(interpreter(owner)).with_name("pythonw.exe")}
+    return dict(home=str(native_home), paths={k: {"path": str(v), "exists": v.exists()} for k, v in operands.items()},
+        required_source_files=files,
+        enrollment_policy="EXISTING_SIGNED_TWO_HOUR_GRANT_UNMODIFIED",
+        renewal="After expiry/revocation, new boot/session or source: preserve originals, reconcile pending effects; owner prepares and approves a NEW exact-source enrollment and new activation plan. No automatic renewal.",
+        owner_decision="Approve exact protected source installation and private complete Python312 runtime at these fixed operands; then separate native enrollment and register_disabled/enable/start approvals. Decide separately whether to authorize a source-bound standing renewal design and a reviewed launcher entitlement with an actual usage ceiling.",
+        launcher="UNPROVISIONED_NO_AVAILABLE_BUDGET_INFERRED", codex_enabled=False,
+        permission_changes_authorized=False, preparation_only=True)
+
+
+class CandidatePorts:
+    """Production preinstall ports. No Scheduler dependency before MERGED_FILES.
+
+    The existing controller performs publication/review/merge. The bootstrap
+    observes that transition with the existing exact-CI and release verifiers.
+    Author receipts and local JSON cannot substitute for GitHub review.
+    """
+    mock_effects = False
+
+    def __init__(self, repo, request, frozen, *, execute_qa=False, pr=None, ticket=None):
+        self.repo, self.request, self.frozen = repo, request, frozen
+        self.execute_qa, self.pr = execute_qa, pr
+        self.qa_result = None
+        self.pull, self.manifest = None, None
+        self.ticket = ticket
+
+    def fetch(self, path):
+        from .development_portable_owner_enrollment_v1 import github
+        return github("repos/tlyoon/MicroGen_AI_Web/" + path)
+
+    def step(self, stage):
+        from . import development_portable_owner_enrollment_v1 as enrollment
+        from . import development_windows_owner_evidence_v1 as native
+        if stage == "SOURCE":
+            binding, patch = qa.source_binding(self.repo)
+            require(binding == self.frozen and sha(encode(binding)) == self.request["expected_source_sha256"],
+                    "HP_BOOTSTRAP_FROZEN_SOURCE_DRIFT")
+            require(self.request["base"] == binding["head"] and self.request["independent"] is True
+                    and self.request["allow_public"] is False and self.request["target"] is None,
+                    "HP_BOOTSTRAP_QA_SCOPE")
+            qa.validate_scratch_parent(Path(self.request["scratch_parent"]), self.repo, Path(self.request["state_root"]))
+            main = self.fetch("branches/main")
+            require(main["protected"] is True, "HP_BOOTSTRAP_PROTECTED_MAIN_REQUIRED")
+            if main["commit"]["sha"] != self.request["base"]:
+                if self.pr is None:
+                    return result("ENGINEERING_DEFECT", "MAIN_ADVANCED_RECOMPOSE_AND_NEW_INDEPENDENT_QA")
+                pull = self.fetch("pulls/" + str(self.pr))
+                require(pull.get("merged") is True and pull["merge_commit_sha"] == main["commit"]["sha"],
+                        "HP_BOOTSTRAP_UNRELATED_MAIN_ADVANCE")
+                self.verify_tree(pull["head"]["sha"])
+            return result("VERIFIED", "CURRENT_PROTECTED_SOURCE_OR_ORIGINAL_EXACT_MERGE", source_sha256=sha(encode(binding)), patch_sha256=sha(patch))
+        if stage == "INDEPENDENT_QA":
+            job = Path(self.request["state_root"]) / self.request["task"]
+            if (job / "result.json").is_file():
+                value = read_record(job / "result.json")
+            elif self.execute_qa:
+                # Normal QA owns claim, bounded recovery and process intents.
+                # Restart enters that original journal, never reruns a child.
+                value = qa.run_qa(repo=self.repo, **self.request)
+            elif job.exists():
+                return result("UNCERTAIN_EFFECT", "ORIGINAL_QA_PENDING_READBACK_NO_REPLAY", original=str(job))
+            else:
+                return result("READY", "ORDINARY_OWNER_EXECUTE_QA_REQUIRED_NO_SUPERVISOR_INSTALL_DEPENDENCY")
+            if value["status"] != "PASSED":
+                reason = value.get("reason", "UNKNOWN")
+                state = "MISSING_PERMISSION" if "PERMISSION" in reason or "SHARED_WRITE" in reason else (
+                    "UNCERTAIN_EFFECT" if any(x in reason for x in ("UNCERTAIN", "NO_REPLAY")) else "ENGINEERING_DEFECT")
+                return result(state, reason, original=str(job))
+            qa.verify_result(job, value)
+            qa.verify_claim(self.request["task"], self.request["base"])
+            require(value["identity"]["source_sha256"] == self.request["expected_source_sha256"]
+                    and value["identity"]["task"] == self.request["task"]
+                    and value["identity"]["tests"] == self.request["tests"]
+                    and value["independent_native_execution"] is True and value["source_unchanged"] is True,
+                    "HP_BOOTSTRAP_ORIGINAL_INDEPENDENT_QA_REQUIRED")
+            # Query actual native custody. A caller's independent=True is not approval.
+            owner = native.ordinary_owner(native.observe_current())
+            with ExitStack() as stack:
+                for path in (Path(self.request["state_root"]), job):
+                    stack.enter_context(native.locked_path(path, owner["sid"], directory=True))
+                for name in value["processes"]:
+                    intent = read_record(job / name / "intent.json")
+                    require(intent["independent_requested"] is True
+                            and native.ordinary_owner(intent["observer"]) == owner,
+                            "HP_BOOTSTRAP_QA_OWNER_OR_BOOT_CHANGED")
+            self.qa_result = value
+            return result("VERIFIED", "NEW_EXACT_SOURCE_QA_NATIVE_START_AND_TERMINAL_VERIFIED",
+                          original_sha256=sha(regular(job / "result.json").read_bytes()))
+        if stage == "INTEGRATION_READY":
+            require(self.qa_result is not None, "HP_BOOTSTRAP_QA_REQUIRED")
+            return result("VERIFIED", "NARROW_SOURCE_MILESTONE_NO_LIVE_ACTIVATION_PREREQUISITE",
+                          dependencies="FROZEN_COMPOSED_SOURCE_AND_NEW_QA_ONLY", deployment_claim=False)
+        if stage == "PR_REVIEW":
+            if self.pr is None:
+                return result("MISSING_PERMISSION", "CONTROLLER_SOURCE_REVIEW_PUSH_AND_PR_REQUIRED",
+                    next="Controller reviews frozen diff/manifest, commits and pushes isolated branch, creates PR with exact current base. Preserve uncertain original publication intents; no automatic retry.")
+            self.pull = self.fetch("pulls/" + str(self.pr))
+            p = self.pull
+            require(p["base"]["ref"] == "main" and p["base"]["repo"]["full_name"] == "tlyoon/MicroGen_AI_Web"
+                    and p["head"]["repo"]["full_name"] == "tlyoon/MicroGen_AI_Web" and not p["draft"], "HP_BOOTSTRAP_WRONG_PR")
+            self.verify_tree(p["head"]["sha"])
+            reviews = self.fetch("pulls/" + str(self.pr) + "/reviews?per_page=100")
+            require(type(reviews) is list and len(reviews) < 100, "HP_BOOTSTRAP_REVIEW_PAGINATION_UNCERTAIN")
+            latest = {}
+            for review in sorted(reviews, key=lambda r: r["id"]):
+                if review["state"] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+                    latest[review["user"]["login"]] = review
+            approved = [r for r in latest.values() if r["state"] == "APPROVED"
+                        and r["commit_id"] == p["head"]["sha"] and r["user"]["login"] != p["user"]["login"]
+                        and r["user"].get("type") == "User"]
+            if not approved or any(r["state"] == "CHANGES_REQUESTED" for r in latest.values()):
+                return result("MISSING_PERMISSION", "EXACT_HEAD_INDEPENDENT_SOURCE_REVIEW_REQUIRED_NO_SELF_APPROVAL")
+            return result("VERIFIED", "ORIGINAL_GITHUB_INDEPENDENT_REVIEW", review_ids=[r["id"] for r in approved], head=p["head"]["sha"])
+        if stage == "EXACT_CI":
+            if self.pull.get("merged"):
+                self.release()
+                return result("VERIFIED", "ORIGINAL_MERGED_EXACT_HEAD_BASE_CI_VERIFIED")
+            from .development_ci_gated_merge_v1 import inspect
+            try:
+                proof = inspect(pr_number=self.pr)
+            except ValueError as exc:
+                # Distinguish pending from failure with original workflow data.
+                runs = self.fetch("actions/runs?head_sha=" + self.pull["head"]["sha"] + "&event=pull_request&per_page=100")
+                latest = {}
+                for run in runs.get("workflow_runs", []):
+                    key = run["workflow_id"]
+                    if key not in latest or (run["id"], run["run_attempt"]) > (latest[key]["id"], latest[key]["run_attempt"]):
+                        latest[key] = run
+                if not latest or any(r.get("status") != "completed" for r in latest.values()):
+                    return result("PENDING_CI", str(exc), next="Read original exact-head/current-base runs after their state changes; no polling loop or merge.")
+                return result("ENGINEERING_DEFECT", str(exc), next="Inspect original Windows job failure; preserve receipts and stage distinct source-bound repair.")
+            return result("VERIFIED", "BOTH_EXACT_HEAD_CURRENT_BASE_WINDOWS_CI", proof=proof)
+        if stage == "PROTECTED_MERGE":
+            p = self.fetch("pulls/" + str(self.pr))
+            if p.get("merged") is not True:
+                return result("MISSING_PERMISSION", "CONTROLLER_PROTECTED_MERGE_REQUIRED",
+                    command=["python", "-m", "selenium_pipeline.development_ci_gated_merge_v1", "--pr", str(self.pr), "--merge"],
+                    prerequisite="Controller independently verifies review authority and unchanged head/base; journals original merge intent; reconcile any uncertain effect first.")
+            self.release()
+            return result("VERIFIED", "ORIGINAL_PROTECTED_MERGE_AND_EXACT_CI", proof=self.release_proof)
+        if stage == "MERGED_FILES":
+            self.release()
+            return result("VERIFIED", "MERGED_TREE_MATCHES_ALL_FROZEN_BYTES", manifest=self.manifest)
+        if stage == "OWNER_PREPARATION":
+            owner = native.ordinary_owner(native.observe_current())
+            preparation = owner_preparation(owner, self.frozen["files"])
+            if self.ticket is None or not all(p["exists"] for p in preparation["paths"].values()):
+                return result("MISSING_PERMISSION", "GUARDED_OWNER_INSTALL_RUNTIME_AND_EXACT_APPROVAL_REQUIRED",
+                              preparation=preparation,
+                              next="Controller installs verified merged tree and complete runtime under existing guarded owner setup. New native approval is an owner decision, not a bootstrap repair.")
+            installed = self.installed_owner()
+            with installed.locked_context():
+                return result("VERIFIED", "PROTECTED_INSTALLED_SOURCE_RUNTIME_AND_ORIGINAL_ENROLLMENT_READBACK")
+        if stage == "ACTIVATION":
+            from . import development_portable_scheduler_v1 as scheduler
+            installed = self.installed_owner()
+            with installed.locked_context():
+                plan = installed.journal.read("plan")
+                if plan is None:
+                    return result("MISSING_PERMISSION", "OWNER_EXACT_ACTIVATION_PLAN_REQUIRED")
+                activation = scheduler.Activation(plan, installed.scheduler, installed.journal, installed)
+                for operation in ("register_disabled", "enable", "start"):
+                    if installed.journal.read(operation + ".verified") is None:
+                        state = "UNCERTAIN_EFFECT" if installed.journal.read(operation + ".intent") else "MISSING_PERMISSION"
+                        return result(state, "OWNER_ORIGINAL_" + operation.upper() + "_REQUIRED_NO_REPLAY")
+                    activation.verified(operation)
+                snap = activation.checked_inventory()
+                require(snap["enabled"] and len(snap["instances"]) <= 1, "HP_BOOTSTRAP_ACTIVATION_READBACK")
+                start = activation.verified("start")
+                scheduler.check_start(start["process"], plan, installed.journal.read("start.intent"), start["snapshot"])
+                return result("VERIFIED", "ORIGINAL_OWNER_APPROVED_NATIVE_START", start=start)
+        if stage == "PERIODIC_WITNESS":
+            installed = self.installed_owner()
+            with installed.locked_context():
+                samples = []
+                for path in sorted(installed.folder.glob("tick-*")):
+                    if not (path / "terminal.json").is_file():
+                        return result("UNCERTAIN_EFFECT", "ORIGINAL_TICK_TERMINAL_NOT_YET_RECONCILED")
+                    value = qa.verify_process(path)
+                    intent = read_record(path / "intent.json")
+                    require(intent["independent_requested"] is True and intent["cwd"] == str(installed.source)
+                            and value["argv"] == [str(installed.context["source"]["interpreter"]), "-I", "-B", "-S",
+                                 str(installed.home / "owner-guard/Enter-PortableEngineeringSupervisor.py"), "--ticket", self.ticket]
+                            and value["terminal"]["terminal"]["exit_code"] == 0, "HP_BOOTSTRAP_TICK_IDENTITY_OR_EXIT")
+                    body = json.loads(regular(path / "stdout.raw").read_bytes())
+                    require(body["provider_calls"] == 0 and body["student_publication_authorized"] is False,
+                            "HP_BOOTSTRAP_TICK_PROVIDER_OR_PUBLICATION")
+                    samples.append(value["start"]["creation_100ns"])
+                if len(samples) < 2:
+                    return result("READY", "AWAIT_TWO_ACTUAL_900_SECOND_NATIVE_CHECKS_EXTERNAL_HOURLY_FALLBACK_IS_NOT_PROOF")
+                samples.sort()
+                require(any(840 * 10000000 <= b - a <= 960 * 10000000 for a, b in zip(samples, samples[1:])),
+                        "HP_BOOTSTRAP_900_SECOND_INTERVAL_NOT_WITNESSED")
+                return result("VERIFIED", "ACTUAL_NATIVE_CHECKS_WITH_ORIGINAL_TERMINALS", starts_100ns=samples)
+        require(stage == "DISTINCT_DISPATCH", "HP_BOOTSTRAP_UNKNOWN_STAGE")
+        return result("MISSING_PERMISSION", "CREATIVE_LAUNCHER_ENTITLEMENT_ACTUAL_USAGE_AND_DISTINCT_REVIEWED_TASK_REQUIRED",
+                      next="Owner/controller supplies a reviewed source-bound native launcher capability and real usage allowance. Keep codex_enabled=false; then independently witness claim, worker start and terminal through BoundedLauncher. Offline QA is not creative dispatch.")
+
+    def installed_owner(self):
+        """Import only the frozen, now protected guard; it performs exact readback."""
+        import importlib.util
+        from . import development_windows_owner_evidence_v1 as native
+        from .development_hp_owner_layout_v1 import home
+        from .development_hp_native_adapter_v1 import NativeOwner
+        require(type(self.ticket) is str and qa.SHA.fullmatch(self.ticket), "HP_BOOTSTRAP_ORIGINAL_TICKET_REQUIRED")
+        owner = native.ordinary_owner(native.observe_current())
+        path = self.repo / "scripts/Enter-PortableEngineeringSupervisor.py"
+        require(sha(regular(path).read_bytes()) == self.frozen["files"]["scripts/Enter-PortableEngineeringSupervisor.py"],
+                "HP_BOOTSTRAP_GUARD_SOURCE_DRIFT")
+        spec = importlib.util.spec_from_file_location("hp_protected_readback", path)
+        guard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guard)
+        installed_home = Path(home(owner))
+        manifest = guard.exact_source(installed_home / "source")
+        require(manifest == self.manifest, "HP_BOOTSTRAP_INSTALLED_TREE_DIFFERS")
+        guard.protected_source(manifest)
+        return NativeOwner(installed_home, manifest, guard.exact_source, self.ticket, self.pr)
+
+    def verify_tree(self, head):
+        tree = self.fetch("git/trees/" + head + "?recursive=1")
+        require(tree.get("truncated") is False, "HP_BOOTSTRAP_TREE_INCOMPLETE")
+        actual = {r["path"]: r["sha"] for r in tree["tree"] if r["type"] == "blob" and r["mode"] in ("100644", "100755")}
+        expected = {}
+        for name in self.frozen["files"]:
+            raw = regular(self.repo / name).read_bytes()
+            expected[name] = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+        require(actual == expected and all(r["type"] == "tree" or (r["type"] == "blob"
+                and r["mode"] in ("100644", "100755")) for r in tree["tree"]), "HP_BOOTSTRAP_PR_OR_MERGE_TREE_DIFFERS_FROM_QA")
+        return tree["sha"]
+
+    def release(self):
+        from .development_zenbook_owner_executor_v1 import release_receipt
+        branch = self.fetch("branches/main")
+        main = branch["commit"]["sha"]
+        tree = self.verify_tree(main)
+        self.manifest = dict(head=main, tree=tree, files=self.frozen["files"])
+        self.release_proof = release_receipt(self.pr, self.manifest)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repo", type=Path, default=Path.cwd())
+    parser.add_argument("--request", type=Path, required=True)
+    parser.add_argument("--request-sha256", required=True)
+    parser.add_argument("--source", type=Path, required=True)
+    parser.add_argument("--source-sha256", required=True)
+    parser.add_argument("--state-root", type=Path, required=True)
+    parser.add_argument("--execute-qa", action="store_true")
+    parser.add_argument("--pr", type=int)
+    parser.add_argument("--ticket", help="Original controller-installed activation ticket, never an approval")
+    args = parser.parse_args(argv)
+    require(os.name == "nt", "HP_BOOTSTRAP_WINDOWS_ONLY")
+    from .development_windows_owner_evidence_v1 import machine_name
+    require(machine_name().casefold() == "hp", "HP_BOOTSTRAP_HP_ONLY")
+    raw, frozen = regular(args.request).read_bytes(), regular(args.source).read_bytes()
+    require(sha(raw) == args.request_sha256 and sha(frozen) == args.source_sha256, "HP_BOOTSTRAP_IMMUTABLE_INPUT_CHANGED")
+    request = read_record(args.request)
+    require(request["expected_source_sha256"] == args.source_sha256, "HP_BOOTSTRAP_SOURCE_REQUEST_MISMATCH")
+    root, repo = regular(args.state_root.absolute(), directory=True), regular(args.repo.absolute(), directory=True)
+    require(root != repo and repo not in root.parents and root not in repo.parents, "HP_BOOTSTRAP_STATE_OUTSIDE_SOURCE")
+    from .development_zeno_governor_v1 import observe
+    governor = root / "governor"
+    governor.mkdir(exist_ok=True)
+    observe(state_dir=governor, main_sha=request["base"], summary={"status": "HP_FINITE_BOOTSTRAP", "provider_sends": 0, "student_publication_authorized": False})
+    ports = CandidatePorts(repo, request, read_record(args.source), execute_qa=args.execute_qa, pr=args.pr, ticket=args.ticket)
+    output = Bootstrap(root, ports, dict(task=request["task"], request_sha256=sha(raw), source_sha256=sha(frozen))).run()
+    print(json.dumps(output, sort_keys=True))
+    return 0 if output["cycle_closed"] else 2
+
+
+def recover(bootstrap):
+    return bootstrap.run()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

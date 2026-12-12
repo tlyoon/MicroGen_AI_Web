@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "content_tasks_enabled": false,
+  "codex_enabled": false,
+  "steps": [
+    {"id": "hp-native-primary-qa", "stage": "RUN_INDEPENDENT_WINDOWS_TESTS", "tests": [
+      "tests/test_development_hp_native_workflow_v1.py",
+      "tests/test_development_hp_independent_qa_v1.py",
+      "tests/test_development_portable_scheduler_v1.py",
+      "tests/test_development_conditional_codex_supervisor_v1.py"
+    ]},
+    {"id": "hp-native-source-readback", "stage": "REVIEW_SOURCE", "tests": []},
+    {"id": "hp-native-ci-readback", "stage": "VERIFY_EXACT_CI", "tests": []},
+    {"id": "hp-native-guarded-readback", "stage": "GUARDED_REFRESH", "tests": []},
+    {"id": "hp-native-distinct-qa", "stage": "RUN_INDEPENDENT_WINDOWS_TESTS", "tests": [
+      "tests/test_development_five_gates_v1.py",
+      "tests/test_registry_pin_dependency_graph.py",
+      "tests/test_universal_development_contract_v1.py"
+    ]}
+  ]
+}

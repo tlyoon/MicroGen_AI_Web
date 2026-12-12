@@ -51,5 +51,17 @@
     "guarded_owner_pc_running_merged_main",
     "distinct_successor_task_id_and_start_receipt"
   ],
-  "blocked_status": "HELD_WITH_GROUNDED_REASON_AND_PERSISTED_SAFE_NEXT_ACTION"
+  "blocked_status": "HELD_WITH_GROUNDED_REASON_AND_PERSISTED_SAFE_NEXT_ACTION",
+  "conditional_codex": {
+    "check_interval_seconds": 900,
+    "provider_free_checks": true,
+    "registered_local_repair_first": true,
+    "never_nudge_active_worker": true,
+    "no_unconditional_codex_polling": true,
+    "only_reviewed_distinct_creative_task": true,
+    "require_actual_budget_and_owner_authority": true,
+    "durable_intent_before_effect_no_replay": true,
+    "headless_single_instance": true,
+    "preserve_existing_provider_limits_and_content_stop": true
+  }
 }

@@ -61,6 +61,13 @@ _HANDLERS = {
         "NORMAL_ZENBOOK_GUARDED_SCHEDULER_EXECUTION_AND_PROCESS_RECONCILIATION",
     "zenbook_owner_identity_bridge": "NORMAL_ZENBOOK_LOCAL_OWNER_IDENTITY_AND_SCHEDULER_CALL",
     "portable_windows_owner_enrollment": "NORMAL_LOCAL_PORTABLE_WINDOWS_OWNER_READBACK",
+    "hp_bootstrap_continuation": "NORMAL_HP_FINITE_PREINSTALL_BOOTSTRAP",
+    "hp_native_creative_launcher": "NORMAL_HP_BOUNDED_NATIVE_LAUNCHER",
+    "hp_native_engineering_integration": "NORMAL_HP_NATIVE_ENGINEERING_WORKFLOW",
+    "hp_independent_qa_preflight": "NORMAL_HP_SOURCE_PINNED_NATIVE_INDEPENDENT_QA",
+    "retained_windows_process_continuity": "NORMAL_HP_RETAINED_KERNEL_OBJECT_CONTINUITY",
+    "conditional_codex_supervision": "NORMAL_LOCAL_FIRST_CONDITIONAL_CODEX_SUPERVISOR",
+    "portable_scheduler_activation": "NORMAL_EXACT_HP_COM_INTENT_READBACK_RECONCILIATION",
     "autonomous_certified_code_candidate_deployment":
         "NORMAL_BOTH_WINDOWS_WORKERS_GUARDED_CERTIFIED_CUTOVER",
     "daemon_owner_attestation": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",

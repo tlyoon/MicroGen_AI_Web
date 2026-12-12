@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Compose preserved HP native work with typed pytest 9.2 primary/subtest evidence and a finite preinstallation bootstrap. Independent exact-source QA and protected integration precede separate owner deployment/activation gates. Add bounded native launcher protocol with real entitlement/usage/claim/process ports; leave live capability and content disabled.",
+  "independent_test": "tests/test_development_hp_bootstrap_continuation_v1.py",
+  "reviewed_base": "39464e71e9b9cd4ed76e46b9a0f39d580d42002d",
+  "task_claim": "hp-bootstrap-cycle-closure-20261212a",
+  "composed_original_task": "hp-native-integration-closure-20261212a",
+  "composed_original_source_sha256": "7b8405d3b6c4630c63cfc3033af3e2dda9951ab4b4a2e986074e97b783a739bb",
+  "composed_original_patch_sha256": "fa4a7ca9a0d7cadc1a83f26ba5a7d389a19fb2a10848f58fc41a6bc516d122bd",
+  "prior_native_qa": {
+    "task": "hp-native-integration-closure-independent-20261212b",
+    "status_preserved": "UNCERTAIN_PORTABLE_PROCESS_BOOT_CHANGED",
+    "pid": 6408,
+    "terminal_sha256": "459ad87916ee5c264dba167ce6ac4e6d298feb99ae2b62c654f959baa0ce3aa9",
+    "stdout_sha256": "5b87ac77fc84d6843062963f200d3ca5203d3e694154c4b45e9349dffb4bb698",
+    "result_sha256": "92c4da5a944652176d429caa74e6858216e8c6160cb3b99666748dfcf4682419",
+    "ordinary_owner_stdout_observed": "447 passed, 16 subtests passed, no skips; no accepted terminal",
+    "post_failure_delta_100ns": 33405,
+    "post_failure_sample_proves_failed_terminal_sample": false,
+    "lost_original_handle_recoverable": false,
+    "dependency_recovery_preserved": "18 exact pinned wheels; native pip and import exited zero"
+  },
+  "prior_scratch_result_sha256": "7b8a52c57966ca341e95b3e87e39772911e683e6e98d8883da8b7cc0b4f4fa69",
+  "source_candidates": [
+    "e5783910368ec580e611783691074fea0a85b991",
+    "0b7d74ee78a05d8d74b1f8a8f73ac83c7a76153d"
+  ],
+  "qa_source_manifest_sha256": "165486e389aef89512c09610e7c0fa9832a496f792fe586705dbc6a71e61d9f7",
+  "qa_original_patch_sha256": "52498ad196787efbc6d855aa89f09d18eb4e94be4724859d4d9b4ef8dcf3b3a3",
+  "ordinary_owner_handover_log_sha256": "09b123bd4820b7f1483c27ca0cb9cc298070ff7238775c6c556fea243a0e2254",
+  "recovery_registry_ids": [
+    "HP_PORTABLE_SCHEDULER_ACTIVATION_20261212",
+    "LOCAL_FIRST_CONDITIONAL_CODEX_SUPERVISION_20261212",
+    "HP_INDEPENDENT_QA_BASETEMP_20261212",
+    "HP_INDEPENDENT_QA_DEPENDENCIES_20261212",
+    "HP_NATIVE_ENGINEERING_BINDING_20261212",
+    "HP_QA_SHARED_WRITE_CUSTODY_20261212",
+    "HP_RETAINED_PROCESS_BOOT_CONTINUITY_20261212",
+    "HP_TYPED_SUBTEST_EVIDENCE_20261212",
+    "HP_FINITE_BOOTSTRAP_CONTINUATION_20261212",
+    "HP_BOUNDED_NATIVE_LAUNCHER_20261212"
+  ],
+  "historical_reuse": "Preserve the original composition, claims, six appended rules, private QA failures and successful 18-wheel preflight. Reuse native token/image/time/exit queries, original-effect no-replay and PR773 approvals. Loader GUID plus class-3 time is insufficient for a drift exception; require in-memory retained object proof. Preserve the original terminal-complete 483+16 QA hold. Reuse normal native QA, exact-head merge inspect/gate, release_receipt merged-tree/CI verification and installed native activation guards; no synthetic independent approval.",
+  "fault_injection": "All prior composition tests plus real retained child/controller objects, observed +/-33405 units and clock shifts, raw ABI/boot GUID/firmware/method changes, monotonic reset, PID/creation/image/token/handle drift, copied/reopened/lost binding, real exit, stale/tampered receipts, nested controller markers before claim/child, root/descendant ACL attacks and fixed HP layout. Separate isolated native timer probe; all 18 regression modules. Real 6+2+8 typed subtests pass/fail/skip/xfail/repeated contexts and duplicate hooks; missing/duplicate/extra phases, unsupported runtime and transcript tamper. Finite bootstrap restart across engineering/permission/CI/uncertain gates; actual fixture worker start/terminal, mocked Scheduler/owner transitions, healthy 96 checks zero provider calls, stale main, unknown worker, allowance/entitlement/claim/ack faults.",
+  "safety": "Source-only isolated HP author work. No author commit/push/PR/merge, ACL or credential changes, production Scheduler operations, paid provider, content generation, other PC or publication. Native activation needs genuine exact-plan owner approvals.",
+  "limitations": "Author native fixtures are not independent approval or production deployment. Current reviewed JSON remains codex_enabled=false; actual native launcher entitlement/usage and complete private Python runtime are unprovisioned. Existing signed two-hour enrollment unchanged. Owner must decide exact source/runtime setup and native operations; renewal requires a new real owner decision after expiry/revocation/identity/source change. Finite source milestone can be protected-integrated before its own live activation. Controller owns independent QA/review/CI/merge/guarded setup/900-second production witness and distinct authorized worker dispatch.",
+  "independent_handoff": {
+    "task": "hp-bootstrap-cycle-closure-independent-20261212a",
+    "entrypoint": "scripts/Run-HPIndependentQA.py",
+    "request": "New frozen exact source, all 18 original modules plus new bootstrap module, existing verified ordinary-owner state, separate scratch, target null, original pinned 18-wheel wheelhouse, allow_public=false. New atomic claim and actual start/terminal required. Old HELD receipt unchanged.",
+    "required_after_qa": "Independent source review, both exact-head/current-base protected Windows CI jobs, controller merge, guarded profile-local installation and separate exact-plan owner approvals. Witness actual 900-second checks, recovery, native starts/terminals and distinct successor before deployment claims.",
+    "bootstrap": "scripts/Continue-HPBootstrap.py --execute-qa with frozen source/request SHA operands emitted by verifier. Ordinary owner existing interpreter; no future supervisor install dependency. Controller owns source review/push/PR/exact-head-base CI/protected merge."
+  },
+  "author_integration_prohibited": true,
+  "independent_qa_performed_by_author": false,
+  "protected_merge_and_remote_ci_required": true,
+  "owner_runtime_refreshed": false,
+  "successor_worker_started": false,
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false,
+  "prior_source_sha256": "9fe9f01f62153c3e296b44b8b8aafeb8db9987e30721f1f5e453f2f70dd509b3",
+  "prior_patch_sha256": "4233f02358c22cf22f08e5675aa1477f8959a9bd1fd020e189c51968ddc737c0",
+  "preserved_latest_independent_qa": {
+    "task": "hp-retained-process-boot-continuity-independent-20261212a",
+    "source_sha256": "9fe9f01f62153c3e296b44b8b8aafeb8db9987e30721f1f5e453f2f70dd509b3",
+    "patch_sha256": "4233f02358c22cf22f08e5675aa1477f8959a9bd1fd020e189c51968ddc737c0",
+    "result_sha256": "41b7ed28c28358ddf78824d675f19683cfba266a7db8807d33338a511ac2c5f8",
+    "terminal_sha256": "813c0375119c6eebea9eb250900861a6687938c184e853e02c182c558a68682c",
+    "report_sha256": "bc84018a3a3dc5b5523f654154b8ab1b537bbd464602efed845fb97bbcf7d9ad",
+    "primary": 483,
+    "subtests": 16,
+    "aggregate_executed": 499,
+    "extra_events": [
+      6,
+      2,
+      8
+    ],
+    "exit_code": 0,
+    "original_status": "HELD",
+    "retroactive_acceptance": false,
+    "public_fixture": "Hash/count-only incident summary; original private native receipts remain external and unchanged."
+  },
+  "public_source_hygiene": {
+    "private_originals_external_unchanged": true,
+    "fixture_path_sanitized": true,
+    "original_missing_module_sha256": "66eff098a8f3226805f190bd4135ec25505097996ad97556f163cd77b3fa458b",
+    "sanitized_fixture_sha256": "e6dd549be2af320f29ddfd532e25677bb1cb2df90f8fe4ff41634f5cf2af3d4c",
+    "no_owner_acl_credential_or_enrollment_records_in_git": true
+  },
+  "ci_runtime": "Pin pytest==9.2.0 in existing full Windows job for reviewed typed report semantics. Production HP runtime manifest stays immutable. Author/hosted fixture process records remain non-independent and use fixture interpreter identity; independent native execution stays HP-only with original production pins."
+}
