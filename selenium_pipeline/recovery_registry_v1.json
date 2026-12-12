@@ -2914,6 +2914,20 @@
       "environment": "Native Windows PowerShell EncodedCommand and Python 3.12 with isolated read-only identity fault injection and strict process output validation.",
       "retry_policy": "Use the guarded read-only identity probe after protected release refresh. Hold genuine stderr, failed processes and identity or ACL mismatch. Reconcile original pending Scheduler intent by readback before further effects.",
       "enabled": true
+    },
+    {
+      "id": "HP_PORTABLE_SCHEDULER_ACTIVATION_20261212",
+      "classification": "READBACK_ONLY_ENROLLMENT_WITHOUT_PORTABLE_ACTIVATION_BOUNDARY",
+      "environment": "HP Windows Python 3.12; native query-only COM and retained fixture handle; no live scheduled task registration.",
+      "retry_policy": "Persist intent before approval or effect; reconcile original exact readback; never replay an uncertain write, infer terminal from PID absence, or activate from a receipt.",
+      "match_type": "portable_scheduler_activation",
+      "signature": "HP_PORTABLE_OWNER_READBACK_WITHOUT_SAFE_SCHEDULER_ACTIVATION",
+      "mechanism": "EXACT_HP_COM_PLAN_INTENT_READBACK_AND_RETAINED_PROCESS_NO_REPLAY",
+      "handler": "NORMAL_EXACT_HP_COM_INTENT_READBACK_RECONCILIATION",
+      "preconditions": "HP only; independently verified protected combined source and native enrollment readback; exact operation/plan console approval; held native ACL/source/process evidence; no uncertain replay; author and query-only probes cannot activate.",
+      "verification_test": "tests/test_development_portable_scheduler_v1.py::test_uncertain_registration_reconciles_original_never_replays",
+      "last_verified_date": "2026-12-12",
+      "enabled": true
     }
   ]
 }

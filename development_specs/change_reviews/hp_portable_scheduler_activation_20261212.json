@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Implement a separately testable fixed-purpose HP Scheduler COM activation adapter, strict XML plan/compiler/readback, per-operation console approval boundary, crash-safe original-effect journal and retained-handle witness. Live composition remains held until PR773 and this lane are protected, combined and independently qualified.",
+  "independent_test": "tests/test_development_portable_scheduler_v1.py",
+  "recovery_registry_id": "HP_PORTABLE_SCHEDULER_ACTIVATION_20261212",
+  "reviewed_base": "19b3a7fd7062167db0f398aa7a7009ed0dec03b9",
+  "task_claim": "hp-portable-scheduler-activation-20261212a",
+  "predecessor": {"pr": 773, "commit": "be30c485ee35d50330d667408f9f4c9b459f83e3", "tree": "e57abef1e41285bfabccf8ad0ec4ac90700bf224", "state_at_discovery": "OPEN", "authority": "identity_readback_only"},
+  "historical_reproduction": "HP Win32_Process invalid class and missing OS evidence preclude the legacy CIM process route; current protected main has Zenbook-specific owner/Scheduler semantics and lacks the proposed portable owner APIs. Exact predecessor source was read with git show only. Query-only author COM inventory independently returns root GetFolder HRESULT 0x80070003; native definition-only preview works. No WMI or ACL repair is authorized.",
+  "scope": "New HP adapter, fixed COM bridge, fail-closed future installed action boundary, native retained-handle dependency interface, executable source-bound QA/handoff runner, independent test source and composition runbook. Existing Zenbook sources/claim/behavior are preserved. Yoga6 changes only regenerate required pin operands.",
+  "fault_injection": "Unknown/missing inventory; stale/future/expired evidence; source/host/profile/principal/session/boot drift; ACL and full XML drift; disabled-only create; skipped stages; missing/declined/redirected approval; uncertain effect before/after actual fixture effect; partial journals; lost handle/PID reuse/missing terminal; forged loaded source/action/instance; JSON/stderr ambiguity. Real Windows in-memory COM preview/query and loaded child start/exit never register a task.",
+  "review_findings": "Default live adapter exposes query-only inventory/preview. Mutation requires a separately supplied guarded composition, which is not installed here. No enrollment descriptor grants activation. The fixed future action fails closed until combined protected guard integration; fixture and source evidence do not establish production installation or successor acceptance.",
+  "handover_gap": "QA exports a complete patch including untracked files, full source hashes, original raw outputs, reconstructed candidate tree and an executable hash-verifying next-stage check. It records independent review, PR773 composition, protected integration, guarded refresh and actual reviewed successor-start prerequisites as explicit holds.",
+  "protected_merge_and_remote_ci_required": true,
+  "independent_qa_performed_by_author": false,
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false,
+  "scheduler_mutation_authorized_in_author_session": false
+}
