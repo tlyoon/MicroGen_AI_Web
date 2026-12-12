@@ -2914,6 +2914,20 @@
       "environment": "Native Windows PowerShell EncodedCommand and Python 3.12 with isolated read-only identity fault injection and strict process output validation.",
       "retry_policy": "Use the guarded read-only identity probe after protected release refresh. Hold genuine stderr, failed processes and identity or ACL mismatch. Reconcile original pending Scheduler intent by readback before further effects.",
       "enabled": true
+    },
+    {
+      "id": "PORTABLE_WINDOWS_OWNER_ENROLLMENT_20261212",
+      "match_type": "portable_windows_owner_enrollment",
+      "signature": "AUTHORIZED_WINDOWS_HOST_OWNER_IDENTITY_OR_CIM_EVIDENCE_UNAVAILABLE",
+      "mechanism": "LOCAL_EXACT_OWNER_APPROVAL_AND_RETAINED_KERNEL_EVIDENCE_NO_CIM",
+      "classification": "NATIVE_OWNER_AUTHORITY_AND_PROCESS_EVIDENCE",
+      "handler": "NORMAL_LOCAL_PORTABLE_WINDOWS_OWNER_READBACK",
+      "preconditions": "Independently installed protected exact-CI source, ordinary native owner, local approval, restricted machine-local custody; readback only.",
+      "verification_test": "tests/test_development_portable_owner_enrollment_v1.py",
+      "last_verified_date": "2026-12-12",
+      "environment": "Windows Python 3.12; native test-only fixtures; independent review still required.",
+      "retry_policy": "No uncertain enrollment/claim replay, overwrite, activation, provider send or cross-host trust transfer.",
+      "enabled": true
     }
   ]
 }

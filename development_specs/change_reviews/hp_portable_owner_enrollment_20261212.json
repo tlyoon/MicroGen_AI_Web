@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Add a separate portable Windows owner enrollment and retained kernel process evidence layer, preserving the existing Zenbook executor. Enrollment authorizes identity readback only and needs independently installed protected source, native unrestricted ordinary-owner evidence, exact local console approval, local DPAPI custody and a distinct readback process.",
+  "independent_test": "tests/test_development_portable_owner_enrollment_v1.py",
+  "recovery_registry_id": "PORTABLE_WINDOWS_OWNER_ENROLLMENT_20261212",
+  "reviewed_base": "19b3a7fd7062167db0f398aa7a7009ed0dec03b9",
+  "reviewed_tree": "e7dec7b591f647afb99a95a2699c95dbe3f3b2f5",
+  "task_claim": "hp-portable-owner-enrollment-20261212a",
+  "migration_issue": 772,
+  "historical_reproduction": "PR771 still fixes the Zenbook SID, profile and machine, and its boot read uses CIM. Outside-author HP owner evidence reports Win32_Process HRESULT 0x80041010 and absent OS evidence. This author sandbox independently observed HP, Windows 10.0.19045, Winmgmt Running/Automatic, and CIM HRESULT 0x80041003. These are separate observations, not a diagnosed repository corruption or permission to repair WMI.",
+  "scope": "New installed guard, source-bound readback enrollment, query-only native token/profile/boot/process evidence, nonsecret source/evidence migration validation, exact source QA receipt runner and HP runbook. No changes to legacy Zenbook Scheduler behavior; Yoga6 changes are dependency-ordered integrity pin operands only.",
+  "authority": "No arbitrary requested SID, host, profile or descriptor path. Protected source and exact-head CI release are checked before imports and enrollment. No actual owner approval, enrollment, Scheduler operation, controller changes, source commit/push/PR/merge or other-PC access by this author.",
+  "fault_injection": "Host, SID, session, authentication LUID, profile, elevation, restricted/AppContainer token, integrity, boot, source, stale/replayed proposal/intent, seal/ACL drift, ambiguous records and stderr, PID reuse, missing terminal evidence, source loss, artifact tampering, duplicate task/claim and migration recovery. Native child start/exit and nonsecret DPAPI fixture tests run where permitted; unavailable native authority must remain an explicit hold.",
+  "remaining_authority": "Independent followup QA/review, both exact-head Windows CI jobs and protected integration belong to the independent controller. HP installation, owner-local approval and readback remain unperformed. Scheduler activation needs a separately reviewed portable adapter and separate exact owner approvals. Original unmerged M3 candidate is unavailable; no recreation, modification or completion assertion for zenbook-native-codex-continuation-20261211a.",
+  "protected_merge_and_remote_ci_required": true,
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false,
+  "independent_qa_performed_by_author": false
+}
