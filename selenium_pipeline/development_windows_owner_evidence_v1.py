@@ -24,6 +24,7 @@ from .development_five_gates_v1 import require
 api = kernel._api
 WRITE = 0xD0156 | 0x10000000 | 0x40000000  # replace/delete/DACL/owner + generic writes
 TRUSTED = {"S-1-5-18", "S-1-5-32-544"}
+TRUSTED_INSTALLER = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
 
 
 def dll(name):
@@ -100,7 +101,7 @@ def token_identity(handle):
                 "interactive": interactive, "integrity_sid": integrity_sid}
 
 
-def boot_identity():
+def boot_sample():
     # SystemBootEnvironmentInformation (0x5a), Windows 8+ native ABI. This
     # information class is not a stable public Win32 contract. Reject any
     # unavailable API, NTSTATUS, changed length, firmware value or empty GUID.
@@ -120,8 +121,15 @@ def boot_identity():
     require(status == 0 and clock_length.value == 48, "PORTABLE_KERNEL_BOOT_TIME_UNAVAILABLE")
     boot_time, current_time = struct.unpack_from("<qq", clock)
     require(116444736000000000 < boot_time <= current_time, "PORTABLE_KERNEL_BOOT_TIME_AMBIGUOUS")
-    return {"boot_id": str(identifier), "boot_time_100ns": boot_time, "firmware": firmware,
-            "method": "NtQuerySystemInformation:90:32+3:48"}
+    return {"boot": {"boot_id": str(identifier), "boot_time_100ns": boot_time, "firmware": firmware,
+            "method": "NtQuerySystemInformation:90:32+3:48"},
+            "class90_hex": data.raw.hex(), "class3_hex": clock.raw.hex()}
+
+
+def boot_identity():
+    # Exact equality remains the persistent enrollment/Scheduler requirement.
+    # Class 3 is time-of-day data, not an immutable per-boot counter.
+    return boot_sample()["boot"]
 
 
 def machine_name():
@@ -224,20 +232,27 @@ def ordinary_owner(observed):
             "authentication_id": token["authentication_id"]}
 
 
-def validate_acl(owner, aces, sid, *, ancestor=False):
+def validate_acl(owner, aces, sid, *, ancestor=False, hp_volume_root=False):
     trusted = TRUSTED | {sid}
-    require(owner in (trusted if ancestor else {sid}), "PORTABLE_PATH_OWNER_MISMATCH")
+    require(not hp_volume_root or ancestor, "PORTABLE_VOLUME_ROOT_SCOPE_REQUIRED")
+    owners = trusted | {TRUSTED_INSTALLER} if hp_volume_root else trusted if ancestor else {sid}
+    require(owner in owners, "PORTABLE_PATH_OWNER_MISMATCH")
     require(type(aces) is list and aces, "PORTABLE_NULL_OR_EMPTY_DACL")
     for ace in aces:
         # Reject conditional, object, callback and unknown ACE semantics.
         require(ace["type"] in (0, 1), "PORTABLE_ACL_SEMANTICS_UNSUPPORTED")
+        # INHERIT_ONLY is not effective on the existing volume root. Every
+        # existing descendant is separately locked and checked; this grants
+        # no trust to a new child inheriting these ACEs.
+        if hp_volume_root and ace.get("flags", 0) & 8:
+            continue
         mask = (0xD0040 | 0x10000000 | 0x40000000) if ancestor else WRITE
         creator = ancestor and ace["sid"] == "S-1-3-0" and bool(ace.get("flags", 0) & 8)
         require(not (ace["type"] == 0 and ace["mask"] & mask and ace["sid"] not in trusted and not creator),
                 "PORTABLE_PATH_SHARED_WRITE")
 
 
-def handle_acl(handle, sid, *, ancestor=False):
+def handle_acl(handle, sid, *, ancestor=False, hp_volume_root=False):
     a, k = dll("advapi32"), dll("kernel32")
     owner, dacl, sd = c.c_void_p(), c.c_void_p(), c.c_void_p()
     status = api(a, "GetSecurityInfo", w.DWORD, w.HANDLE, c.c_int, w.DWORD,
@@ -258,16 +273,23 @@ def handle_acl(handle, sid, *, ancestor=False):
             require(kind in (0, 1) and 16 <= length <= size, "PORTABLE_ACL_SEMANTICS_UNSUPPORTED")
             rows.append({"type": kind, "flags": flags, "mask": mask, "sid": sid_string(pointer.value + 8)})
         owner_sid = sid_string(owner)
-        validate_acl(owner_sid, rows, sid, ancestor=ancestor)
+        try:
+            validate_acl(owner_sid, rows, sid, ancestor=ancestor, hp_volume_root=hp_volume_root)
+        except ValueError as exc:
+            # Diagnostic evidence, never an alternate admission path.
+            exc.acl_evidence = {"owner": owner_sid, "aces": rows, "ancestor": ancestor}
+            raise
         return {"owner": owner_sid, "aces": rows}
     finally:
         api(k, "LocalFree", c.c_void_p, c.c_void_p)(sd)
 
 
 @contextmanager
-def locked_path(path, sid, *, directory=False, ancestor=False):
+def locked_path(path, sid, *, directory=False, ancestor=False, hp_volume_root=False):
     """Hold each controlled path against replacement while checking/reading it."""
     k = dll("kernel32")
+    require(not hp_volume_root or (directory and ancestor and Path(path) == Path("C:/")
+            and machine_name() == "HP"), "PORTABLE_VOLUME_ROOT_SCOPE_REQUIRED")
     open_ = api(k, "CreateFileW", w.HANDLE, w.LPCWSTR, w.DWORD, w.DWORD,
                 c.c_void_p, w.DWORD, w.DWORD, w.HANDLE)
     handle = open_(str(path), 0x20000 | (0 if directory else 0x80000000),
@@ -283,7 +305,12 @@ def locked_path(path, sid, *, directory=False, ancestor=False):
             handle, c.byref(info)), "PORTABLE_PATH_INFORMATION_UNAVAILABLE")
         require(not info.attributes & 0x400 and bool(info.attributes & 0x10) == directory
                 and (directory or info.links == 1), "PORTABLE_REDIRECTED_OR_SHARED_PATH")
-        security = handle_acl(handle, sid, ancestor=ancestor)
+        try:
+            security = handle_acl(handle, sid, ancestor=ancestor, hp_volume_root=hp_volume_root)
+        except ValueError as exc:
+            exc.authority_operand = {"path": str(path), "directory": directory,
+                                     "acl": getattr(exc, "acl_evidence", None)}
+            raise
         yield handle, {"volume": info.volume, "index": (info.index_high << 32) | info.index_low,
                        "security": security}
     finally:
@@ -340,9 +367,10 @@ def protect_record(raw, *, unprotect=False):
 def retain_start(process, boot):
     """Capture live identity and keep it attached to this exact open handle."""
     observed = process_identity(process)
-    require(boot_identity() == boot, "PORTABLE_PROCESS_BOOT_CHANGED")
     start = copy.deepcopy({**observed, "boot": boot})
-    process._portable_binding = (process.handle, copy.deepcopy(start))
+    from .development_retained_process_continuity_v1 import RetainedBinding
+    require(getattr(process, "_portable_binding", None) is None, "PORTABLE_RETAINED_START_ALREADY_BOUND")
+    process._portable_binding = RetainedBinding(process, start)
     return start
 
 
@@ -362,10 +390,9 @@ def bind_start(process, owner, boot):
 
 def bind_terminal(process, start, *, wait_ms=0):
     require(type(wait_ms) is int and 0 <= wait_ms <= 60000, "PORTABLE_BOUNDED_WAIT_REQUIRED")
-    retained = getattr(process, "_portable_binding", None)
-    require(retained is not None and retained == (process.handle, start),
-            "PORTABLE_ORIGINAL_RETAINED_HANDLE_REQUIRED")
-    require(boot_identity() == start["boot"], "PORTABLE_PROCESS_BOOT_CHANGED")
+    from .development_retained_process_continuity_v1 import binding
+    retained = binding(process, start)
+    retained.verify(process, start)
     require(process.pid == start["pid"] and process.times()[0] == start["creation_100ns"],
             "PORTABLE_PROCESS_REUSED_OR_CHANGED")
     terminal = process.terminal(wait_ms)
@@ -373,12 +400,14 @@ def bind_terminal(process, start, *, wait_ms=0):
         observed = process_identity(process)
         require(observed == {key: start[key] for key in ("pid", "creation_100ns", "image", "token")},
                 "PORTABLE_PROCESS_REUSED_OR_CHANGED")
-        return {"status": "RUNNING_HANDLE_OBSERVED", "start": start}
+        return {"status": "RUNNING_HANDLE_OBSERVED", "start": start,
+                "continuity": retained.verify(process, start)}
     # QueryFullProcessImageNameW may legitimately fail after exit. Original
     # live image/token evidence remains bound to this retained kernel object.
     require(terminal["pid"] == start["pid"] and terminal["creation_100ns"] == start["creation_100ns"]
             and terminal["exit_100ns"] >= start["creation_100ns"] > 0, "PORTABLE_TERMINAL_IDENTITY_MISMATCH")
-    return {"status": "EXITED_HANDLE_OBSERVED", "start": start, "terminal": terminal}
+    return {"status": "EXITED_HANDLE_OBSERVED", "start": start, "terminal": terminal,
+            "continuity": retained.verify(process, start)}
 
 
 if __name__ == "__main__":

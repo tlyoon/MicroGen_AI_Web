@@ -15,7 +15,8 @@ def require(test,reason):
     if not test:raise ContinuityHold(reason)
 def _sha(v):return type(v) is str and bool(SHA.fullmatch(v))
 def git(repo,*args):
-    p=subprocess.run(["git","-C",str(repo),*args],capture_output=True,text=True,timeout=45)
+    p=subprocess.run(["git","-C",str(repo),*args],capture_output=True,text=True,timeout=45,
+                     creationflags=subprocess.CREATE_NO_WINDOW)
     require(p.returncode==0,"GIT_READ_UNAVAILABLE")
     return p.stdout.rstrip("\r\n")
 def live_main(repo,main_provider=None):

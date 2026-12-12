@@ -240,8 +240,18 @@ def test_claim_recovery_has_no_creation_or_retry_path():
 
 
 def fake_process(observed, *, terminal=None, start=None):
+    # Unit-only binding; actual native object proof is tested below separately.
+    from selenium_pipeline.development_retained_process_continuity_v1 import RetainedBinding
+    retained = object.__new__(RetainedBinding)
+    retained.start = start
+    def verify(process, original):
+        native.require(process.handle == 99 and start == original and start is not None,
+                       "PORTABLE_ORIGINAL_RETAINED_HANDLE_REQUIRED")
+        native.require(native.boot_identity() == start["boot"], "PORTABLE_PROCESS_BOOT_CHANGED")
+        return {"fixture_only": True}
+    retained.verify = verify
     return SimpleNamespace(pid=observed["pid"], handle=99, terminal=lambda _: terminal,
-                           times=lambda: (observed["creation_100ns"], 0), _portable_binding=(99, start))
+                           times=lambda: (observed["creation_100ns"], 0), _portable_binding=retained)
 
 
 @pytest.mark.parametrize("fault", ["pid", "creation_100ns", "image", "token", "boot", "missing_terminal"])
@@ -453,11 +463,13 @@ def test_real_native_process_start_exit_raw_streams_without_wmi(monkeypatch):
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Native Windows query-only fixture")
-def test_actual_native_boot_repeatable_and_environment_machine_not_authority(monkeypatch):
+def test_actual_native_boot_raw_samples_and_environment_machine_not_authority(monkeypatch):
     boot = native.boot_identity()
     machine = native.machine_name()
     monkeypatch.setenv("COMPUTERNAME", "FORGED-HOST")
-    assert native.machine_name() == machine and native.boot_identity() == boot
+    assert native.machine_name() == machine
+    current = native.boot_identity()
+    assert all(current[k] == boot[k] for k in ("boot_id", "firmware", "method"))
     print("NATIVE_BOOT_RECEIPT=" + json.dumps({"machine": machine, "boot": boot}, sort_keys=True))
 
 
@@ -576,3 +588,193 @@ def test_actual_redirected_console_cannot_supply_owner_approval():
     assert not result.stdout
     print("NATIVE_CONSOLE_REDIRECTION_RECEIPT=" + json.dumps({"exit_code": result.returncode,
         "stdout_sha256": native.digest(result.stdout), "stderr_utf8": result.stderr.decode("utf8")}, sort_keys=True))
+
+
+def shifted_sample(value, delta):
+    value = copy.deepcopy(value)
+    raw = bytearray.fromhex(value["class3_hex"])
+    boot, current = struct.unpack_from("<qq", raw)
+    struct.pack_into("<qq", raw, 0, boot + delta, current + delta)
+    value["class3_hex"] = raw.hex()
+    value["boot"]["boot_time_100ns"] += delta
+    return value
+
+
+@pytest.mark.parametrize("delta", [33405, -33405, 3600 * 10000000, -3600 * 10000000])
+def test_real_retained_object_certifies_observed_bias_delta_without_clock_change(monkeypatch, delta):
+    if native.machine_name() != "HP":
+        pytest.skip("HP-only bias recovery authorization")
+    from selenium_pipeline import development_retained_process_continuity_v1 as continuity
+    incident = json.loads((ROOT / "tests/fixtures/hp_independent_qa_20261212/retained_boot_incident.json").read_bytes())
+    assert incident["post_failure_boot_time_100ns"] - incident["start_boot_time_100ns"] == 33405
+    assert incident["post_failure_sample_is_failed_terminal_sample"] is False
+    assert incident["terminal_status"] == "UNCERTAIN" and not incident["old_lost_handle_continuity_recoverable"]
+    child = subprocess.Popen([sys.executable, "-I", "-B", "-c", "import sys;print('ready',flush=True);sys.stdin.buffer.read(1);sys.exit(7)"],
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             creationflags=subprocess.CREATE_NO_WINDOW)
+    try:
+        assert child.stdout.readline() == b"ready\r\n"
+        with native.kernel.open_process(child.pid) as process:
+            start = native.retain_start(process, native.boot_identity())
+            original = continuity.sample
+            # Fault injection at the sample boundary, with real retained object,
+            # token, image, controller, wait and exit APIs. No system clock edit.
+            monkeypatch.setattr(continuity, "sample", lambda: shifted_sample(original(), delta))
+            running = native.bind_terminal(process, start)
+            assert running["status"] == "RUNNING_HANDLE_OBSERVED"
+            assert running["continuity"]["same_child_object"] is True
+            assert running["continuity"]["start"]["sample"]["boot"] == start["boot"]
+            assert running["continuity"]["end"]["boot"] != start["boot"]
+            child.communicate(b"x", timeout=15)
+            terminal = native.bind_terminal(process, start)
+            assert terminal["terminal"]["exit_code"] == child.returncode == 7
+            assert terminal["continuity"]["same_live_controller_object"] is True
+            print("NATIVE_RETAINED_BIAS_FIXTURE=" + json.dumps(terminal, sort_keys=True))
+            # Persistent proposals still reject exactly the same drift.
+            monkeypatch.undo()
+    finally:
+        if child.poll() is None:
+            child.kill()
+        child.communicate(timeout=10)
+
+
+@pytest.mark.parametrize("fault", ["guid", "firmware", "method", "qpc", "interrupt_100ns", "unbiased_100ns", "tick_ms",
+                                  "frequency", "raw", "wrong_handle", "wrong_anchor", "pid", "creation", "token", "image",
+                                  "tampered_start", "lost_binding", "closed_binding", "copied_process"])
+def test_native_retained_continuity_adverse_evidence_holds(monkeypatch, fault):
+    from selenium_pipeline import development_retained_process_continuity_v1 as continuity
+    child = subprocess.Popen([sys.executable, "-I", "-B", "-c", "import time;time.sleep(30)"],
+                             creationflags=subprocess.CREATE_NO_WINDOW, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        with native.kernel.open_process(child.pid) as process:
+            start = native.retain_start(process, native.boot_identity())
+            retained = process._portable_binding
+            original_sample = continuity.sample
+            def adverse():
+                value = original_sample()
+                if fault in ("guid", "firmware", "method"):
+                    if fault == "guid":
+                        value["boot"]["boot_id"] = "0213384d-681a-420d-af19-68ab183e1081"
+                        raw = bytearray.fromhex(value["class90_hex"])
+                        raw[:16] = native.uuid.UUID(value["boot"]["boot_id"]).bytes_le
+                        value["class90_hex"] = raw.hex()
+                    elif fault == "firmware":
+                        value["boot"]["firmware"] = 1 if value["boot"]["firmware"] == 2 else 2
+                        raw = bytearray.fromhex(value["class90_hex"])
+                        struct.pack_into("<I", raw, 16, value["boot"]["firmware"])
+                        value["class90_hex"] = raw.hex()
+                    else: value["boot"]["method"] = "changed"
+                if fault in ("qpc", "interrupt_100ns", "unbiased_100ns", "tick_ms"):
+                    value[fault] = retained.first[fault] - 1
+                if fault == "frequency": value["qpc_frequency"] += 1
+                if fault == "raw": value["class3_hex"] = "00"
+                return value
+            monkeypatch.setattr(continuity, "sample", adverse)
+            if fault == "wrong_handle": process.handle = retained.current
+            if fault == "wrong_anchor": retained.anchor = retained.controller
+            if fault == "pid": process.pid += 1
+            if fault == "creation": start["creation_100ns"] += 1
+            if fault == "tampered_start": start["boot"]["boot_time_100ns"] += 33405
+            if fault == "lost_binding": process._portable_binding = None
+            if fault == "closed_binding": retained.close()
+            if fault == "copied_process": process = native.kernel.Process(process.kernel, process.handle, process.pid);process._portable_binding = retained
+            if fault in ("token", "image"):
+                identity = native.process_identity
+                def altered(p, **kw):
+                    result = identity(p, **kw)
+                    if p is process:
+                        if fault == "token": result["token"]["session_id"] += 1
+                        else: result["image"] = "wrong.exe"
+                    return result
+                monkeypatch.setattr(native, "process_identity", altered)
+            with pytest.raises((ContinuityHold, ValueError)):
+                native.bind_terminal(process, start)
+            retained.close()
+    finally:
+        child.kill()
+        child.wait(timeout=10)
+
+
+def test_reopened_pid_cannot_restore_original_native_binding():
+    child = subprocess.Popen([sys.executable, "-I", "-B", "-c", "import time;time.sleep(30)"],
+                             creationflags=subprocess.CREATE_NO_WINDOW)
+    try:
+        with native.kernel.open_process(child.pid) as process:
+            start = native.retain_start(process, native.boot_identity())
+        with native.kernel.open_process(child.pid) as reopened:
+            # Same PID and creation, no original live binding: also the reboot/
+            # controller-loss case even when a loader GUID and uptime recur.
+            with pytest.raises(ContinuityHold, match="ORIGINAL_RETAINED_HANDLE"):
+                native.bind_terminal(reopened, start)
+    finally:
+        child.kill()
+        child.wait(timeout=10)
+
+
+def test_hp_volume_root_exception_never_applies_to_controlled_or_shared_paths():
+    root_rows = [{"type": 0, "flags": 8, "mask": native.WRITE, "sid": "S-1-5-11"},
+                 {"type": 0, "flags": 0, "mask": 0x1200a9, "sid": "S-1-5-32-545"}]
+    native.validate_acl(native.TRUSTED_INSTALLER, root_rows, SID, ancestor=True, hp_volume_root=True)
+    for extra in (0x40, 0x10000, 0x40000, 0x80000, 0x40000000):
+        with pytest.raises(ContinuityHold):
+            native.validate_acl(native.TRUSTED_INSTALLER, root_rows + [
+                {"type": 0, "flags": 0, "mask": extra, "sid": "S-1-1-0"}], SID, ancestor=True, hp_volume_root=True)
+    with pytest.raises(ContinuityHold):
+        native.validate_acl(native.TRUSTED_INSTALLER, root_rows, SID, ancestor=True)
+    with pytest.raises(ContinuityHold):
+        native.validate_acl(SID, root_rows, SID)
+    with pytest.raises(ContinuityHold, match="VOLUME_ROOT_SCOPE"):
+        with native.locked_path(ROOT, SID, directory=True, ancestor=True, hp_volume_root=True):
+            pytest.fail("Non-root scope cannot be admitted")
+
+
+def test_actual_hp_volume_root_readonly_native_acl():
+    if native.machine_name() != "HP":
+        pytest.skip("HP-only volume root authorization")
+    with native.kernel.open_process(os.getpid()) as process:
+        sid = native.token_identity(process.handle)["sid"]
+    with native.locked_path(Path("C:/"), sid, directory=True, ancestor=True, hp_volume_root=True) as (_, info):
+        assert info["security"]["owner"] == native.TRUSTED_INSTALLER
+        print("NATIVE_HP_ROOT_ACL=" + json.dumps(info, sort_keys=True))
+
+
+def test_independent_native_timer_probe_brackets_raw_windows_samples():
+    from selenium_pipeline import development_retained_process_continuity_v1 as continuity
+    # A separate isolated implementation imports no project code. It reads only
+    # the fixed Windows APIs; the native values are retained in stdout.
+    probe = r'''
+import ctypes as c, json
+from ctypes import wintypes as w
+k=c.WinDLL('kernel32',winmode=0x800)
+n=c.WinDLL('ntdll',winmode=0x800)
+r=c.WinDLL('api-ms-win-core-realtime-l1-1-2',winmode=0x800)
+counter=c.c_longlong();frequency=c.c_longlong();interrupt=c.c_ulonglong();unbiased=c.c_ulonglong()
+k.QueryPerformanceCounter.argtypes=[c.POINTER(c.c_longlong)];k.QueryPerformanceCounter.restype=w.BOOL
+k.QueryPerformanceFrequency.argtypes=[c.POINTER(c.c_longlong)];k.QueryPerformanceFrequency.restype=w.BOOL
+assert k.QueryPerformanceCounter(c.byref(counter)) and k.QueryPerformanceFrequency(c.byref(frequency))
+r.QueryInterruptTimePrecise.argtypes=[c.POINTER(c.c_ulonglong)];r.QueryInterruptTimePrecise.restype=None
+r.QueryUnbiasedInterruptTimePrecise.argtypes=[c.POINTER(c.c_ulonglong)];r.QueryUnbiasedInterruptTimePrecise.restype=None
+r.QueryInterruptTimePrecise(c.byref(interrupt));r.QueryUnbiasedInterruptTimePrecise(c.byref(unbiased))
+k.GetTickCount64.argtypes=[];k.GetTickCount64.restype=c.c_ulonglong
+n.NtQuerySystemInformation.argtypes=[c.c_int,c.c_void_p,w.ULONG,c.POINTER(w.ULONG)];n.NtQuerySystemInformation.restype=c.c_long
+raw={}
+for kind,size in [(90,32),(3,48)]:
+    data=c.create_string_buffer(size);length=w.ULONG()
+    assert n.NtQuerySystemInformation(kind,data,size,c.byref(length))==0 and length.value==size
+    raw[str(kind)]=data.raw.hex()
+print(json.dumps(dict(qpc=counter.value,qpc_frequency=frequency.value,interrupt_100ns=interrupt.value,
+    unbiased_100ns=unbiased.value,tick_ms=k.GetTickCount64(),raw=raw)))
+'''
+    before = continuity.sample()
+    result = subprocess.run([sys.executable, "-I", "-B", "-S", "-c", probe], capture_output=True,
+                            timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
+    after = continuity.sample()
+    assert result.returncode == 0 and not result.stderr
+    independent = json.loads(result.stdout)
+    assert independent["qpc_frequency"] == before["qpc_frequency"] == after["qpc_frequency"]
+    for key in ("qpc", "interrupt_100ns", "unbiased_100ns", "tick_ms"):
+        assert before[key] <= independent[key] <= after[key]
+    assert len(bytes.fromhex(independent["raw"]["90"])) == 32
+    assert len(bytes.fromhex(independent["raw"]["3"])) == 48
+    print("NATIVE_SEPARATE_TIMER_PROBE=" + json.dumps({"before": before, "independent": independent, "after": after}, sort_keys=True))

@@ -1,0 +1,19 @@
+﻿
+=================================== ERRORS ====================================
+____ ERROR collecting tests/test_hp_saved_narration_no_replay_20261203.py _____
+ImportError while importing test module 'C:\FixtureOwner\MicroGen_AI_Web\tests\test_hp_saved_narration_no_replay_20261203.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+..\AppData\Local\Programs\Python\Python312\Lib\importlib\__init__.py:90: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_hp_saved_narration_no_replay_20261203.py:10: in <module>
+    from selenium_pipeline import hp_long_horizon_source_recovery_v1 as loop
+selenium_pipeline\hp_long_horizon_source_recovery_v1.py:25: in <module>
+    import psutil
+E   ModuleNotFoundError: No module named 'psutil'
+=========================== short test summary info ===========================
+ERROR tests/test_hp_saved_narration_no_replay_20261203.py
+!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+1 error in 5.99s
+INDEPENDENT_TEST_EXIT=2

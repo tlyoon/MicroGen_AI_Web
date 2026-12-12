@@ -15,6 +15,8 @@ import subprocess
 import sys
 import uuid
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from selenium_pipeline import development_hp_independent_qa_v1 as hp_qa
 
 TESTS = [
     "tests/test_development_portable_owner_enrollment_v1.py",
@@ -90,6 +92,7 @@ def main():
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--fixture-root", type=Path, required=True)
+    parser.add_argument("--dependency-target", type=Path, help="Existing reviewed dependencies; byte/import checks still apply")
     args = parser.parse_args()
     if os.name != "nt" or sys.version_info[:2] != (3, 12):
         raise SystemExit("Windows Python 3.12 is required")
@@ -123,6 +126,18 @@ def main():
     ]
     checks = []
     for command in commands:
+        if command[2:4] == ["-m", "pytest"]:
+            # The normal HP QA boundary uses the executable recovery handler.
+            # Keep this author entrypoint honest; independent reviewers use the
+            # same handler with their own pinned request and ordinary token.
+            binding, _ = hp_qa.source_binding(repo)
+            result = hp_qa.run_qa(repo=repo, state_root=root, scratch_parent=scratch,
+                task="hp-portable-owner-qa-" + uuid.uuid4().hex[:12], tests=TESTS,
+                expected_source_sha256=hp_qa.sha(hp_qa.encode(binding)), independent=False, target=args.dependency_target)
+            checks.append({"requested_command": command, "exit_code": 0 if result["status"] == "PASSED" else 2,
+                           "handler": "development_hp_independent_qa_v1.run_qa", "result": result})
+            print(json.dumps({"handler": "hp_independent_qa", "status": result["status"]}), flush=True)
+            continue
         try:
             result = subprocess.run(command, cwd=repo, env=env, capture_output=True, timeout=600)
             code, stdout, stderr = result.returncode, result.stdout, result.stderr
