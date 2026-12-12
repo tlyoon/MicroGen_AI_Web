@@ -61,6 +61,7 @@ _HANDLERS = {
         "NORMAL_ZENBOOK_GUARDED_SCHEDULER_EXECUTION_AND_PROCESS_RECONCILIATION",
     "zenbook_owner_identity_bridge": "NORMAL_ZENBOOK_LOCAL_OWNER_IDENTITY_AND_SCHEDULER_CALL",
     "portable_windows_owner_enrollment": "NORMAL_LOCAL_PORTABLE_WINDOWS_OWNER_READBACK",
+    "conditional_codex_supervision": "NORMAL_LOCAL_FIRST_CONDITIONAL_CODEX_SUPERVISOR",
     "autonomous_certified_code_candidate_deployment":
         "NORMAL_BOTH_WINDOWS_WORKERS_GUARDED_CERTIFIED_CUTOVER",
     "daemon_owner_attestation": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",

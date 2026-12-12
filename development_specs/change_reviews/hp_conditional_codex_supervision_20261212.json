@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Binding 15-minute local-first conditional Codex policy and durable effect admission; prevent repeated manual nudges and unnecessary model polling.",
+  "independent_test": "tests/test_development_conditional_codex_supervisor_v1.py",
+  "recovery_registry_id": "LOCAL_FIRST_CONDITIONAL_CODEX_SUPERVISION_20261212",
+  "reviewed_base": "39464e71e9b9cd4ed76e46b9a0f39d580d42002d",
+  "task_claim": "hp-conditional-codex-supervision-policy-20261212a",
+  "historical_reproduction": "12 Dec native QA exit4 and exit2 were detected on manual progress requests; user approved conditional supervisor instead of 96 unconditional daily calls.",
+  "fault_injection": "96 active and idle ticks, local and registered repair priority, uncertain effect, no budget, source and owner drift, duplicate tasks, missing actual start. Stable incident identity despite heartbeat change; automatic read-only original-intent reconciliation; definitive failure vs uncertain replay; immutable policy drift rejected.",
+  "remaining_authority": "Independent review and exact-head CI; bind native ports and 900-second trigger in portable HP Scheduler composition. No live activation, provider call or model polling.",
+  "protected_merge_and_remote_ci_required": true,
+  "student_publication_authorized": false,
+  "paid_fallback_authorized": false
+}

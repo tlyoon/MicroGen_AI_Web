@@ -2928,6 +2928,20 @@
       "environment": "Windows Python 3.12; native test-only fixtures; independent review still required.",
       "retry_policy": "No uncertain enrollment/claim replay, overwrite, activation, provider send or cross-host trust transfer.",
       "enabled": true
+    },
+    {
+      "id": "LOCAL_FIRST_CONDITIONAL_CODEX_SUPERVISION_20261212",
+      "match_type": "conditional_codex_supervision",
+      "signature": "AUTHORIZED_ENGINEERING_STALL_WITHOUT_AUTOMATIC_LOCAL_FIRST_RECOVERY",
+      "mechanism": "FIFTEEN_MINUTE_LOCAL_FIRST_CONDITIONAL_CODEX",
+      "classification": "UNNECESSARY_MODEL_POLLING_AND_UNCONSUMED_DETERMINISTIC_STAGE",
+      "handler": "NORMAL_LOCAL_FIRST_CONDITIONAL_CODEX_SUPERVISOR",
+      "preconditions": "Protected exact source, native owner, verified local state and reviewed ports; actual budget and distinct atomic claim before creative dispatch.",
+      "verification_test": "tests/test_development_conditional_codex_supervisor_v1.py",
+      "last_verified_date": "2026-12-12",
+      "environment": "Windows Python 3.12 fixtures; protected native Scheduler composition required.",
+      "retry_policy": "No periodic Codex requests, duplicate or uncertain replay. Reconcile and execute local stages and registered repair first; dispatch distinct reviewed tasks with actual budget and start.",
+      "enabled": true
     }
   ]
 }
