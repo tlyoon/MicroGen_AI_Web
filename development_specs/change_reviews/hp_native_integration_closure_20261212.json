@@ -40,7 +40,8 @@
     "HP_TYPED_SUBTEST_EVIDENCE_20261212",
     "HP_FINITE_BOOTSTRAP_CONTINUATION_20261212",
     "HP_BOUNDED_NATIVE_LAUNCHER_20261212",
-    "HP_CLEAN_WINDOWS_CI_FIXTURE_PARENT_20261213"
+    "HP_CLEAN_WINDOWS_CI_FIXTURE_PARENT_20261213",
+    "HP_HOSTED_CI_AMBIENT_IMPORT_ISOLATION_20261213"
   ],
   "historical_reuse": "Preserve the original composition, claims, six appended rules, private QA failures and successful 18-wheel preflight. Reuse native token/image/time/exit queries, original-effect no-replay and PR773 approvals. Loader GUID plus class-3 time is insufficient for a drift exception; require in-memory retained object proof. Preserve the original terminal-complete 483+16 QA hold. Reuse normal native QA, exact-head merge inspect/gate, release_receipt merged-tree/CI verification and installed native activation guards; no synthetic independent approval.",
   "fault_injection": "All prior composition tests plus real retained child/controller objects, observed +/-33405 units and clock shifts, raw ABI/boot GUID/firmware/method changes, monotonic reset, PID/creation/image/token/handle drift, copied/reopened/lost binding, real exit, stale/tampered receipts, nested controller markers before claim/child, root/descendant ACL attacks and fixed HP layout. Separate isolated native timer probe; all 18 regression modules. Real 6+2+8 typed subtests pass/fail/skip/xfail/repeated contexts and duplicate hooks; missing/duplicate/extra phases, unsupported runtime and transcript tamper. Finite bootstrap restart across engineering/permission/CI/uncertain gates; actual fixture worker start/terminal, mocked Scheduler/owner transitions, healthy 96 checks zero provider calls, stale main, unknown worker, allowance/entitlement/claim/ack faults.",
@@ -100,5 +101,15 @@
     "regression": "tests/test_development_hp_independent_qa_v1.py::test_clean_windows_fixture_root_without_installed_application",
     "new_independent_qa_required": true,
     "original_evidence_preserved": true
+  },
+  "ambient_import_isolation_repair": {
+    "original_run": 49054154223,
+    "original_job": 150889972848,
+    "original_head": "bfd9ba89286f29408bb215de5aa8249a7e7a66fd",
+    "original_error": "Native missing-module test PASSED because ambient psutil import succeeded; expected MISSING_MODULE",
+    "fix": "Actual native collection import, controlled search and cache in test-only child, parameterized absent and ambient-present/cached cases. Verify native exit 2 and zero executed tests; no author install. Reviewed wheel fixtures already preflight exact target independently of ambient site-packages; leave production guard unchanged.",
+    "regression": "tests/test_development_hp_independent_qa_v1.py::test_native_missing_module_collection_is_definite",
+    "original_evidence_preserved": true,
+    "new_independent_qa_required": true
   }
 }

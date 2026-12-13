@@ -196,15 +196,49 @@ def test_native_test_failure_is_held_without_install_or_retry(lane, monkeypatch)
     assert len(result["history"]) == 1
 
 
-def test_native_missing_module_collection_is_definite(lane):
+def isolated_missing_module_source(root, *, ambient_present):
+    # Test-only import isolation: exercise a REAL import failure, not a
+    # synthetic controller result or dependence on the host site-packages.
+    assert qa.lookup_mechanism(
+        "hp_independent_qa_preflight",
+        "HP_HOSTED_CI_AMBIENT_PYTHON_MODULE_INVALIDATES_MISSING_IMPORT_FIXTURE",
+    ) == "CONTROLLED_CHILD_IMPORT_SEARCH_AND_CACHE_FAULT_INJECTION"
+    ambient, missing = root / "ambient", root / "missing"
+    ambient.mkdir()
+    missing.mkdir()
+    if ambient_present:
+        (ambient / "psutil.py").write_text("VALUE = 'ambient-fixture'\n", encoding="utf8")
+    return (
+        "import sys\nfrom importlib.machinery import PathFinder\nfrom unittest.mock import patch\n"
+        "with patch.dict(sys.modules), patch.object(sys, 'meta_path', [PathFinder]), "
+        "patch.object(sys, 'path', [" + repr(str(ambient)) + "]):\n"
+        "    sys.modules.pop('psutil', None)\n"
+        + ("    import psutil\n    assert psutil.VALUE == 'ambient-fixture'\n"
+           if ambient_present else
+           "    assert PathFinder.find_spec('psutil', sys.path) is None\n")
+        + "    sys.path[:] = [" + repr(str(missing)) + "]\n"
+        "    sys.modules.pop('psutil', None)\n"
+        "    assert PathFinder.find_spec('psutil', sys.path) is None\n"
+        "    import psutil\n"
+        "def test_probe():\n    assert True\n"
+    )
+
+
+@pytest.mark.parametrize("ambient_present", [False, True], ids=["absent", "installed-and-cached"])
+def test_native_missing_module_collection_is_definite(lane, ambient_present):
     args, test, root = lane
-    test.write_text("import psutil\ndef test_probe():\n    assert True\n", encoding="utf8")
+    test.write_text(isolated_missing_module_source(root, ambient_present=ambient_present), encoding="utf8")
     rebind(lane)
     result = run(lane)
     assert result["history"][0]["classification"] == "MISSING_MODULE"
     assert result["status"] == "HELD" and "AUTHOR_INSTALL_FORBIDDEN" in result["reason"]
-    log = args["state_root"] / args["task"] / "attempt-1/stdout.raw"
-    assert b"ModuleNotFoundError" in log.read_bytes()
+    job = args["state_root"] / args["task"]
+    terminal = qa.verify_process(job / "attempt-1")
+    assert terminal["terminal"]["terminal"]["exit_code"] == 2
+    report = read_json(job / "attempt-1-test-report.json")
+    assert report["collection_errors"] and not report["executed"]
+    assert "pip-install" not in result["processes"]
+    assert b"No module named 'psutil'" in (job / "attempt-1/stdout.raw").read_bytes()
 
 
 def fixture_wheel(root):

@@ -3082,6 +3082,20 @@
       "environment": "Windows Python 3.12 fresh isolated fixture; hosted CI run 48996486866 job 150702804323 original failure.",
       "retry_policy": "Create exclusively new unique test root; no prior-run reuse, no ACL changes, no replay or weakening of QA.",
       "enabled": true
+    },
+    {
+      "id": "HP_HOSTED_CI_AMBIENT_IMPORT_ISOLATION_20261213",
+      "match_type": "hp_independent_qa_preflight",
+      "signature": "HP_HOSTED_CI_AMBIENT_PYTHON_MODULE_INVALIDATES_MISSING_IMPORT_FIXTURE",
+      "mechanism": "CONTROLLED_CHILD_IMPORT_SEARCH_AND_CACHE_FAULT_INJECTION",
+      "handler": "NORMAL_HP_SOURCE_PINNED_NATIVE_INDEPENDENT_QA",
+      "classification": "DETERMINISTIC_NATIVE_IMPORT_FAULT_FIXTURE",
+      "preconditions": "Test-only fresh subprocess and fixture directories. Real ModuleNotFoundError from controlled Python import search, with absent and present/cached ambient cases. No host package or production module changes.",
+      "verification_test": "tests/test_development_hp_independent_qa_v1.py::test_native_missing_module_collection_is_definite",
+      "last_verified_date": "2026-12-13",
+      "environment": "Windows Python 3.12 hosted CI run 49054154223 job 150889972848 original failure; native child exact collection evidence.",
+      "retry_policy": "Preserve original CI; use deterministic fixture import fault, exact new independent QA and fresh CI. No production guard relaxation or installation.",
+      "enabled": true
     }
   ]
 }
