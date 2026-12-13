@@ -13,6 +13,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 import uuid
 import zipfile
 
@@ -79,11 +80,31 @@ def test_interpreter_abi_and_pin_mismatches_hold(field, value):
         deps.check_interpreter(manifest)
 
 
+def fresh_fixture_root(localappdata):
+    # Test-only repair: a clean Windows runner need not have MAW installed.
+    # Never create or depend on the live application's runs directory.
+    assert qa.lookup_mechanism(
+        "hp_independent_qa_preflight",
+        "HP_CLEAN_WINDOWS_CI_FIXTURE_PARENT_MISSING",
+    ) == "SELF_CONTAINED_FRESH_WINDOWS_TEST_FIXTURE_ROOT"
+    return Path(tempfile.mkdtemp(prefix="iqt-", dir=localappdata))
+
+
+def test_clean_windows_fixture_root_without_installed_application():
+    clean = Path(tempfile.mkdtemp(prefix="maw-ci-clean-", dir=os.environ["LOCALAPPDATA"]))
+    legacy = clean / "BrilliantContentGenerator/runs/iqt-04ef3b73"
+    with pytest.raises(FileNotFoundError):
+        legacy.mkdir()
+    first, second = fresh_fixture_root(clean), fresh_fixture_root(clean)
+    assert first.is_dir() and second.is_dir() and first != second
+    assert first.parent == second.parent == clean
+    assert not (clean / "BrilliantContentGenerator").exists()
+
+
 @pytest.fixture
 def lane():
     # Short fresh scratch, outside all checkouts and original incident directories.
-    root = Path(os.environ["LOCALAPPDATA"]) / "BrilliantContentGenerator/runs" / ("iqt-" + uuid.uuid4().hex[:8])
-    root.mkdir()
+    root = fresh_fixture_root(Path(os.environ["LOCALAPPDATA"]))
     repo, state, pool = [root / name for name in ("r", "s", "t")]
     for path in (repo, state, pool, repo / "tests", repo / "selenium_pipeline"):
         path.mkdir()

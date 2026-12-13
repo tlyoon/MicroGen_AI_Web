@@ -3068,6 +3068,20 @@
       "environment": "Windows Python312 author native fixture tests. No live consent, provider, Scheduler, remote publication or deployment effects.",
       "retry_policy": "Finite stage pass and immutable originals. No uncertain replay, legacy receipt upgrade, automatic renewal, invented budget, weakened owner/reviewer/branch protection or content/publication permission.",
       "enabled": true
+    },
+    {
+      "id": "HP_CLEAN_WINDOWS_CI_FIXTURE_PARENT_20261213",
+      "match_type": "hp_independent_qa_preflight",
+      "signature": "HP_CLEAN_WINDOWS_CI_FIXTURE_PARENT_MISSING",
+      "mechanism": "SELF_CONTAINED_FRESH_WINDOWS_TEST_FIXTURE_ROOT",
+      "handler": "NORMAL_HP_SOURCE_PINNED_NATIVE_INDEPENDENT_QA",
+      "classification": "CLEAN_WINDOWS_HOSTED_QA_FIXTURE_PORTABILITY",
+      "preconditions": "Test-only fixture; existing LOCALAPPDATA directory; no installed MAW application or prior runs required. Never create or modify production state or authority.",
+      "verification_test": "tests/test_development_hp_independent_qa_v1.py::test_clean_windows_fixture_root_without_installed_application",
+      "last_verified_date": "2026-12-13",
+      "environment": "Windows Python 3.12 fresh isolated fixture; hosted CI run 48996486866 job 150702804323 original failure.",
+      "retry_policy": "Create exclusively new unique test root; no prior-run reuse, no ACL changes, no replay or weakening of QA.",
+      "enabled": true
     }
   ]
 }
