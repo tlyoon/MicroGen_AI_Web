@@ -72,7 +72,7 @@ class NativeOwner:
             current = scheduler.now()
             context = {"owner": owner, "source": {**binding, "files": self.manifest["files"], "windowless_sha256": windowless_sha},
                        "enrollment_sha256": verified["proposal_sha256"], "verified_100ns": current,
-                       "expires_100ns": original["expires_100ns"]}
+                       "expires_100ns": enrollment.lease_expiry(original, verified, current)}
             scheduler.check_context(context, current)
             previous, previous_stack = self.context, getattr(self, "context_stack", None)
             self.context = context
@@ -105,6 +105,7 @@ class NativeOwner:
     @contextmanager
     def effect_guard(self, plan, operation, before):
         require(self.context is not None, "HP_NATIVE_RETAINED_CONTEXT_REQUIRED")
+        enrollment.require_not_revoked(self.state)
         scheduler.check_plan(plan, self.context, scheduler.now())
         intent = self.journal.read(operation + ".intent")
         approved = self.journal.read(operation + ".approved")
@@ -157,7 +158,9 @@ class NativeOwner:
     def check_enabled(self):
         require(self.context is not None, "HP_NATIVE_RETAINED_CONTEXT_REQUIRED")
         plan = self.journal.read("plan")
+        enrollment.require_not_revoked(self.state)
         require(plan is not None and plan["nonce"] == self.ticket and plan["owner"] == self.context["owner"]
+                and plan["enrollment_sha256"] == self.context["enrollment_sha256"]
                 and plan["source"] == self.context["source"], "HP_NATIVE_RUNTIME_SOURCE_OR_OWNER_DRIFT")
         # Keep the original bounded PR773 enrollment lifetime. Recurrence does
         # not renew it, a source pin, a boot/session or a console approval.
@@ -182,10 +185,14 @@ class NativeOwner:
 
     def run_qa(self, request):
         require(self.context is not None, "HP_NATIVE_RETAINED_CONTEXT_REQUIRED")
+        enrollment.require_not_revoked(self.state)
+        require(scheduler.now() < self.context["expires_100ns"], "HP_NATIVE_LOCAL_LEASE_EXPIRED")
         return qa.run_qa(repo=self.source, **request)
 
     def read_stage(self, stage):
-        require(self.context is not None and self.current_main() == self.manifest["head"], "HP_NATIVE_CURRENT_PROTECTED_MAIN_REQUIRED")
+        enrollment.require_not_revoked(self.state)
+        require(self.context is not None and scheduler.now() < self.context["expires_100ns"]
+                and self.current_main() == self.manifest["head"], "HP_NATIVE_CURRENT_PROTECTED_MAIN_REQUIRED")
         if stage in ("REVIEW_SOURCE", "GUARDED_REFRESH"):
             require(self.source_reader(self.source) == self.manifest, "HP_NATIVE_GUARDED_SOURCE_READBACK_DRIFT")
             return {"stage": stage, "manifest_sha256": sha(enrollment.record(self.manifest)),

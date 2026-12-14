@@ -39,7 +39,8 @@ class ConditionalTests(unittest.TestCase):
         import json,shutil
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)
-            for name in (c.POLICY,c.AGENT,c.DOCUMENT):
+            from tests.hp_ci_fixture_support_v1 import contract_fixture_paths
+            for name in contract_fixture_paths():
                 dest=root/name
                 dest.parent.mkdir(parents=True,exist_ok=True)
                 shutil.copyfile(ROOT/name,dest)

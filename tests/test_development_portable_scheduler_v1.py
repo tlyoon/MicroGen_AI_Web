@@ -19,6 +19,7 @@ from selenium_pipeline import development_portable_scheduler_v1 as m
 from selenium_pipeline import development_zenbook_windows_observer_v1 as kernel
 from selenium_pipeline.development_five_gates_v1 import ContinuityHold
 from selenium_pipeline.recovery_registry import lookup_mechanism
+from tests.hp_ci_fixture_support_v1 import scheduler_observations
 
 ROOT = Path(__file__).resolve().parents[1]
 T = m.EPOCH + 20000000000000000
@@ -338,7 +339,8 @@ def test_real_com_inventory_and_memory_only_preview():
     probes = [{"operation":"inventory"}, {"operation":"preview", "xml": m.compile_xml(SID,
         {"execute":r"C:\Fixture\python.exe","arguments":"-I -B -S fixture.py","working_directory":r"C:\Fixture"})}]
     for request in probes:
-        result = subprocess.run(bridge.command,input=m.record(request),capture_output=True,timeout=15)
+        result = subprocess.run(bridge.command,input=m.record(request),capture_output=True,timeout=15,
+                                creationflags=subprocess.CREATE_NO_WINDOW)
         print("NATIVE_QUERY_ONLY_COM="+json.dumps({"request":request,"exit_code":result.returncode,
             "stdout_utf8":result.stdout.decode("utf8"),"stderr_utf8":result.stderr.decode("utf8"),"mutation_attempted":False},sort_keys=True))
         if result.returncode != 0:
@@ -358,7 +360,8 @@ def test_real_loaded_source_fixture_start_and_retained_terminal(tmp_path):
         'print(json.dumps({"pid":os.getpid(),"argv":sys.argv,"image":sys.executable,"source_sha256":hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}),flush=True)\n'
         'sys.stdin.buffer.read(1)\nsys.stderr.buffer.write(b"fixture terminal\\n")\nsys.exit(7)\n',encoding="utf8")
     command = [sys.executable,"-I","-B","-S",str(path),"--fixture-only"]
-    with subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as child:
+    with subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                          creationflags=subprocess.CREATE_NO_WINDOW) as child:
         try:
             raw = child.stdout.readline()
             loaded = json.loads(raw)
@@ -383,7 +386,8 @@ def test_real_loaded_source_fixture_start_and_retained_terminal(tmp_path):
 @pytest.mark.skipif(os.name != "nt", reason="Windows native console redirection")
 def test_native_console_refuses_piped_approval():
     code = "import sys;sys.path.insert(0,"+repr(str(ROOT))+");from selenium_pipeline.development_portable_scheduler_v1 import console_approval;console_approval('start','a'*64)"
-    result = subprocess.run([sys.executable,"-I","-B","-S","-c",code], input=b"APPROVE HP SCHEDULER start "+b"a"*64+b"\n",capture_output=True,timeout=15)
+    result = subprocess.run([sys.executable,"-I","-B","-S","-c",code], input=b"APPROVE HP SCHEDULER start "+b"a"*64+b"\n",capture_output=True,timeout=15,
+                            creationflags=subprocess.CREATE_NO_WINDOW)
     assert result.returncode != 0 and not result.stdout and b"HP_SCHEDULER_NATIVE_CONSOLE_REQUIRED" in result.stderr
 
 
@@ -467,19 +471,14 @@ def test_native_parent_snapshot_identifies_actual_fixture_parent():
 
 @pytest.mark.skipif(os.name != "nt",reason="Windows PowerShell COM fixture objects only")
 @pytest.mark.parametrize("operation",m.OPERATIONS)
-def test_actual_powershell_effect_code_uses_only_fixed_fixture_objects(context,operation):
+@pytest.mark.parametrize("observation_case", ["ordinary", "elevated", "session-zero", "wrong-sid", "wrong-profile", "non-hp"])
+def test_actual_powershell_effect_code_uses_only_fixed_fixture_objects(context,operation,observation_case):
     identity = subprocess.run([m.POWERSHELL,"-NoLogo","-NoProfile","-NonInteractive","-Command",
         "[Console]::WriteLine((@{sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;profile=[Environment]::GetFolderPath('UserProfile');session=[Diagnostics.Process]::GetCurrentProcess().SessionId;machine=[Environment]::MachineName}|ConvertTo-Json -Compress))"],
-        capture_output=True,timeout=15,check=True)
+        capture_output=True,timeout=15,check=True,creationflags=subprocess.CREATE_NO_WINDOW)
     assert not identity.stderr
-    owner = json.loads(identity.stdout)
-    actual_profile = owner["profile"]
-    if not actual_profile:
-        # The sandbox has no registered ordinary-owner profile. Simulate only
-        # this operand inside the COM fixture; preserve the actual observation.
-        owner["profile"] = context["owner"]["profile"]
-    # Keep actual native owner checks in the effect script; only COM is fake.
-    context["owner"].update(sid=owner["sid"],profile=owner["profile"],machine=owner["machine"],session_id=owner["session"])
+    actual_owner = json.loads(identity.stdout)  # Unmodified native query, retained separately.
+    owner = context["owner"]  # Explicit fixture observation, no ambient host/token prerequisite.
     context["source"]["interpreter"] = str(m.layout.interpreter(owner))
     current = m.now()
     context.update(verified_100ns=current,expires_100ns=current+600*m.SECOND)
@@ -490,10 +489,6 @@ def test_actual_powershell_effect_code_uses_only_fixed_fixture_objects(context,o
     if operation in ("start","stop"): scheduler.effect("enable",plan,scheduler.inventory())
     if operation == "stop": scheduler.effect("start",plan,scheduler.inventory())
     script = (ROOT/m.BRIDGE).read_text("utf8")
-    if not actual_profile:
-        expression = "[Environment]::GetFolderPath('UserProfile')"
-        assert script.count(expression) == 1
-        script = script.replace(expression,"'"+owner["profile"].replace("'","''")+"'")
     boundary = "$s = New-Object -ComObject 'Schedule.Service'"
     assert script.count(boundary) == 1
     fake = r'''
@@ -522,16 +517,32 @@ $global:service | Add-Member ScriptMethod NewTask {param($flags) $global:definit
 $s = $global:service
 '''
     script = script.replace(boundary,fake)
+    observed = copy.deepcopy(owner)
+    if observation_case == "session-zero": observed["session_id"] = 0
+    if observation_case == "wrong-sid": observed["sid"] = "S-1-5-21-4-5-6-1002"
+    if observation_case == "wrong-profile": observed["profile"] += "-other"
+    if observation_case == "non-hp": observed["machine"] = "WINDOWS-HOSTED-FIXTURE"
+    script = scheduler_observations(script, observed, elevated=observation_case == "elevated")
     assertion = "if ($r.operation -ceq 'enable') {if (-not $global:task.Enabled) {throw 'enable not applied'}} elseif ($global:fixtureEffect -cne $r.operation) {throw 'fixed fixture effect missing'}\n"
     script = script.replace("Write-Record @{response='returned'}",assertion+"Write-Record @{response='returned'}")
+    if observation_case != "ordinary":
+        script = "try {\n" + script + "\n} catch {\n" + (
+            "if ($_.Exception.Message -cne 'HP_SCHEDULER_NATIVE_OWNER_MISMATCH' -or $global:fixtureEffect -cne 'none') {throw}\n"
+            "Write-Record @{rejected='HP_SCHEDULER_NATIVE_OWNER_MISMATCH';fixture_effect=$global:fixtureEffect};exit 17\n}")
     bridge = m.ComScheduler(ROOT)
     bridge.command[-1] = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
-    result = subprocess.run(bridge.command,input=m.record({"operation":operation,"plan":plan,"before":scheduler.inventory()}),capture_output=True,timeout=15)
+    result = subprocess.run(bridge.command,input=m.record({"operation":operation,"plan":plan,"before":scheduler.inventory()}),capture_output=True,timeout=15,
+                            creationflags=subprocess.CREATE_NO_WINDOW)
     print("NATIVE_FIXTURE_COM_EFFECT="+json.dumps({"operation":operation,"exit_code":result.returncode,"stdout_utf8":result.stdout.decode("utf8"),
         "stderr_utf8":result.stderr.decode("utf8"),"actual_scheduler_objects_used":False,
-        "native_profile":actual_profile,"fixture_profile_operand_used":not bool(actual_profile)},sort_keys=True))
-    assert result.returncode == 0 and not result.stderr
-    assert m.strict_record(result.stdout) == {"response":"returned"}
+        "actual_native_observation":actual_owner,"fixture_observation_case":observation_case,
+        "fixture_identity_is_owner_authority":False},sort_keys=True))
+    assert not result.stderr, result.stderr
+    if observation_case == "ordinary":
+        assert result.returncode == 0 and m.strict_record(result.stdout) == {"response":"returned"}
+    else:
+        assert result.returncode == 17
+        assert m.strict_record(result.stdout) == {"rejected":"HP_SCHEDULER_NATIVE_OWNER_MISMATCH","fixture_effect":"none"}
 
 
 @pytest.mark.parametrize("mask", [2,4,0x40,0x10000,0x40000,0x80000,0x10000000,0x20000000,0x40000000])

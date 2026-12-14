@@ -45,7 +45,8 @@ def case(tmp_path, monkeypatch):
     git(repo, "config", "user.email", "qa@example.invalid")
     git(repo, "config", "core.autocrlf", "false")
     git(repo, "remote", "add", "github", str(remote))
-    for name in (AGENT, POLICY, DOCUMENT, "selenium_pipeline/__init__.py",
+    from tests.hp_ci_fixture_support_v1 import contract_fixture_paths
+    for name in (*contract_fixture_paths(), "selenium_pipeline/__init__.py",
                  "selenium_pipeline/development_continuity_executor_v71.py",
                  "selenium_pipeline/development_continuity_recovery_registry_v71.json"):
         file = repo / name

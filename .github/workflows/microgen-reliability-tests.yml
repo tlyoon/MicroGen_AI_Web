@@ -37,6 +37,8 @@ jobs:
         run: python -m unittest -v tests.test_yoga6_native_stderr_v1
       - name: Verify universal development integration contract
         run: python -m unittest -v tests.test_universal_development_contract_v1
+      - name: Verify finite L1 exact-tested-tree promotion and authority fault injection
+        run: python -m unittest -v tests.test_development_hp_protected_integration_v1
       - name: Verify known historical failure protections
         shell: pwsh
         run: >-

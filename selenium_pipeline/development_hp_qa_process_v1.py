@@ -18,6 +18,9 @@ import time
 from .development_five_gates_v1 import ContinuityHold, require
 
 
+MAX_QA_WAIT_SECONDS = 2400
+
+
 def sha(raw):
     return hashlib.sha256(raw).hexdigest()
 
@@ -74,7 +77,7 @@ def execute(argv, *, cwd, folder, timeout=600, independent=False):
 
     require(os.name == "nt" and type(argv) is list and argv
             and all(type(arg) is str and "\0" not in arg for arg in argv), "QA_NATIVE_ARGV_REQUIRED")
-    require(type(timeout) is int and 1 <= timeout <= 1200, "QA_TIMEOUT_BOUND")
+    require(type(timeout) is int and 1 <= timeout <= MAX_QA_WAIT_SECONDS, "QA_TIMEOUT_BOUND")
     folder, cwd = regular(folder, directory=True), regular(cwd, directory=True)
     executable = regular(argv[0])
     image_sha = sha(executable.read_bytes())
@@ -94,6 +97,7 @@ def execute(argv, *, cwd, folder, timeout=600, independent=False):
     intent = {"argv": argv, "cwd": str(cwd), "interpreter_sha256": image_sha,
               "observer": observed, "independent_requested": independent,
               "continuity_method": "SAME_CONTROLLER_DUPLICATE_KERNEL_OBJECT_AND_MONOTONIC_V1",
+              "timeout_seconds": timeout,
               "status": "PROCESS_OUTCOME_UNCERTAIN_NO_REPLAY"}
     write_once(folder / "intent.json", encode(intent))
     env = {key: value for key, value in os.environ.items()
@@ -150,6 +154,6 @@ def execute(argv, *, cwd, folder, timeout=600, independent=False):
             streams[name + "_sha256"] = sha(regular(path).read_bytes())
     record = {"status": "TERMINAL" if terminal and error is None else "UNCERTAIN",
               "start": start, "terminal": terminal, "error": error, "argv": argv,
-              "interpreter_sha256": image_sha, **streams}
+              "interpreter_sha256": image_sha, "timeout_seconds": timeout, **streams}
     write_once(folder / "terminal.json", encode(record))
     return record

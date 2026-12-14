@@ -29,8 +29,9 @@ class FixtureOwner:
     def __init__(self, lane):
         self.args, _, root = lane
         self.source = self.args["repo"]
-        for name in ("AGENTS.md", "development_specs/universal_verified_code_continuation_contract_v1.json",
-                     "docs/MicroGen_Universal_Verified_Code_Integration_and_Continuation_Contract_20261204.md",
+        from tests.hp_ci_fixture_support_v1 import contract_fixture_paths
+        for name in (*contract_fixture_paths(),
+                     # The shared fixture inventory supplies the contract document.
                      "selenium_pipeline/development_conditional_codex_supervisor_v1.py"):
             dest = self.source / name
             dest.parent.mkdir(parents=True, exist_ok=True)

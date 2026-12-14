@@ -1,5 +1,12 @@
 # MicroGen_AI_Web — binding development-agent contract
 
+HP preinstall source integration uses the [finite L1 policy](development_specs/hp_protected_integration_v1.json)
+and [controller boundary](docs/HP_Protected_Integration_L1_20261214.md). Promote immutable independently tested
+blobs to the existing PR before the independent merge-review gate; inspect original exact-head/base Windows CI.
+The default MAW merge route still requires a real independent GitHub peer. An owner alternative is a proposal
+requiring separate genuine MAW adoption; BOSLA section 25 conveys no MAW authority. Source integration has no
+live L2 prerequisite. Source-author workers cannot publish, merge, grant approval or claim runtime activation.
+
 **Applies to every ChatGPT/Codex/Selenium agent and every authorized Windows development PC**, including new sessions, worktrees, restarts, automated controllers and PRs. Read this file and the linked documents from the current protected GitHub `main` before modifying or publishing code. No chat session or PC may silently weaken them.
 
 The binding [universal integration and continuation contract](docs/MicroGen_Universal_Verified_Code_Integration_and_Continuation_Contract_20261204.md) is enforced by [the tracked policy](development_specs/universal_verified_code_continuation_contract_v1.json), [the executable gate](selenium_pipeline/development_universal_integration_contract_v1.py), and Windows CI tests. It **adds to** the [original v7.1 long-horizon contract](https://docs.google.com/document/d/17g84vOa3B0GNRgle294BzpR8HQfe48ev/edit), the [Windows-only contract](docs/MicroGen_Windows_Only_Development_Regression_Contract_20261125.md), and the [exact-head protected merge contract](docs/MicroGen_GitHub_Exact_Head_CI_Gated_Merge_Contract_20261125.md).

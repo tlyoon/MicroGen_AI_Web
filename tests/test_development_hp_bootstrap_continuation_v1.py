@@ -286,3 +286,44 @@ def test_owner_preparation_preserves_expiry_and_disabled_capability(tmp_path):
     assert value["preparation_only"] and not value["codex_enabled"] and not value["permission_changes_authorized"]
     assert value["enrollment_policy"] == "EXISTING_SIGNED_TWO_HOUR_GRANT_UNMODIFIED"
     assert launcher.capability_status()["actual_usage_allowance"] is None
+
+
+def test_nested_integration_stage_preserves_real_hold_and_restart(tmp_path):
+    class Ports:
+        mock_effects = True
+        def __init__(self):
+            self.calls = []
+        def step(self, stage):
+            self.calls.append(stage)
+            if stage == "PROMOTE_TESTED_SOURCE":
+                return {"state": "MISSING_PERMISSION", "reason": "EXTERNAL_CONTROLLER_EXACT_SOURCE_REVIEW_REQUIRED",
+                        "stage": "SOURCE_REVIEW", "blocked_stage": "SOURCE_REVIEW",
+                        "candidate_sha256": "a" * 64, "source_milestone_only": True}
+            return bootstrap.result("VERIFIED", "FIXTURE_READBACK")
+    ports = Ports()
+    engine = bootstrap.Bootstrap(tmp_path, ports, {"task": "nested-stage-regression"})
+    a = engine.run()
+    b = engine.run()
+    assert a == b
+    assert a["next_stage"] == "PROMOTE_TESTED_SOURCE"
+    assert a["rows"][-1]["integration_stage"] == "SOURCE_REVIEW"
+    assert a["rows"][-1]["blocked_stage"] == "SOURCE_REVIEW"
+    assert a["state"] == "MISSING_PERMISSION"
+    assert a["source_integration_ready"] and not a["protected_integrated"] and not a["cycle_closed"]
+    assert ports.calls == ["SOURCE", "INDEPENDENT_QA", "INTEGRATION_READY", "PROMOTE_TESTED_SOURCE"] * 2
+
+
+@pytest.mark.parametrize("bad", [{"stage": "UNKNOWN", "blocked_stage": "UNKNOWN"},
+                                 {"stage": "SOURCE_REVIEW", "blocked_stage": "EXACT_CI"},
+                                 {"stage": "SOURCE_REVIEW", "blocked_stage": "SOURCE_REVIEW", "integration_stage": "EXACT_CI"}])
+def test_nested_integration_stage_malformed_result_fails_closed(tmp_path, bad):
+    class Ports:
+        mock_effects = True
+        def step(self, stage):
+            if stage == "PROMOTE_TESTED_SOURCE":
+                return dict(state="VERIFIED", reason="FIXTURE", **bad)
+            return bootstrap.result("VERIFIED", "FIXTURE")
+    value = bootstrap.Bootstrap(tmp_path, Ports(), {"task": "bad-nested-stage"}).run()
+    assert value["state"] == "UNCERTAIN_EFFECT"
+    assert value["rows"][-1]["reason"] == "HP_BOOTSTRAP_NESTED_STAGE_RECEIPT_INVALID"
+    assert not value["protected_integrated"] and not value["cycle_closed"]

@@ -68,6 +68,12 @@ def old(repo,path):
 def previous_registry_allowed(repo):
     before=json.loads(old(repo,REGISTRY).decode("utf8"))
     after=json.loads(read(repo,REGISTRY).decode("utf8"))
+    # A matching hash is not evidence that the runtime registry is admissible.
+    import importlib.util
+    spec=importlib.util.spec_from_file_location("reviewed_registry_validator",repo/PROOF_SOURCES[0])
+    validator=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(validator)
+    need(validator.load_registry(repo/REGISTRY)==after,"RUNTIME_REGISTRY_SCHEMA_VALIDATION_FAILED")
     need(type(before) is dict and type(after) is dict and
          type(before.get("entries")) is list and
          type(after.get("entries")) is list,

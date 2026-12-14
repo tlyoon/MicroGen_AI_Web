@@ -134,7 +134,8 @@ def test_owner_observation_uses_live_code_not_old_immutable_owner(tmp_path):
     git("-C", project, "config", "user.name", "QA")
     git("-C", project, "config", "user.email", "qa@example.invalid")
     original_root = Path(__file__).resolve().parents[1]
-    for name in (AGENT, POLICY, DOCUMENT):
+    from tests.hp_ci_fixture_support_v1 import contract_fixture_paths
+    for name in contract_fixture_paths():
         path = project / name
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(original_root / name, path)
@@ -203,7 +204,8 @@ def test_fresh_protected_main_without_code_checkpoint_does_not_replay_run13(tmp_
     git("-C",repo,"config","user.name","QA")
     git("-C",repo,"config","user.email","qa@example.invalid")
     original = Path(__file__).resolve().parents[1]
-    for name in (AGENT,POLICY,DOCUMENT):
+    from tests.hp_ci_fixture_support_v1 import contract_fixture_paths
+    for name in contract_fixture_paths():
         file = repo/name
         file.parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(original/name,file)

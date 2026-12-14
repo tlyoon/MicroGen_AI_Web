@@ -28,6 +28,13 @@ TESTS = [
     "tests/test_universal_development_contract_v1.py",
     "tests/test_windows_only_ci_contract_v1.py",
     "tests/test_development_hp_bootstrap_continuation_v1.py",
+    "tests/test_development_hp_ci_isolation_v1.py",
+    "tests/test_development_autonomous_code_loop_v1.py",
+    "tests/test_yoga6_v7_verified_git_integration.py",
+    "tests/test_yoga6_v7_ci_followup.py",
+    "tests/test_development_codex_quota_recovery_v1.py",
+    "tests/test_development_hp_protected_integration_v1.py",
+    "tests/test_development_ci_gated_merge_v1.py",
 ]
 
 
@@ -39,7 +46,10 @@ def main():
     parser.add_argument("--scratch-parent", type=Path, help="Separate existing safe pool for author fixtures")
     parser.add_argument("--independent-request-template", type=Path,
                         help="Read-only prior ordinary-owner operands; creates a new unlaunched request")
+    parser.add_argument("--independent-task", default="hp-bootstrap-cycle-closure-independent-20261212a",
+                        help="Distinct reviewed independent task; staging never dispatches it")
     args = parser.parse_args()
+    qa.require(type(args.independent_task) is str and qa.TASK.fullmatch(args.independent_task), "HP_INDEPENDENT_TASK_INVALID")
     repo, root = regular(args.repo.absolute(), directory=True), regular(args.evidence_root.absolute(), directory=True)
     qa.require(root != repo and repo not in root.parents and root not in repo.parents, "HP_EVIDENCE_OUTSIDE_SOURCE_REQUIRED")
     fixture_scratch = None
@@ -58,7 +68,7 @@ def main():
     # This review packet grants no runtime custody, remote claim or dispatch.
     request = {"schema_version": 1, "base": before["head"], "source_sha256": source_sha,
                "patch_sha256": sha(patch), "tests": TESTS,
-               "task": "hp-bootstrap-cycle-closure-independent-20261212a",
+               "task": args.independent_task,
                "required_owner_custody": "Private ordinary-owner state and scratch outside shared runs; native ACL preflight required",
                "dispatch_started": False, "provider_calls": 0}
     write_once(root / (sha(encode(request)) + ".independent-review-request.json"), encode(request))
@@ -80,7 +90,7 @@ def main():
         qa_request = {"file": str(output), "sha256": sha(raw), "task": candidate["task"], "started": False,
             "argv": [sys.executable, "-I", "-B", str(repo / "scripts/Run-HPIndependentQA.py"), "--repo", str(repo),
                      "--request", str(output), "--request-sha256", sha(raw)]}
-        bootstrap_root = str(Path(candidate["state_root"]) / "bootstrap-hp-cycle-closure-20261212a")
+        bootstrap_root = str(Path(candidate["state_root"]) / ("bootstrap-" + candidate["task"]))
         qa_request["bootstrap"] = {"journal_directory_to_create_by_controller": bootstrap_root,
             "argv": [sys.executable, "-I", "-B", str(repo / "scripts/Continue-HPBootstrap.py"),
                      "--repo", str(repo), "--request", str(output), "--request-sha256", sha(raw),

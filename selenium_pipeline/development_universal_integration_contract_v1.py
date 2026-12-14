@@ -74,6 +74,8 @@ def load_contract(repo: Path) -> dict:
     from .development_conditional_codex_supervisor_v1 import POLICY as conditional_policy
     require(policy.get("conditional_codex") == conditional_policy,
             "CONDITIONAL_CODEX_SUPERVISION_POLICY_DRIFT")
+    from .development_hp_protected_integration_v1 import load_policy as load_l1_policy
+    load_l1_policy(repo)
     require(policy.get("blocked_status") == "HELD_WITH_GROUNDED_REASON_AND_PERSISTED_SAFE_NEXT_ACTION",
             "UNIVERSAL_HOLD_CONTRACT_DRIFT")
     agent_text = agents.read_text(encoding="utf-8")

@@ -27,7 +27,7 @@ def sha(p):
 
 
 @pytest.fixture
-def env(tmp_path):
+def env(tmp_path,monkeypatch):
     main=tmp_path/"main"
     main.mkdir()
     git(main,"init","-b","main")
@@ -70,7 +70,9 @@ def env(tmp_path):
         "jobs":[entry]}))
     # Tests have independent original catalogs; the live deployment pins
     # the exact Git-reviewed SHA rather than allowing arbitrary additions.
-    selector.CATALOG_SHA256=sha(catalog)
+    assert lookup_mechanism("hosted_windows_test_fixture",
+        "TEST_FIXTURE_CATALOG_PIN_LEAKS_AFTER_TEARDOWN") == "SCOPED_ORIGINAL_MODULE_ATTRIBUTE_RESTORATION"
+    monkeypatch.setattr(selector,"CATALOG_SHA256",sha(catalog))
     return dict(main=main,backlog=backlog,control=control,
                 catalog=catalog,spec=spec,entry=entry,base=base)
 
@@ -127,24 +129,24 @@ def test_modified_original_independent_tests_cannot_stage(env):
     assert not list((env["backlog"]/"inbox").glob("*.json"))
 
 
-def test_catalog_with_paid_api_authorization_cannot_stage(env):
+def test_catalog_with_paid_api_authorization_cannot_stage(env,monkeypatch):
     c=json.loads(env["catalog"].read_text())
     c["paid_api_authorized"]=True
     env["catalog"].write_text(json.dumps(c))
     # Simulate a newly signed but invalid original catalogue to test both
     # cryptographic and independent semantic admissions.
-    selector.CATALOG_SHA256=sha(env["catalog"])
+    monkeypatch.setattr(selector,"CATALOG_SHA256",sha(env["catalog"]))
     with pytest.raises(ValueError,match="not safely admitted"):
         selector.select(catalog_path=env["catalog"],
                         backlog_root=env["backlog"],
                         repo_root=env["main"],git=fake_git(env["main"]))
 
 
-def test_catalog_rejects_invented_remote_executable_path(env):
+def test_catalog_rejects_invented_remote_executable_path(env,monkeypatch):
     c=json.loads(env["catalog"].read_text())
     c["jobs"][0]["target"]="scripts/erase_history.py"
     env["catalog"].write_text(json.dumps(c))
-    selector.CATALOG_SHA256=sha(env["catalog"])
+    monkeypatch.setattr(selector,"CATALOG_SHA256",sha(env["catalog"]))
     with pytest.raises(ValueError,match="task contract"):
         selector.select(catalog_path=env["catalog"],
                         backlog_root=env["backlog"],

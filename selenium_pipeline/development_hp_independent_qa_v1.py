@@ -18,7 +18,7 @@ import sys
 import uuid
 
 from .development_five_gates_v1 import ContinuityHold, require, live_main
-from .development_hp_qa_process_v1 import encode, execute, read_record, regular, sha, write_once
+from .development_hp_qa_process_v1 import MAX_QA_WAIT_SECONDS, encode, execute, read_record, regular, sha, write_once
 from . import development_hp_qa_dependencies_v1 as deps
 from .recovery_registry import lookup_mechanism
 
@@ -74,9 +74,23 @@ def source_binding(repo):
     return binding, patch
 
 
+def validate_state_root(state_root, repo):
+    """Reject source/ancestor/descendant state before any claim or journal."""
+    require(lookup_mechanism(KIND,
+        "HP_SOURCE_OVERLAPPING_STATE_REACHES_CLAIM_OR_QUEUE_JOURNAL_BEFORE_REJECTION") ==
+        "READ_ONLY_STATE_SOURCE_DISJOINT_PREFLIGHT_BEFORE_CLAIM_AND_QUEUE_INTENT", "QA_STATE_SCOPE_RECOVERY_NOT_REGISTERED")
+    repo = regular(Path(repo), directory=True)
+    root = regular(Path(state_root), directory=True)
+    require(root != repo and repo not in root.parents and root not in repo.parents,
+            "QA_STATE_OVERLAPS_SOURCE")
+    return root
+
+
 def validate_scratch_parent(parent, repo, state_root=None):
     """Read-only layout preflight, before a claim, lock, reservation or child."""
     parent, repo = regular(parent, directory=True), regular(repo, directory=True)
+    if state_root is not None:
+        state_root = validate_state_root(state_root, repo)
     require(parent != repo and repo not in parent.parents and parent not in repo.parents,
             "QA_SCRATCH_OVERLAPS_CHECKOUT_OR_ANCESTOR")
     # A container inside another checkout or an earlier run is not a scratch pool.
@@ -91,7 +105,6 @@ def validate_scratch_parent(parent, repo, state_root=None):
         require(not any((ancestor / marker).exists() for marker in ("intent.json", "result.json", "reservation.json")),
                 "QA_SCRATCH_INSIDE_EXISTING_RUN")
     if state_root is not None:
-        state_root = regular(Path(state_root), directory=True)
         require(parent != state_root and state_root not in parent.parents and parent not in state_root.parents,
                 "QA_SCRATCH_OVERLAPS_STATE")
     require(len(str(parent / ("iq-" + "0" * 16) / "p")) <= 125, "QA_SHORT_SCRATCH_REQUIRED")
@@ -114,6 +127,24 @@ def test_paths(repo, tests):
                 and ".." not in test.split("/"), "QA_TEST_SELECTOR_NOT_ALLOWED")
         regular(Path(repo) / test)
     return tests
+
+
+def validate_reviewed_source(repo, task, tests, expected_source_sha256, base, *, source_reader=None):
+    """Read-only reviewed operands before authority, claims or queue journals."""
+    require(lookup_mechanism(KIND,
+        "HP_INVALID_REVIEWED_QA_INPUT_REACHES_CLAIM_OR_QUEUE_EFFECT") ==
+        "READ_ONLY_REVIEWED_SOURCE_AND_RUNTIME_BEFORE_AUTHORITY_OR_QUEUE", "QA_REQUEST_PREFLIGHT_NOT_REGISTERED")
+    require(type(task) is str and bool(TASK.fullmatch(task)), "QA_TASK_ID_INVALID")
+    test_paths(repo, tests)
+    require(type(expected_source_sha256) is str and bool(SHA.fullmatch(expected_source_sha256)), "QA_SOURCE_DRIFT")
+    before, patch = (source_reader if source_reader is not None else source_binding)(repo)
+    require(before["head"] == base and sha(encode(before)) == expected_source_sha256, "QA_SOURCE_DRIFT")
+    return before, patch
+
+
+def validate_hp_machine():
+    from .development_windows_owner_evidence_v1 import machine_name
+    require(os.name == "nt" and machine_name().casefold() == "hp", "QA_HP_WINDOWS_ONLY")
 
 
 def pytest_arguments(repo, tests, basetemp, config, *, resuming=False):
@@ -206,6 +237,12 @@ def verify_process(folder):
     intent = read_record(folder / "intent.json")
     require(record["argv"] == intent["argv"] and record["interpreter_sha256"] == intent["interpreter_sha256"],
             "QA_ATTEMPT_IDENTITY_CHANGED")
+    if "timeout_seconds" in intent or "timeout_seconds" in record:
+        bound = intent.get("timeout_seconds")
+        require(type(bound) is int and 1 <= bound <= MAX_QA_WAIT_SECONDS
+                and record.get("timeout_seconds") == bound, "QA_TIMEOUT_EVIDENCE_CHANGED")
+    if record["status"] == "UNCERTAIN" and isinstance(record.get("error"), dict) and record["error"].get("type") == "TimeoutExpired":
+        raise ContinuityHold("QA_PROCESS_TIMEOUT_UNCERTAIN_NO_REPLAY")
     require(record["status"] == "TERMINAL" and record["terminal"] is not None, "QA_PROCESS_UNCERTAIN_NO_REPLAY")
     require(record["terminal"]["status"] == "EXITED_HANDLE_OBSERVED"
             and record["terminal"]["terminal"]["pid"] == record["start"]["pid"]
@@ -250,6 +287,22 @@ def verify_result(job, result):
         require(result["source_unchanged"] and result["history"][-1]["classification"] == "PASSED", "QA_PASS_EVIDENCE_INCOMPLETE")
 
 
+def native_wait_budget(mode):
+    """Use the historical finite offline-queue recovery on the QA test path.
+
+    This changes admission of future source-bound runs, never the status of
+    an existing timed-out effect or the short dependency/probe deadline.
+    """
+    require(mode in ("pytest", "probe", "pip"), "QA_NATIVE_MODE_UNKNOWN")
+    if mode != "pytest":
+        return 600
+    require(lookup_mechanism("global_checkpoint_handoff", "V71_LONG_OFFLINE_QUEUE_PREMATURE_TIMEOUT") ==
+            "BOUNDED_LONG_OFFLINE_QUEUE_AND_DESCENDANT_CLEANUP", "QA_HISTORICAL_TIMEOUT_RECOVERY_MISSING")
+    require(lookup_mechanism(KIND, "HP_EXPANDED_QA_PREMATURE_600_SECOND_TIMEOUT") ==
+            "REUSE_BOUNDED_LONG_OFFLINE_QUEUE_FOR_NATIVE_PYTEST_ONLY", "QA_TIMEOUT_RECOVERY_NOT_REGISTERED")
+    return MAX_QA_WAIT_SECONDS
+
+
 def _invoke(repo, root, label, spec, arguments, independent, executable, mode, *, runner=execute):
     folder = root / label
     raw = encode(spec)
@@ -258,24 +311,20 @@ def _invoke(repo, root, label, spec, arguments, independent, executable, mode, *
         require(regular(folder / "spec.json").read_bytes() == raw
                 and read_record(folder / "intent.json")["argv"] == argv, "QA_RESUMED_PROCESS_OPERANDS_CHANGED")
         return verify_process(folder)  # Never re-execute a reservation or uncertain child.
+    timeout = native_wait_budget(mode)
     folder.mkdir()
     write_once(folder / "spec.json", raw)
-    runner(argv, cwd=repo, folder=folder, timeout=600, independent=independent)
+    runner(argv, cwd=repo, folder=folder, timeout=timeout, independent=independent)
     return verify_process(folder)
 
 
 def _run_job(*, repo, state_root, scratch_parent, task, tests, expected_source_sha256,
              independent, target, wheelhouse, allow_public, base, manifest, executable,
              runner=execute, source_reader=source_binding):
-    require(bool(TASK.fullmatch(task)), "QA_TASK_ID_INVALID")
-    repo, state_root = regular(repo, directory=True), regular(state_root, directory=True)
-    require(state_root != repo and repo not in state_root.parents and state_root not in repo.parents,
-            "QA_STATE_OVERLAPS_SOURCE")
-    test_paths(repo, tests)
+    repo = regular(repo, directory=True)
+    state_root = validate_state_root(state_root, repo)
     validate_scratch_parent(scratch_parent, repo, state_root)
-    before, patch = source_reader(repo)
-    require(before["head"] == base and SHA.fullmatch(expected_source_sha256)
-            and sha(encode(before)) == expected_source_sha256, "QA_SOURCE_DRIFT")
+    before, patch = validate_reviewed_source(repo, task, tests, expected_source_sha256, base, source_reader=source_reader)
     identity = {"task": task, "source_sha256": expected_source_sha256, "tests": tests,
                 "dependencies_sha256": sha(encode(manifest)), "independent": independent,
                 "executable": str(executable), "target": str(target) if target else None,
@@ -410,7 +459,7 @@ def _guarded_run_qa(*, repo, state_root, scratch_parent, task, tests, expected_s
     """Production API used by the existing QA entrypoint and queue supervisor."""
     from .development_universal_integration_contract_v1 import load_contract
     from . import development_windows_owner_evidence_v1 as native
-    require(os.name == "nt" and native.machine_name().casefold() == "hp", "QA_HP_WINDOWS_ONLY")
+    validate_hp_machine()
     require(type(independent) is bool and type(allow_public) is bool, "QA_EXPLICIT_ROLE_AND_DOWNLOAD_POLICY_REQUIRED")
     require(not independent or target is None, "QA_INDEPENDENT_REQUIRES_FRESH_TARGET")
     load_contract(repo)
@@ -418,6 +467,9 @@ def _guarded_run_qa(*, repo, state_root, scratch_parent, task, tests, expected_s
     require(git(repo, "remote", "get-url", "origin").decode().strip() == "https://github.com/tlyoon/MicroGen_AI_Web.git", "QA_MAW_ONLY")
     manifest = deps.load_manifest(repo)
     validate_scratch_parent(scratch_parent, repo, state_root)
+    validate_reviewed_source(repo, task, tests, expected_source_sha256, base)
+    deps.check_interpreter(manifest)
+    deps.check_runtime(manifest)
     with ExitStack() as stack:
         from .development_continuity_executor_v71 import _exclusive
         if independent:
@@ -442,7 +494,7 @@ def run_qa(*, repo, state_root, **request):
     """Keep source/authority gate failures durable, including before worker launch."""
     try:
         return _guarded_run_qa(repo=repo, state_root=state_root, **request)
-    except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError, ImportError) as exc:
         result = {"schema_version": 1, "status": "HELD", "reason": type(exc).__name__ + ": " + str(exc),
                   "task": request.get("task"), "source_sha256": request.get("expected_source_sha256"),
                   "processes": [], "independent_acceptance": False, "independent_native_execution": False,
@@ -514,10 +566,18 @@ def supervise(repo, requests, *, state_root, run=run_qa):
     before invoking it and require an attributable native child start.
     Restart reconciles terminal evidence through run_qa instead of relaunching.
     """
-    root = regular(state_root, directory=True)
+    validate_hp_machine()
+    root = validate_state_root(state_root, repo)
     require(type(requests) is list and 0 < len(requests) <= 10, "QA_QUEUE_BOUND")
     ids = [request["task"] for request in requests]
     require(len(set(ids)) == len(ids), "QA_SUCCESSOR_MUST_BE_DISTINCT")
+    # A queue intent is evidence, not permission to mutate a source checkout.
+    # Validate every nested operand before creating even the queue journal.
+    for request in requests:
+        validate_state_root(request["state_root"], repo)
+        validate_scratch_parent(Path(request["scratch_parent"]), Path(repo), Path(request["state_root"]))
+        validate_reviewed_source(Path(repo), request["task"], request["tests"],
+            request["expected_source_sha256"], request.get("base", BASE))
     queue_sha = sha(encode(requests))
     folder = root / ("queue-" + queue_sha[:20])
     if not folder.exists():

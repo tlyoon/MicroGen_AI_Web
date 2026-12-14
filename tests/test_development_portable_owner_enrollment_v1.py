@@ -438,7 +438,8 @@ def test_real_native_process_start_exit_raw_streams_without_wmi(monkeypatch):
     monkeypatch.setattr(subprocess, "run", unavailable_bridge)
     code = "import sys;sys.stdout.buffer.write(b'native-fixture-start\\n');sys.stdout.flush();sys.stdin.buffer.read(1);sys.stderr.buffer.write(b'fixture-stderr\\n');sys.exit(7)"
     with subprocess.Popen([sys.executable, "-I", "-B", "-S", "-c", code],
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          creationflags=subprocess.CREATE_NO_WINDOW) as child:
         try:
             assert child.stdout.readline() == b"native-fixture-start\n"
             with native.kernel.open_process(child.pid) as process:
@@ -583,7 +584,7 @@ def test_actual_redirected_console_cannot_supply_owner_approval():
             "console_approval('a'*64)")
     result = subprocess.run([sys.executable, "-I", "-B", "-S", "-c", code],
                             input=b"APPROVE PORTABLE OWNER READBACK " + b"a" * 64 + b"\n",
-                            capture_output=True, timeout=15)
+                            capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
     assert result.returncode != 0 and b"PORTABLE_NATIVE_CONSOLE_APPROVAL_REQUIRED" in result.stderr
     assert not result.stdout
     print("NATIVE_CONSOLE_REDIRECTION_RECEIPT=" + json.dumps({"exit_code": result.returncode,
@@ -778,3 +779,61 @@ print(json.dumps(dict(qpc=counter.value,qpc_frequency=frequency.value,interrupt_
     assert len(bytes.fromhex(independent["raw"]["90"])) == 32
     assert len(bytes.fromhex(independent["raw"]["3"])) == 48
     print("NATIVE_SEPARATE_TIMER_PROBE=" + json.dumps({"before": before, "independent": independent, "after": after}, sort_keys=True))
+
+
+def standing_approval(observed, binding):
+    p = enrollment.build_proposal(observed, binding, created=T, nonce="1"*64, standing=True)
+    approval, active, original, intent = approval_fixture(p, observed)
+    approval["operation"] = "enroll_standing_identity_readback_only"
+    return p, approval, active, original, intent
+
+
+def test_standing_grant_readback_survives_legacy_two_hour_expiry(observed, binding):
+    p, *args = standing_approval(observed, binding)
+    assert p["expires_100ns"]-T == enrollment.STANDING_MAX_LIFETIME
+    assert p["allowed_operations"] == ["identity_readback"]
+    assert not p["scheduler_activation_authorized"] and not p["model_sends_authorized"]
+    for i in (1, 9, 96, 1000, 2800):
+        current = T + i*900*10000000
+        v = enrollment.validate_enrollment(*args, observed, binding, current)
+        lease = enrollment.lease_expiry(p, v, current)
+        assert current < lease <= min(p["expires_100ns"], current+enrollment.MAX_LIFETIME)
+    current = p["expires_100ns"]-1
+    v = enrollment.validate_enrollment(*args, observed, binding, current)
+    assert enrollment.lease_expiry(p, v, current) == p["expires_100ns"]
+    with pytest.raises(ContinuityHold,match="STALE_OR_CLOCK_ROLLBACK"):
+        enrollment.validate_enrollment(*args, observed, binding, p["expires_100ns"])
+
+
+@pytest.mark.parametrize("fault", ["source","session","boot","sid","scope","old-approval","expiry","lease-hash"])
+def test_standing_grant_rejects_expansion_or_changed_authority(observed,binding,fault):
+    p, *args = standing_approval(observed,binding)
+    current=T+enrollment.MAX_LIFETIME+10
+    if fault=="source": binding["main"]="f"*40
+    if fault=="session": observed["process"]["token"]["session_id"]+=1
+    if fault=="boot": observed["boot"]["boot_time_100ns"]+=1
+    if fault=="sid": observed["process"]["token"]["sid"]="S-1-5-21-11-22-33-1009"
+    if fault=="scope": args[0]["proposal"]["model_sends_authorized"]=True
+    if fault=="old-approval": args[0]["operation"]="enroll_identity_readback_only"
+    if fault=="expiry": args[0]["proposal"]["expires_100ns"]+=1
+    if fault=="lease-hash":
+        v=enrollment.validate_enrollment(*args,observed,binding,current)
+        v["proposal_sha256"]="f"*64
+        with pytest.raises(ContinuityHold,match="VERIFIED_GRANT_REQUIRED"):
+            enrollment.lease_expiry(p,v,current)
+        return
+    with pytest.raises(ContinuityHold):
+        enrollment.validate_enrollment(*args,observed,binding,current)
+
+
+def test_standing_revocation_marker_holds_even_if_malformed(tmp_path):
+    enrollment.require_not_revoked(tmp_path)
+    (tmp_path/enrollment.REVOCATION).write_bytes(b"invalid")
+    with pytest.raises(ContinuityHold,match="GRANT_REVOKED"):
+        enrollment.require_not_revoked(tmp_path)
+
+
+def test_standing_grant_requires_registered_policy(monkeypatch,observed,binding):
+    monkeypatch.setattr(enrollment,"lookup_mechanism",lambda *a:None)
+    with pytest.raises(ContinuityHold,match="STANDING_GRANT_NOT_REGISTERED"):
+        enrollment.build_proposal(observed,binding,created=T,nonce="1"*64,standing=True)

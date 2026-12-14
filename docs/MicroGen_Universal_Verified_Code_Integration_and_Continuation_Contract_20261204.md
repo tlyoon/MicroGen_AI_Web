@@ -1,5 +1,13 @@
 # MicroGen_AI_Web — Universal verified-code integration and autonomous continuation
 
+HP finite L1 integration is specified by `development_specs/hp_protected_integration_v1.json` and
+`docs/HP_Protected_Integration_L1_20261214.md`. The ordinary independent controller can publish the exact raw
+tested tree to an existing PR through a journaled standard fast-forward, then inspect exact CI before the
+independent merge-review boundary. It requires authentic exact-operation authority and original QA custody;
+source-author output is never approval. The MAW peer rule remains in force. No owner alternative is activated.
+L1 may integrate source with L2 absent; merged source, guarded installation, recurrence and actual distinct
+dispatch remain separately witnessed stages.
+
 **Binding amendment v1 — 4 December 2026.** Applies to all ChatGPT conversations, agents, scheduled controllers, repository clones/worktrees, and authorized Windows PCs that develop MicroGen_AI_Web. This policy is repository-wide and persistent across chat sessions; local conversations are not its source of truth.
 
 ## Precedence

@@ -20,8 +20,8 @@ from .recovery_registry import lookup_mechanism
 KIND = "hp_bootstrap_continuation"
 SIGNATURE = "HP_SUPERVISOR_DEPLOYMENT_BLOCKED_BY_ITS_OWN_UNINTEGRATED_REPAIRS"
 MECHANISM = "FINITE_PREINSTALL_QA_PROTECTED_INTEGRATION_AND_SEPARATE_ACTIVATION"
-STAGES = ("SOURCE", "INDEPENDENT_QA", "INTEGRATION_READY", "PR_REVIEW", "EXACT_CI",
-          "PROTECTED_MERGE", "MERGED_FILES", "OWNER_PREPARATION", "ACTIVATION",
+STAGES = ("SOURCE", "INDEPENDENT_QA", "INTEGRATION_READY", "PROMOTE_TESTED_SOURCE", "EXACT_CI", "PR_REVIEW",
+          "PROTECTED_MERGE", "MERGED_FILES", "STAGE_SUCCESSOR", "OWNER_PREPARATION", "ACTIVATION",
           "PERIODIC_WITNESS", "DISTINCT_DISPATCH")
 STATES = {"VERIFIED", "READY", "ENGINEERING_DEFECT", "MISSING_PERMISSION", "PENDING_CI", "UNCERTAIN_EFFECT"}
 
@@ -59,6 +59,20 @@ class Bootstrap:
                     row = result("MISSING_PERMISSION", str(exc))
                 except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
                     row = result("UNCERTAIN_EFFECT", type(exc).__name__ + ": " + str(exc))
+                # L1 returns its own stage. Preserve both coordinates, never
+                # overwrite the actual hold or pass it twice to dict().
+                if "stage" in row:
+                    inner = row["stage"]
+                    from .development_hp_protected_integration_v1 import STAGES as integration_stages
+                    if (stage not in integration_stages or inner not in integration_stages
+                            or row.get("blocked_stage") != inner
+                            or "integration_stage" in row
+                            or lookup_mechanism(KIND, "HP_BOOTSTRAP_NESTED_INTEGRATION_STAGE_COLLISION") !=
+                               "PRESERVE_OUTER_STAGE_AND_INNER_INTEGRATION_STAGE_WITH_DURABLE_HOLD"):
+                        row = result("UNCERTAIN_EFFECT", "HP_BOOTSTRAP_NESTED_STAGE_RECEIPT_INVALID")
+                    else:
+                        row = {k: v for k, v in row.items() if k != "stage"}
+                        row["integration_stage"] = inner
                 rows.append(dict(stage=stage, **row))
                 if row["state"] != "VERIFIED":
                     break
@@ -89,7 +103,8 @@ def owner_preparation(owner, files):
     return dict(home=str(native_home), paths={k: {"path": str(v), "exists": v.exists()} for k, v in operands.items()},
         required_source_files=files,
         enrollment_policy="EXISTING_SIGNED_TWO_HOUR_GRANT_UNMODIFIED",
-        renewal="After expiry/revocation, new boot/session or source: preserve originals, reconcile pending effects; owner prepares and approves a NEW exact-source enrollment and new activation plan. No automatic renewal.",
+        standing_option="EXPLICIT_PREPARE_STANDING_30_DAY_EXACT_RELEASE_READBACK_ONLY_FRESH_TWO_HOUR_LEASE",
+        renewal="Standing option requires exact native owner approval, expires after 30 days, derives fresh capped leases per verified tick. Expiry/revocation or changed boot/session/source holds; no self-renewal or automatic scope expansion.",
         owner_decision="Approve exact protected source installation and private complete Python312 runtime at these fixed operands; then separate native enrollment and register_disabled/enable/start approvals. Decide separately whether to authorize a source-bound standing renewal design and a reviewed launcher entitlement with an actual usage ceiling.",
         launcher="UNPROVISIONED_NO_AVAILABLE_BUDGET_INFERRED", codex_enabled=False,
         permission_changes_authorized=False, preparation_only=True)
@@ -104,12 +119,13 @@ class CandidatePorts:
     """
     mock_effects = False
 
-    def __init__(self, repo, request, frozen, *, execute_qa=False, pr=None, ticket=None):
+    def __init__(self, repo, request, frozen, *, execute_qa=False, pr=None, ticket=None, integration=None):
         self.repo, self.request, self.frozen = repo, request, frozen
         self.execute_qa, self.pr = execute_qa, pr
         self.qa_result = None
         self.pull, self.manifest = None, None
         self.ticket = ticket
+        self.integration_options, self.integration_engine = integration, None
 
     def fetch(self, path):
         from .development_portable_owner_enrollment_v1 import github
@@ -118,6 +134,9 @@ class CandidatePorts:
     def step(self, stage):
         from . import development_portable_owner_enrollment_v1 as enrollment
         from . import development_windows_owner_evidence_v1 as native
+        if self.integration_options is not None and stage in (
+                "PROMOTE_TESTED_SOURCE", "EXACT_CI", "PR_REVIEW", "PROTECTED_MERGE", "MERGED_FILES", "STAGE_SUCCESSOR"):
+            return self.integration_step(stage)
         if stage == "SOURCE":
             binding, patch = qa.source_binding(self.repo)
             require(binding == self.frozen and sha(encode(binding)) == self.request["expected_source_sha256"],
@@ -140,6 +159,9 @@ class CandidatePorts:
             job = Path(self.request["state_root"]) / self.request["task"]
             if (job / "result.json").is_file():
                 value = read_record(job / "result.json")
+                if self.integration_options is not None:
+                    require(sha(regular(job / "result.json").read_bytes()) == self.integration_options["qa_result_sha256"],
+                            "HP_BOOTSTRAP_ORIGINAL_QA_RESULT_PIN_CHANGED")
             elif self.execute_qa:
                 # Normal QA owns claim, bounded recovery and process intents.
                 # Restart enters that original journal, never reruns a child.
@@ -167,9 +189,10 @@ class CandidatePorts:
                     stack.enter_context(native.locked_path(path, owner["sid"], directory=True))
                 for name in value["processes"]:
                     intent = read_record(job / name / "intent.json")
+                    original_owner = native.ordinary_owner(intent["observer"])
                     require(intent["independent_requested"] is True
-                            and native.ordinary_owner(intent["observer"]) == owner,
-                            "HP_BOOTSTRAP_QA_OWNER_OR_BOOT_CHANGED")
+                            and all(original_owner[k] == owner[k] for k in ("sid", "profile", "machine")),
+                            "HP_BOOTSTRAP_ORIGINAL_QA_OWNER_CHANGED")
             self.qa_result = value
             return result("VERIFIED", "NEW_EXACT_SOURCE_QA_NATIVE_START_AND_TERMINAL_VERIFIED",
                           original_sha256=sha(regular(job / "result.json").read_bytes()))
@@ -177,6 +200,19 @@ class CandidatePorts:
             require(self.qa_result is not None, "HP_BOOTSTRAP_QA_REQUIRED")
             return result("VERIFIED", "NARROW_SOURCE_MILESTONE_NO_LIVE_ACTIVATION_PREREQUISITE",
                           dependencies="FROZEN_COMPOSED_SOURCE_AND_NEW_QA_ONLY", deployment_claim=False)
+        if stage == "PROMOTE_TESTED_SOURCE":
+            if self.pr is None:
+                return result("MISSING_PERMISSION", "EXISTING_REVIEWED_PR_AND_PINNED_PROMOTION_OPERANDS_REQUIRED")
+            pull = self.fetch("pulls/" + str(self.pr))
+            try:
+                self.verify_tree(pull["head"]["sha"])
+            except ValueError:
+                return result("READY", "FROZEN_TESTED_SOURCE_NOT_YET_PUBLISHED_TO_EXISTING_PR",
+                    next="Independent controller uses --prior-head, --qa-result-sha256 and a private --state-root; inspect the exact plan, authenticate source review and promotion authority. No unchanged-QA rerun or L2 installation prerequisite.")
+            self.pull = pull
+            return result("VERIFIED", "EXTERNAL_PROMOTION_EXACT_FROZEN_TREE_READBACK")
+        if stage == "STAGE_SUCCESSOR":
+            return result("READY", "PINNED_DISTINCT_REVIEWED_SUCCESSOR_BOUNDARY_REQUIRED", dispatched=False)
         if stage == "PR_REVIEW":
             if self.pr is None:
                 return result("MISSING_PERMISSION", "CONTROLLER_SOURCE_REVIEW_PUSH_AND_PR_REQUIRED",
@@ -303,6 +339,26 @@ class CandidatePorts:
         guard.protected_source(manifest)
         return NativeOwner(installed_home, manifest, guard.exact_source, self.ticket, self.pr)
 
+    def integration_step(self, stage):
+        """Normal L1 path: fixed controller ports, independent of installed L2."""
+        from . import development_hp_protected_integration_v1 as l1
+        from . import development_hp_integration_controller_v1 as controller
+        require(self.pr is not None, "HP_L1_EXISTING_PR_REQUIRED")
+        options = self.integration_options
+        if self.integration_engine is None:
+            root = regular(Path(options["root"]), directory=True)
+            pull = self.fetch("pulls/" + str(self.pr))
+            frozen = controller.candidate(self.repo, self.request, self.frozen, prior_head=options["prior_head"], pr=self.pr,
+                branch=pull["head"]["ref"], qa_result_sha256=options["qa_result_sha256"])
+            ports = controller.NativePorts(self.repo, self.request, self.frozen, root, apply=options["apply"],
+                                            successor=options.get("successor"))
+            self.integration_engine = l1.Integration(root, frozen, ports)
+        out = self.integration_engine.run(until=stage)
+        ports = self.integration_engine.ports
+        if ports.manifest is not None:
+            self.manifest, self.release_proof = ports.manifest, ports.release_proof
+        return {**out, "blocked_stage": out["stage"], "source_milestone_only": True}
+
     def verify_tree(self, head):
         tree = self.fetch("git/trees/" + head + "?recursive=1")
         require(tree.get("truncated") is False, "HP_BOOTSTRAP_TREE_INCOMPLETE")
@@ -335,6 +391,11 @@ def main(argv=None):
     parser.add_argument("--execute-qa", action="store_true")
     parser.add_argument("--pr", type=int)
     parser.add_argument("--ticket", help="Original controller-installed activation ticket, never an approval")
+    parser.add_argument("--prior-head", help="Independently read original existing-PR head; enables pinned L1 inspection")
+    parser.add_argument("--qa-result-sha256", help="External pin of the original accepted independent result; no QA rerun")
+    parser.add_argument("--apply-integration", action="store_true", help="Independent ordinary-owner controller only; requires real exact-operation console decisions")
+    parser.add_argument("--successor", type=Path, help="Immutable reviewed next-task boundary; never dispatch authority")
+    parser.add_argument("--successor-sha256")
     args = parser.parse_args(argv)
     require(os.name == "nt", "HP_BOOTSTRAP_WINDOWS_ONLY")
     from .development_windows_owner_evidence_v1 import machine_name
@@ -349,7 +410,21 @@ def main(argv=None):
     governor = root / "governor"
     governor.mkdir(exist_ok=True)
     observe(state_dir=governor, main_sha=request["base"], summary={"status": "HP_FINITE_BOOTSTRAP", "provider_sends": 0, "student_publication_authorized": False})
-    ports = CandidatePorts(repo, request, read_record(args.source), execute_qa=args.execute_qa, pr=args.pr, ticket=args.ticket)
+    integration = None
+    if any((args.prior_head, args.qa_result_sha256, args.apply_integration, args.successor, args.successor_sha256)):
+        require(args.pr is not None and type(args.prior_head) is str and __import__("re").fullmatch(r"[a-f0-9]{40}", args.prior_head)
+                and type(args.qa_result_sha256) is str and qa.SHA.fullmatch(args.qa_result_sha256), "HP_L1_EXPLICIT_ORIGINAL_PR_AND_QA_PINS_REQUIRED")
+        successor = None
+        if args.successor is not None:
+            require(sha(regular(args.successor.absolute()).read_bytes()) == args.successor_sha256, "HP_L1_SUCCESSOR_INPUT_CHANGED")
+            successor = read_record(args.successor.absolute())
+        else:
+            require(args.successor_sha256 is None, "HP_L1_SUCCESSOR_INPUT_MISSING")
+        integration_root = root / "protected-integration"
+        integration_root.mkdir(exist_ok=True)
+        integration = dict(root=str(integration_root), prior_head=args.prior_head, qa_result_sha256=args.qa_result_sha256,
+                           apply=args.apply_integration, successor=successor)
+    ports = CandidatePorts(repo, request, read_record(args.source), execute_qa=args.execute_qa, pr=args.pr, ticket=args.ticket, integration=integration)
     output = Bootstrap(root, ports, dict(task=request["task"], request_sha256=sha(raw), source_sha256=sha(frozen))).run()
     print(json.dumps(output, sort_keys=True))
     return 0 if output["cycle_closed"] else 2

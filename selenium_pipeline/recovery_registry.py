@@ -14,6 +14,10 @@ import re
 REGISTRY_PATH = Path(__file__).resolve().parent / "recovery_registry_v1.json"
 _STATUS = "MICROGEN_EXECUTABLE_RECOVERY_REGISTRY_V1"
 _HANDLERS = {
+    "hp_protected_integration": "NORMAL_HP_FINITE_AUTHENTICATED_PROTECTED_INTEGRATION",
+    "codex_quota_resume_recovery": "NORMAL_SOURCE_BOUND_CODEX_QUOTA_RECOVERY",
+    "windows_author_test_process_scope": "TEST_ONLY_PRE_POPEN_ARGV_SCOPE_GUARD",
+    "hosted_windows_test_fixture": "TEST_ONLY_SCOPED_HP_FIXTURE_OBSERVATION",
     "selection_action": "NORMAL_SOURCE_BOUND_G2_SUPERVISOR_AND_QUEUE",
     "source_review_claim": "NORMAL_ORIGINAL_G2_HISTORICAL_CLAIM_PREVENT_NEW_SEND",
     "supervisor_status": "NORMAL_SOURCE_BOUND_G2_SUPERVISOR_AND_QUEUE",

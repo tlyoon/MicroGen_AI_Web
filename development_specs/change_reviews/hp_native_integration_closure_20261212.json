@@ -1,10 +1,34 @@
 {
   "schema_version": 1,
   "kind": "blocker_repair",
-  "summary": "Compose preserved HP native work with typed pytest 9.2 primary/subtest evidence and a finite preinstallation bootstrap. Independent exact-source QA and protected integration precede separate owner deployment/activation gates. Add bounded native launcher protocol with real entitlement/usage/claim/process ports; leave live capability and content disabled.",
-  "independent_test": "tests/test_development_hp_bootstrap_continuation_v1.py",
+  "summary": "Preserve the complete 823-pass HP candidate. Add finite authenticated L1 raw-tested-tree promotion to existing PR before CI and peer merge review, no-replay intents, protected readback and distinct staged successor. Reuse original QA and Git/CI mechanisms. Owner alternatives remain unadopted. Source author cannot publish, merge, approve or activate. Prior incident and all prior repair evidence remain preserved.",
+  "independent_test": "tests/test_development_hp_protected_integration_v1.py",
   "reviewed_base": "39464e71e9b9cd4ed76e46b9a0f39d580d42002d",
-  "task_claim": "hp-bootstrap-cycle-closure-20261212a",
+  "task_claim": "hp-protected-integration-autonomous-closure-20261214a",
+  "prior_author_task_claim_preserved": "hp-systematic-windows-ci-isolation-audit-20261213a",
+  "predecessor_review_sha256": "48d0a72cce7a8c578d77c6865275cd663c693bbdc9a1e5c778a49ee8245b873b",
+  "protected_integration_continuation": {
+    "prior_source_sha256": "0bb8247bc9250ad5abbe182afd6419d33be81f0ddc520d76094f24da27960ce4",
+    "prior_patch_sha256": "7bbccbaf7d3f7aff1203d37136db552035bd94ae6544fed77130dd4dfe65bf2e",
+    "prior_qa_result_sha256": "2c36be9052c82384027ae03b6725f3f971f899b7da41d96716575281314caa51",
+    "historical_reuse": [
+      "verified_git_integration_v1 advertised-head fast-forward",
+      "development_ci_gated_merge_v1",
+      "development_zenbook_owner_executor_v1 original CI checkout-base and release verification",
+      "development_five_gates_v1 immutable handoff",
+      "development_hp_independent_qa_v1 original native result verification"
+    ],
+    "sensitive_paths_require_external_review": [
+      "review selection",
+      "native console authority",
+      "Git publication",
+      "universal admission"
+    ],
+    "owner_alternative_adopted": false,
+    "independent_acceptance": false,
+    "live_mutations_performed": false
+  },
+  "prior_task_claim_preserved": "hp-bootstrap-cycle-closure-20261212a",
   "composed_original_task": "hp-native-integration-closure-20261212a",
   "composed_original_source_sha256": "7b8405d3b6c4630c63cfc3033af3e2dda9951ab4b4a2e986074e97b783a739bb",
   "composed_original_patch_sha256": "fa4a7ca9a0d7cadc1a83f26ba5a7d389a19fb2a10848f58fc41a6bc516d122bd",
@@ -41,16 +65,31 @@
     "HP_FINITE_BOOTSTRAP_CONTINUATION_20261212",
     "HP_BOUNDED_NATIVE_LAUNCHER_20261212",
     "HP_CLEAN_WINDOWS_CI_FIXTURE_PARENT_20261213",
-    "HP_HOSTED_CI_AMBIENT_IMPORT_ISOLATION_20261213"
+    "HP_HOSTED_CI_AMBIENT_IMPORT_ISOLATION_20261213",
+    "HP_HOSTED_WINDOWS_FIXTURE_OBSERVATION_20261213",
+    "HP_QA_STATE_SCOPE_PREFLIGHT_20261213",
+    "HP_SCOPED_TEST_CATALOG_PIN_20261213",
+    "HP_AUTHOR_PRE_POPEN_SCOPE_20261213",
+    "HP_EXPLICIT_LF_GIT_FIXTURE_20261213",
+    "HP_REVIEWED_QA_PRECLAIM_20261214",
+    "HP_NATIVE_POWERSHELL_FIXTURE_COMMAND_20261214",
+    "SOURCE_BOUND_CODEX_QUOTA_RESUME_20261214",
+    "CODEX_OBSERVED_LIVE_RATE_LIMIT_SCHEMA_20261214",
+    "HP_NATIVE_QA_HISTORICAL_DEADLINE_REUSE_20261214",
+    "PORTABLE_STANDING_READBACK_LEASE_20261214",
+    "HP_CI_FOLLOWUP_NORMALIZED_NOOP_FIXTURE_20261214",
+    "HP_L1_EXACT_TESTED_PR_PROMOTION_20261214",
+    "HP_UNIVERSAL_CONTRACT_FIXTURE_CLOSURE_20261214",
+    "HP_BOOTSTRAP_NESTED_STAGE_RECEIPT_20261214"
   ],
   "historical_reuse": "Preserve the original composition, claims, six appended rules, private QA failures and successful 18-wheel preflight. Reuse native token/image/time/exit queries, original-effect no-replay and PR773 approvals. Loader GUID plus class-3 time is insufficient for a drift exception; require in-memory retained object proof. Preserve the original terminal-complete 483+16 QA hold. Reuse normal native QA, exact-head merge inspect/gate, release_receipt merged-tree/CI verification and installed native activation guards; no synthetic independent approval.",
-  "fault_injection": "All prior composition tests plus real retained child/controller objects, observed +/-33405 units and clock shifts, raw ABI/boot GUID/firmware/method changes, monotonic reset, PID/creation/image/token/handle drift, copied/reopened/lost binding, real exit, stale/tampered receipts, nested controller markers before claim/child, root/descendant ACL attacks and fixed HP layout. Separate isolated native timer probe; all 18 regression modules. Real 6+2+8 typed subtests pass/fail/skip/xfail/repeated contexts and duplicate hooks; missing/duplicate/extra phases, unsupported runtime and transcript tamper. Finite bootstrap restart across engineering/permission/CI/uncertain gates; actual fixture worker start/terminal, mocked Scheduler/owner transitions, healthy 96 checks zero provider calls, stale main, unknown worker, allowance/entitlement/claim/ack faults.",
-  "safety": "Source-only isolated HP author work. No author commit/push/PR/merge, ACL or credential changes, production Scheduler operations, paid provider, content generation, other PC or publication. Native activation needs genuine exact-plan owner approvals.",
+  "fault_injection": "All prior composition tests plus real retained child/controller objects, observed +/-33405 units and clock shifts, raw ABI/boot GUID/firmware/method changes, monotonic reset, PID/creation/image/token/handle drift, copied/reopened/lost binding, real exit, stale/tampered receipts, nested controller markers before claim/child, root/descendant ACL attacks and fixed HP layout. Separate isolated native timer probe; all 18 regression modules. Real 6+2+8 typed subtests pass/fail/skip/xfail/repeated contexts and duplicate hooks; missing/duplicate/extra phases, unsupported runtime and transcript tamper. Finite bootstrap restart across engineering/permission/CI/uncertain gates; actual fixture worker start/terminal, mocked Scheduler/owner transitions, healthy 96 checks zero provider calls, stale main, unknown worker, allowance/entitlement/claim/ack faults. Hosted/non-HP machine observations; permitted/denied real token validation with no live claim; same/ancestor/descendant state and nested scratch before queue journal; catalog normal/exception teardown; absent/true/false autocrlf plus real whitespace rejection; None/explicit executable and cmd/node forms before mocked Windows CreateProcess. Six invalid task/source/test/interpreter/runtime inputs rejected before any owner/claim port, plus non-HP queue before journal. Three CLI queue requests carry complete fixture operands and remain holds. Native retained fixture command verifies bytes and exact path context, real denial, loader drift and nested-command rejection. Quota stdio native APIs/Popen mocked before entry, missing/invalid/error RPC, exhausted/returned allowance, active/unknown worker, source/policy/session/claim drift, expired/revoked authority, uncertain launch/start, original resume terminal and restart without a second claim/send.",
+  "safety": "Source-only HP author task, no commit/push/PR/merge or credential/ACL/owner/Scheduler/runtime activation. Initial full test harness violated scope by launching three native Codex CLI probes and two PDFLaTeX processes; explicit incident preserved below. No model send or successful PDF compilation is evidenced. No prohibited executable retry; subsequent tests use proved pre-Popen guard.",
   "limitations": "Author native fixtures are not independent approval or production deployment. Current reviewed JSON remains codex_enabled=false; actual native launcher entitlement/usage and complete private Python runtime are unprovisioned. Existing signed two-hour enrollment unchanged. Owner must decide exact source/runtime setup and native operations; renewal requires a new real owner decision after expiry/revocation/identity/source change. Finite source milestone can be protected-integrated before its own live activation. Controller owns independent QA/review/CI/merge/guarded setup/900-second production witness and distinct authorized worker dispatch.",
   "independent_handoff": {
-    "task": "hp-bootstrap-cycle-closure-independent-20261212a",
+    "task": "hp-systematic-windows-ci-independent-20261213a",
     "entrypoint": "scripts/Run-HPIndependentQA.py",
-    "request": "New frozen exact source, all 18 original modules plus new bootstrap module, existing verified ordinary-owner state, separate scratch, target null, original pinned 18-wheel wheelhouse, allow_public=false. New atomic claim and actual start/terminal required. Old HELD receipt unchanged.",
+    "request": "New frozen exact source and distinct independent task hp-systematic-windows-ci-independent-20261213a. Preserve all prior nineteen modules, isolation/autonomous-loop/two Git fixture modules, add quota recovery module: 24 total. Author stages only. Existing private ordinary-owner state, separate scratch, target null, original 18-wheel wheelhouse and allow_public=false; controller verifies claim, real start and terminal.",
     "required_after_qa": "Independent source review, both exact-head/current-base protected Windows CI jobs, controller merge, guarded profile-local installation and separate exact-plan owner approvals. Witness actual 900-second checks, recovery, native starts/terminals and distinct successor before deployment claims.",
     "bootstrap": "scripts/Continue-HPBootstrap.py --execute-qa with frozen source/request SHA operands emitted by verifier. Ordinary owner existing interpreter; no future supervisor install dependency. Controller owns source review/push/PR/exact-head-base CI/protected merge."
   },
@@ -102,6 +141,63 @@
     "new_independent_qa_required": true,
     "original_evidence_preserved": true
   },
+  "systematic_hosted_fixture_repair": {
+    "original_run": 49057165191,
+    "original_job": 150899939515,
+    "original_head": "c5a971e029e3ea37d96338fd3139a4fe3b425809",
+    "original_source_sha256": "f30dea3e4f72983125f1528fdc8d6ef43ceb179064438cf0580c17157b083ed0",
+    "original_patch_sha256": "6605d5b1e41b43b2bfa898094d7702a0725473309d7b696592e24031d697ffe5",
+    "hosted_result_preserved": "772 passed, 42 skipped, 1 failure, 6 subtests; QA_HP_WINDOWS_ONLY before intended scratch rejection",
+    "author_reproduction": "Unchanged original candidate under scoped hosted observations: all three marker cases and four native COM operations failed. Additional COM failure was HP_LAYOUT_MACHINE_REQUIRED.",
+    "handler": "tests/hp_ci_fixture_support_v1.py; test imports only; no production observation or guard change",
+    "coverage": "Explicit fixture identity; real non-HP rejection; real token validator permitted/denied cases; native PowerShell ordinary/elevated/session0/SID/profile/non-HP checks with zero fake effects on denial; clean environment parent and native child import/env/cwd isolation.",
+    "audit": "Every Python file in tests and selenium_pipeline/tests parsed and byte-hashed; all run_qa/native callers reviewed. Audit scope and unresolved dependencies documented in docs/HP_Systematic_Windows_CI_Isolation_Audit_20261213.md.",
+    "independent_qa_performed_by_author": false,
+    "prior_twelve_rules_preserved": true,
+    "production_guard_relaxed": false,
+    "blanket_skip_or_xfail_added": false,
+    "additional_repairs": {
+      "qa_scope": "Read-only source/state disjoint preflight before owner/claim, and every queued state/scratch checked before queue journals.",
+      "catalog": "Three unscoped fixture assignments replaced with pytest monkeypatch; normal and exceptional teardown restore original module pin.",
+      "newlines": "46 explicit-LF text fixture writes in two real Git integrator modules. No production whitespace rule or Git configuration change.",
+      "author_process_scope": "Actual argv and optional executable checked before native Popen; nine mocked native-creation rejection forms and harmless hidden Python probe."
+    },
+    "source_bound_red_evidence": [
+      {
+        "label": "baseline-hosted-v2",
+        "result": "7 failed",
+        "source": "f30dea3e4f72983125f1528fdc8d6ef43ceb179064438cf0580c17157b083ed0"
+      },
+      {
+        "label": "queue-guard-red-v2",
+        "result": "2 failed",
+        "source": "2e52eca825839682e1d60e54c62eb31a7514fc885f2d7533d3abfabc4cc9c5d5"
+      },
+      {
+        "label": "catalog-pin-red",
+        "result": "1 passed, 1 failed",
+        "source": "2e52eca825839682e1d60e54c62eb31a7514fc885f2d7533d3abfabc4cc9c5d5"
+      },
+      {
+        "label": "queue-scratch-red",
+        "result": "1 failed",
+        "source": "97562471e778d08ea9a84861fcb8167f173520abcc22d48c450307b6acd7ee3f"
+      }
+    ],
+    "intermediate_full_author_result": {
+      "source_sha256": "2e52eca825839682e1d60e54c62eb31a7514fc885f2d7533d3abfabc4cc9c5d5",
+      "passed": 3083,
+      "failed": 91,
+      "errors": 56,
+      "skipped": 113,
+      "subtests_passed": 50,
+      "bounded_seconds": 2700,
+      "maxfail": 0,
+      "status": "FAILED_AUTHOR_EVIDENCE_NOT_ACCEPTANCE",
+      "raw_stdout_sha256": "bf2f0e27c02dfae62a37d9c1de840ec6b85a2f37a8ecf780f609527fbf714aad",
+      "raw_junit_sha256": "109687292432d1dca9923a5face11e5199d003d7172d85cf4bc5910bee14be41"
+    }
+  },
   "ambient_import_isolation_repair": {
     "original_run": 49054154223,
     "original_job": 150889972848,
@@ -111,5 +207,120 @@
     "regression": "tests/test_development_hp_independent_qa_v1.py::test_native_missing_module_collection_is_definite",
     "original_evidence_preserved": true,
     "new_independent_qa_required": true
+  },
+  "author_scope_incident": {
+    "sha256": "c1fd6d5427af9ed57d97b901058277758d9cb72fa6f23de95ccb8a6f6c207f2a",
+    "native_codex_cli_probes": 3,
+    "pdflatex_launches": 2,
+    "user_limits_violated": true,
+    "new_model_send_evidenced": false,
+    "successful_pdf_compilation_evidenced": false,
+    "cause": "Windows subprocess audit executable argument None bypassed original author denylist.",
+    "codex_gates": "One version gate and two bundled-catalog gates failed before auth/server/exec/model sends.",
+    "pdflatex_gates": "Both failed fresh MiKTeX setup with access denied; no PDF in retained legacy fixture.",
+    "corrective_proof_sha256": "e9c99a6094553e17f919acd912ed3273857d1f2c2ecfa83e2196b3179ca4849c",
+    "subsequent_author_runner": "Test-only pre-Popen scope handler, no native prohibited retry; blocked tests remain failures.",
+    "raw_originals_external_unchanged": true
+  },
+  "systematic_author_gaps": [
+    "Restricted token cannot stat private G drive originals; no privilege or ACL change.",
+    "jsonschema absent from available offline runtime; python-docx only in user site excluded by isolated Python.",
+    "Selected nine retained PowerShell fixture commands repaired without policy changes; unreviewed other -File/native paths remain constrained by genuine host policy and permissions.",
+    "One daemon CIM ownership attestation failed under restricted token; preserve diagnostic uncertainty.",
+    "Local broad media/SDK versions differ from hosted image; floating CI dependencies and next Windows image still require real CI.",
+    "All final-source actual counts and source bindings are external in immutable author handoff, not independent acceptance.",
+    "Read-only quota protocol and resume exercised only through mocked native/protocol ports. Live exact CLI schema, entitlement and enrolled original-evidence ports remain controller verification; author ran no actual probe or resume.",
+    "Broad suite on newest source is held because arbitrary nested-process safety is unproven; original failed complete attempt and all original raw records are retained."
+  ],
+  "resumed_author_repair": {
+    "prior23_analysis_sha256": "1aba3910661f9aacffbdc464a04f4b386b738978e669eb8b98dd2c8026b3420e",
+    "prior23_actual": "700 passed,12 failed,1 skipped,16 subtests; source 810d089c8b9d08d694903fbdb4e5339e5406fae8fd234c7f6d39c1b465273c17; not accepted",
+    "resume_source_sha256": "14de6b0ba6aebfc0df2fde4b78c8426f4ccc3c014f081cf9de22de60ee2d5651",
+    "resume_patch_sha256": "7040633e37989041c7de404ca8f8aedf8fe324addbcb66faed178e6a07118f34",
+    "read_provenance_sha256": "2cb88471037e9bad70537f9aba3fd1eaf66f3a466f457ed3d481368fc7da8d00",
+    "guard_order": "Real HP guard before queue mutation; reviewed task/test/source and actual interpreter/runtime before native owner/claim in run_qa. All nested queue layout/source checks before any journal. Child repeats source/runtime checks.",
+    "powershell": "Nine original -File fixtures blocked by ambient script-file policy. Same retained fixture bytes, real PowerShell command, same PSScriptRoot/PSCommandPath, fixed fake native ports, no ExecutionPolicy flag or policy change. Large fixture command reads only its exact SHA-checked test body. All nine plus path/hash/native-denial and quoted-operand tests passed in source-bound resume-powershell-v3 (11 tests).",
+    "scope": "Updated pretest proof checks 13 pre-Popen and nine direct native-boundary blocked forms; native quota stdio is mocked before entry. Current selected fixture coverage is not a sandbox proof for arbitrary descendant code. No new broad-suite execution without that proof.",
+    "quota_recovery": {
+      "entrypoint": "BoundedLauncher.recover_quota -> development_codex_quota_recovery_v1.QuotaResumeRecovery",
+      "native_budget_protocol": "Pinned approved direct codex.exe app-server --listen stdio://; initialize/initialized/account/rateLimits/read only; bounded, headless, suspended-until-contained single-process job. Typed receipt excludes identifiers, balances and secrets.",
+      "resume": "Explicit independently verified original authority/task/session/source/policies/definite quota terminal/existing claim. Fresh ordinary allowance, no paid/reset-credit admission. One durable intent, exact direct exe argv/readback; unknown launch never replayed, terminal restart never sends again.",
+      "native_ports_enrolled": false,
+      "live_automation_modified": false,
+      "actual_cli_probe_by_resumed_author": false,
+      "authority_boundary": "Source handler is separate from conditional tick REPAIR (which must remain zero-model). Existing installed ports do not enroll quota recovery; missing ports return HELD. Controller must independently review/enroll fixed native ports after protected integration. No JSON/timestamp/registry entry grants model-send authority."
+    },
+    "machine_independence": {
+      "state": "OWNER_APPROVED_PENDING_COMPATIBLE_SOURCE_IMPLEMENTATION",
+      "next_milestone": "MAW_MACHINE_INDEPENDENT_CORE_AND_CAPABILITY_ADAPTERS",
+      "circular_prerequisite": false,
+      "other_pc_authorized": false
+    },
+    "new_independent_qa_performed": false,
+    "remote_mutation": false,
+    "live_changes": false,
+    "actual_final_results": "External immutable final source-bound handoff. Intermediate local results must never be relabeled as final source, hosted CI or independent acceptance."
+  },
+  "live_quota_schema_repair": {
+    "prior_exact_source": "0f56d6acc4553cd5c0c06ffb3377997d23ba73b6d8fa2c472bc604bb7dcfd5ea",
+    "original_private_rate_limit_receipt_sha256": "74cdc3ce070bec3bc4bdd40303675fb4e15595d3e984d3ea955e5684746382a2",
+    "defect": "QUOTA_RESPONSE_SCHEMA_UNKNOWN on original actual Codex account/rateLimits/read output; bucket spendControlReached previously ignored.",
+    "repair": "Recognize witnessed account metadata only, discard identity and balances, require explicit ordinary allowance and boolean spend control on known live schema, hold individual limit/unknown controls/metadata/conflicts. No native ports enrollment or new model request.",
+    "verification_test": "tests/test_development_codex_quota_recovery_v1.py::test_observed_live_account_schema_admits_ordinary_allowance_without_identity",
+    "original_response_preserved": true
+  },
+  "native_qa_deadline_recovery": {
+    "prior_exact_source": "2d8e031c9ba3d310bdd40b399c41f719099d17476c10b991b6113bb3128bedd2",
+    "original_terminal_sha256": "5f5a13fcc4bf9beef6112446be7b70e59b1f300c4224241a5b7d87f7d45b5df5",
+    "original_result_sha256": "307a1066add91e790fa77c68669036175a0acf676105e53235d504679aa55bce",
+    "defect": "Native QA hardcoded 600-second timeout for all modes; expanded suite terminated before report. Not a boot-identity failure.",
+    "historical_reuse": "V71_LONG_OFFLINE_QUEUE_TIMEOUT_RECOVERY",
+    "repair": "Registry-backed finite 2400-second pytest wait; preserve probe/pip 600 and native containment, pin new deadline in original intent and terminal, classify original timeout as uncertain/no replay.",
+    "verification_test": "tests/test_development_hp_independent_qa_v1.py::test_native_qa_reuses_historical_bounded_deadline_before_dispatch",
+    "prior_original_preserved": true,
+    "not_independent_acceptance": true
+  },
+  "standing_owner_readback_candidate": {
+    "predecessor_source": "799189a1323ff679637dcacc3f895e18751da949f1eeb29bdcfcc4ad46c9ea77",
+    "proposed_duration_days": 30,
+    "local_lease_max_seconds": 7200,
+    "scope": "Identity readback only, explicit exact-source native owner approval. Does not authorize activation, Codex, content, publication or transfer.",
+    "revocation": "Owner-private enrollment.revoked.json marker denies future checks, retained. No automatic removal.",
+    "limitations": "Same boot/session/source only. Renewal across protected releases and durable worker lane for 14-minute tick vs 2400-second QA need distinct reviewed implementation. No deployment or approval implied.",
+    "verification_test": "tests/test_development_portable_owner_enrollment_v1.py::test_standing_grant_readback_survives_legacy_two_hour_expiry"
+  },
+  "ci_followup_normalized_noop_fixture": {
+    "original_journal_sha256": "5d54d40860e9f664164d8aef126b2eeb20ccc7c02f545fcaf8aa0ca41318f8fc",
+    "predecessor_source": "258cb9c7415877d44afadd00a48ae7da42e19fe45e34cac44967b25d99f1be54",
+    "prior_failed_source": "799189a1323ff679637dcacc3f895e18751da949f1eeb29bdcfcc4ad46c9ea77",
+    "repair": "Genuine second source change under both local autocrlf modes; no production guard change.",
+    "verification_test": "tests/test_yoga6_v7_ci_followup.py::test_failed_followup_gets_distinct_task_then_verified_merge_rolls_over"
+  },
+  "activation_fixture_repair": {
+    "prior_source_sha256": "a2ea448adc218addc2cf5f904b94355d2b949bf680de1cbc917dd2d346c7bbe2",
+    "prior_result_sha256": "f60751f7136bdcdd69405325b3083bec6366d454143177e99ef44da1557f78b0",
+    "prior_qa": "3 failed, 890 passed, 73 subtests passed",
+    "reason": "LEGACY_CONTRACT_FIXTURE_MISSING_REQUIRED_L1_POLICY",
+    "production_policy_unchanged": true,
+    "fixture_inventory_shared": true,
+    "independent_acceptance": false
+  },
+  "actual_activation_preflight_repair": {
+    "prior_source_sha256": "19d9bf1ac644f704bae721286d0e07540611c5571f5831f87df65a3e0333f82b",
+    "prior_qa_result_sha256": "bef49d47277b24975237c5ab852398742f4f321007d93ddb779a96ba37aa29fd",
+    "prior_qa": "894 passed 73 subtests",
+    "original_source_review_hold": "C:\\Users\\tlyoo\\MicroGen_HP_Independent_QA_20261212\\state\\bootstrap-activation-fixture-20261214a\\protected-integration\\handoff_034eace0ec7d32800ab68186141315ae175824caa64aa0b2d7cf24cc5008c2ea.json",
+    "reason": "HP_BOOTSTRAP_NESTED_INTEGRATION_STAGE_COLLISION",
+    "permission_gate_preserved": true,
+    "independent_acceptance": false
+  },
+  "activation_registry_preflight": {
+    "failed_unmerged_source": "b4d4b83c3fb72e73be4c0eb33802cdbb719df7e813e8d83c13e77730cd0e2652",
+    "held_receipt_sha256": "ce43755ef5702906a000c1a3295aaede3cafd55676b7431e65b2c649cc08a855",
+    "no_worker_started": true,
+    "corrected_handler": "NORMAL_HP_FINITE_PREINSTALL_BOOTSTRAP",
+    "runtime_schema_validation_before_pin_sync": true,
+    "prior_894_pass_source_preserved": true,
+    "independent_acceptance": false
   }
 }

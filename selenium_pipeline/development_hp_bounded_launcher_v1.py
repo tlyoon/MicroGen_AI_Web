@@ -22,6 +22,23 @@ class BoundedLauncher:
         require(lookup_mechanism(KIND, SIGNATURE) == MECHANISM, "HP_NATIVE_LAUNCHER_NOT_REGISTERED")
         self.root, self.ports = regular(Path(root), directory=True), ports
 
+    def recover_quota(self, original):
+        """Explicit same-task recovery, separate from distinct creative admission.
+
+        Existing installed ports do not supply this capability. Missing ports
+        hold; neither a tick nor JSON can enroll or authorize them. A reviewed
+        controller must bind independent original-evidence and native stdio/
+        resume ports, counting a resume as a model invocation under its quota.
+        """
+        from .development_codex_quota_recovery_v1 import QuotaResumeRecovery
+        names = ("verify_original", "verify_authority", "verify_state_root", "worktree",
+                 "reconcile", "resume_argv", "read_budget", "verify_budget", "now",
+                 "launch_resume", "original_resume", "verify_resume")
+        if not all(callable(getattr(self.ports, name, None)) for name in names):
+            return dict(status="HELD", reason="HP_QUOTA_RECOVERY_NATIVE_PORTS_NOT_ENROLLED",
+                        model_requests=0, independent_acceptance=False)
+        return QuotaResumeRecovery(self.root, self.ports).run(original)
+
     def run(self, snapshot):
         with lock(self.root):
             # Healthy checks, local stages and registered repairs terminate here
@@ -97,6 +114,7 @@ class BoundedLauncher:
 
 def capability_status():
     return dict(state="MISSING_PERMISSION", codex_enabled=False, launcher_provisioned=False,
+                quota_recovery_provisioned=False,
                 actual_usage_allowance=None, reason="HP_REVIEWED_NATIVE_LAUNCHER_AND_ENTITLEMENT_NOT_PROVISIONED",
                 next="Owner decides exact source/task purpose, executable, finite usage ceiling, expiry and revocation. Independent reviewer verifies fixed native ports before protected release and new guarded approval.")
 

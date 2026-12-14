@@ -23,6 +23,7 @@ from selenium_pipeline import development_hp_independent_qa_v1 as qa
 from selenium_pipeline import development_hp_qa_dependencies_v1 as deps
 from selenium_pipeline import development_hp_qa_process_v1 as proc
 from selenium_pipeline.development_five_gates_v1 import ContinuityHold
+from tests.hp_ci_fixture_support_v1 import hp_machine
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,8 +91,14 @@ def fresh_fixture_root(localappdata):
     return Path(tempfile.mkdtemp(prefix="iqt-", dir=localappdata))
 
 
+def fixture_parent():
+    # Restricted child environments may omit LOCALAPPDATA. Never depend on an
+    # installed application's directory or create production state here.
+    return Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir())
+
+
 def test_clean_windows_fixture_root_without_installed_application():
-    clean = Path(tempfile.mkdtemp(prefix="maw-ci-clean-", dir=os.environ["LOCALAPPDATA"]))
+    clean = Path(tempfile.mkdtemp(prefix="maw-ci-clean-", dir=fixture_parent()))
     legacy = clean / "BrilliantContentGenerator/runs/iqt-04ef3b73"
     with pytest.raises(FileNotFoundError):
         legacy.mkdir()
@@ -104,7 +111,7 @@ def test_clean_windows_fixture_root_without_installed_application():
 @pytest.fixture
 def lane():
     # Short fresh scratch, outside all checkouts and original incident directories.
-    root = fresh_fixture_root(Path(os.environ["LOCALAPPDATA"]))
+    root = fresh_fixture_root(fixture_parent())
     repo, state, pool = [root / name for name in ("r", "s", "t")]
     for path in (repo, state, pool, repo / "tests", repo / "selenium_pipeline"):
         path.mkdir()
@@ -143,6 +150,15 @@ def run(lane, **kwargs):
 def rebind(lane):
     args, _, _ = lane
     args["expected_source_sha256"] = proc.sha(proc.encode(args["source_reader"](args["repo"])[0]))
+
+
+def public_request(lane, *, task=None):
+    """Complete fixture request; no executable or source-reader capability in JSON."""
+    args, _, _ = lane
+    value = {key: str(item) if isinstance(item, Path) else item for key, item in args.items()
+             if key not in ("repo", "manifest", "executable", "source_reader")}
+    if task is not None: value["task"] = task
+    return value
 
 
 def test_real_windows_argv_round_trip_and_basetemp_recovery(lane, monkeypatch):
@@ -353,19 +369,22 @@ def test_unsafe_relative_reused_and_checkout_scratch_rejected(lane):
             qa.test_paths(args["repo"], [test])
 
 
-def test_normal_queue_dispatches_distinct_native_successor_same_run_and_restart(lane):
+def test_normal_queue_dispatches_distinct_native_successor_same_run_and_restart(lane, monkeypatch):
     args, _, root = lane
     public = {k: str(v) if isinstance(v, Path) else v for k, v in args.items()
               if k not in ("manifest", "executable", "source_reader", "repo")}
     requests = [public, {**public, "task": "fixture-hp-qa-b"}]
+    monkeypatch.setattr(qa, "source_binding", args["source_reader"])
     def fixture_run(repo, **request):
         return qa._run_job(**{**args, **request, "repo": repo})
-    summary = qa.supervise(args["repo"], requests, state_root=args["state_root"], run=fixture_run)
+    with hp_machine(monkeypatch):
+        summary = qa.supervise(args["repo"], requests, state_root=args["state_root"], run=fixture_run)
     assert summary["next_distinct_task_started"] is True
     assert [r["status"] for r in summary["results"]] == ["PASSED", "PASSED"]
     assert summary["results"][0]["actual_process_starts"][0]["pid"] != summary["results"][1]["actual_process_starts"][0]["pid"]
-    assert qa.supervise(args["repo"], requests, state_root=args["state_root"], run=fixture_run) == summary
-    with pytest.raises(ContinuityHold, match="DISTINCT"):
+    with hp_machine(monkeypatch):
+        assert qa.supervise(args["repo"], requests, state_root=args["state_root"], run=fixture_run) == summary
+    with hp_machine(monkeypatch), pytest.raises(ContinuityHold, match="DISTINCT"):
         qa.supervise(args["repo"], [public, public], state_root=args["state_root"], run=fixture_run)
 
 
@@ -468,6 +487,7 @@ def test_real_native_timeout_preserves_streams_and_uncertain_terminal(lane):
     result = proc.execute([sys.executable, "-I", "-B", "-c", "import time;print('started',flush=True);time.sleep(20)"],
                           cwd=args["repo"], folder=folder, timeout=1)
     assert result["status"] == "UNCERTAIN" and result["error"]["type"] == "TimeoutExpired"
+    assert result["timeout_seconds"] == proc.read_record(folder / "intent.json")["timeout_seconds"] == 1
     assert (folder / "stdout.raw").read_bytes().strip() == b"started"
     with pytest.raises(ContinuityHold, match="UNCERTAIN"):
         qa.verify_process(folder)
@@ -558,35 +578,40 @@ def test_real_main_entrypoint_dispatches_queue_and_reconciles_restart(lane, monk
     args, _, root = lane
     requests = []
     for task in ("fixture-main-qa-a", "fixture-main-qa-b"):
-        requests.append({"state_root": str(args["state_root"]), "task": task})
+        requests.append(public_request(lane, task=task))
     raw = proc.encode({"state_root": str(args["state_root"]), "requests": requests})
     path = root / "reviewed-fixture-request.json"
     path.write_bytes(raw)
     # Replace only source/owner admission with the isolated fixture binding.
     # main, supervise, run_qa, child dispatch and native exit evidence are real.
-    def fixture_admission(repo, state_root, task):
-        return qa._run_job(**{**args, "repo": repo, "state_root": state_root, "task": task})
+    def fixture_admission(repo, **request):
+        return qa._run_job(**{**args, **request, "repo": repo, "independent": False, "runner": execute_fixture})
     monkeypatch.setattr(qa, "_guarded_run_qa", fixture_admission)
+    monkeypatch.setattr(qa, "source_binding", args["source_reader"])
     argv = ["--repo", str(args["repo"]), "--request", str(path), "--request-sha256", proc.sha(raw)]
-    assert qa.main(argv) == 2  # Honest exhausted-queue hold after both tasks.
+    with hp_machine(monkeypatch):
+        assert qa.main(argv) == 2  # Honest exhausted-queue hold after both tasks.
     first = json.loads(capsys.readouterr().out)
     assert first["next_distinct_task_started"]
     assert [item["status"] for item in first["results"]] == ["PASSED", "PASSED"]
     monkeypatch.setattr(proc, "execute", lambda *a, **kw: pytest.fail("restart must not relaunch"))
-    assert qa.main(argv) == 2
+    with hp_machine(monkeypatch):
+        assert qa.main(argv) == 2
     second = json.loads(capsys.readouterr().out)
     assert second == first
 
 
 def test_single_worker_main_preserves_durable_next_boundary_hold(lane, monkeypatch, capsys):
     args, _, root = lane
-    raw = proc.encode({"state_root": str(args["state_root"]), "task": "fixture-single-qa"})
+    raw = proc.encode(public_request(lane, task="fixture-single-qa"))
     request = root / "single-request.json"
     request.write_bytes(raw)
-    def fixture_admission(repo, state_root, task):
-        return qa._run_job(**{**args, "repo": repo, "state_root": state_root, "task": task})
+    def fixture_admission(repo, **request):
+        return qa._run_job(**{**args, **request, "repo": repo, "independent": False, "runner": execute_fixture})
     monkeypatch.setattr(qa, "_guarded_run_qa", fixture_admission)
-    assert qa.main(["--repo", str(args["repo"]), "--request", str(request), "--request-sha256", proc.sha(raw)]) == 2
+    monkeypatch.setattr(qa, "source_binding", args["source_reader"])
+    with hp_machine(monkeypatch):
+        assert qa.main(["--repo", str(args["repo"]), "--request", str(request), "--request-sha256", proc.sha(raw)]) == 2
     result = json.loads(capsys.readouterr().out)
     assert result["results"][0]["status"] == "PASSED"
     assert result["status"] == "HELD" and result["next_distinct_task_started"] is False
@@ -595,13 +620,15 @@ def test_single_worker_main_preserves_durable_next_boundary_hold(lane, monkeypat
 
 def test_controller_preserves_original_permission_hold_reason(lane, monkeypatch, capsys):
     args, _, root = lane
-    raw = proc.encode({"state_root": str(args["state_root"]), "task": "fixture-denied-owner"})
+    raw = proc.encode(public_request(lane, task="fixture-denied-owner"))
     request = root / "denied-request.json"
     request.write_bytes(raw)
     def denied(**kw):
         raise PermissionError("original native profile denied")
     monkeypatch.setattr(qa, "_guarded_run_qa", denied)
-    assert qa.main(["--repo", str(args["repo"]), "--request", str(request), "--request-sha256", proc.sha(raw)]) == 2
+    monkeypatch.setattr(qa, "source_binding", args["source_reader"])
+    with hp_machine(monkeypatch):
+        assert qa.main(["--repo", str(args["repo"]), "--request", str(request), "--request-sha256", proc.sha(raw)]) == 2
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "HELD" and "original native profile denied" in result["results"][0]["reason"]
 
@@ -630,19 +657,25 @@ def test_real_abrupt_test_exit_with_parser_message_is_never_retried(lane):
 
 
 @pytest.mark.parametrize("marker", ["intent.json", "result.json", "reservation.json"])
-def test_nested_controller_run_scratch_is_rejected_before_claim_or_child(lane, monkeypatch, marker):
+@pytest.mark.parametrize("ambient_machine", ["HP", "WINDOWS-HOSTED-FIXTURE"])
+def test_nested_controller_run_scratch_is_rejected_before_claim_or_child(lane, monkeypatch, marker, ambient_machine):
     from selenium_pipeline import development_windows_owner_evidence_v1 as native
     from selenium_pipeline import development_universal_integration_contract_v1 as contract
     args, _, root = lane
     proc.write_once(root / marker, b'{"original_controller_evidence":true}\n')
+    monkeypatch.setattr(native, "machine_name", lambda: ambient_machine)
     monkeypatch.setattr(qa, "live_main", lambda _: qa.BASE)
     monkeypatch.setattr(qa, "git", lambda *_: b"https://github.com/tlyoon/MicroGen_AI_Web.git\n")
     monkeypatch.setattr(qa.deps, "load_manifest", lambda _: args["manifest"])
     monkeypatch.setattr(contract, "load_contract", lambda _: {})
     monkeypatch.setattr(native, "ordinary_owner", lambda *_: pytest.fail("layout preflight must precede owner/claim"))
+    monkeypatch.setattr(native, "observe_current", lambda: pytest.fail("layout preflight must precede native owner observation"))
     monkeypatch.setattr(qa, "ensure_claim", lambda *_: pytest.fail("must not claim an invalid scratch layout"))
-    result = qa.run_qa(**{key: args[key] for key in (
-        "repo", "state_root", "scratch_parent", "task", "tests", "expected_source_sha256")}, independent=True)
+    monkeypatch.setattr(qa, "_run_job", lambda **_: pytest.fail("must not launch or reserve invalid scratch"))
+    with hp_machine(monkeypatch):
+        result = qa.run_qa(**{key: args[key] for key in (
+            "repo", "state_root", "scratch_parent", "task", "tests", "expected_source_sha256")}, independent=True)
+    assert native.machine_name() == ambient_machine
     assert result["status"] == "HELD" and "QA_SCRATCH_INSIDE_EXISTING_RUN" in result["reason"]
     assert not result["processes"] and not (args["state_root"] / args["task"]).exists()
     assert list(args["scratch_parent"].iterdir()) == []
@@ -695,8 +728,6 @@ def test_actual_normal_qa_boundary_accepts_bias_only_with_live_object_proof(lane
     from selenium_pipeline import development_retained_process_continuity_v1 as continuity
     from tests.test_development_portable_owner_enrollment_v1 import shifted_sample
     from selenium_pipeline import development_windows_owner_evidence_v1 as native
-    if native.machine_name() != "HP":
-        pytest.skip("HP-only time-bias recovery authorization")
     real_sample, real_verify = continuity.sample, continuity.RetainedBinding.verify
     def verify(self, process, start):
         with monkeypatch.context() as injection:
@@ -704,7 +735,8 @@ def test_actual_normal_qa_boundary_accepts_bias_only_with_live_object_proof(lane
             return real_verify(self, process, start)
     monkeypatch.setattr(continuity.RetainedBinding, "verify", verify)
     args, _, _ = lane
-    result = run(lane)
+    with hp_machine(monkeypatch):
+        result = run(lane)
     assert result["status"] == "PASSED", result
     job = args["state_root"] / args["task"]
     for label in result["processes"]:
@@ -723,3 +755,47 @@ def test_scratch_git_access_error_is_not_proof_of_safe_layout(lane, monkeypatch)
         run(lane)
     assert not (args["state_root"] / args["task"]).exists()
     assert list(args["scratch_parent"].iterdir()) == []
+
+
+@pytest.mark.parametrize("mode,expected", [("pytest",2400),("probe",600),("pip",600)])
+def test_native_qa_reuses_historical_bounded_deadline_before_dispatch(tmp_path, monkeypatch, mode, expected):
+    calls = []
+    def runner(argv, **kw):
+        calls.append(kw["timeout"])
+        proc.write_once(kw["folder"]/"intent.json", proc.encode({"argv":argv}))
+    sentinel = {"status":"fixture"}
+    monkeypatch.setattr(qa, "verify_process", lambda folder: sentinel)
+    spec = {"fixture":True}
+    assert qa._invoke(ROOT, tmp_path, mode, spec, [], False, sys.executable, mode, runner=runner) is sentinel
+    assert qa._invoke(ROOT, tmp_path, mode, spec, [], False, sys.executable, mode,
+                      runner=lambda *a, **kw: pytest.fail("existing effect replay")) is sentinel
+    assert calls == [expected]
+
+
+@pytest.mark.parametrize("signature", ["V71_LONG_OFFLINE_QUEUE_PREMATURE_TIMEOUT","HP_EXPANDED_QA_PREMATURE_600_SECOND_TIMEOUT"])
+def test_missing_deadline_recovery_registration_prevents_new_pytest_effect(tmp_path, monkeypatch, signature):
+    original = qa.lookup_mechanism
+    monkeypatch.setattr(qa,"lookup_mechanism",lambda kind,sig: None if sig == signature else original(kind,sig))
+    with pytest.raises(ContinuityHold,match="TIMEOUT_RECOVERY"):
+        qa._invoke(ROOT,tmp_path,"attempt-1",{},[],False,sys.executable,"pytest",
+                   runner=lambda *a,**kw: pytest.fail("unregistered launch"))
+    assert not (tmp_path/"attempt-1").exists()
+
+
+def test_deadline_bound_is_finite_before_native_effect(tmp_path):
+    with pytest.raises(ContinuityHold,match="QA_TIMEOUT_BOUND"):
+        proc.execute([sys.executable,"-I","-B","-c","raise SystemExit(99)"],
+                     cwd=ROOT,folder=tmp_path,timeout=2401)
+    assert not (tmp_path/"intent.json").exists()
+    with pytest.raises(ContinuityHold,match="QA_NATIVE_MODE_UNKNOWN"):
+        qa.native_wait_budget("unreviewed")
+
+
+def test_original_timeout_stays_uncertain_even_with_new_budget(tmp_path):
+    record = {"argv":["fixture"],"interpreter_sha256":"a"*64}
+    proc.write_once(tmp_path/"intent.json",proc.encode(record))
+    proc.write_once(tmp_path/"terminal.json",proc.encode({**record,"status":"UNCERTAIN","terminal":None,
+        "error":{"type":"TimeoutExpired","detail":"timed out after 600 seconds"}}))
+    with pytest.raises(ContinuityHold,match="QA_PROCESS_TIMEOUT_UNCERTAIN_NO_REPLAY"):
+        qa.verify_process(tmp_path)
+    assert qa.native_wait_budget("pytest")==2400

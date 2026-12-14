@@ -22,8 +22,8 @@ $integrationRoot='C:\Users\User\AppData\Local\Microvid\MicroGen_AI_Web_Work_v3\V
 $integrator=Join-Path $integrationRoot 'verified_git_integration_v1.py'
 $integrationTest=Join-Path $integrationRoot 'test_verified_git_integration_v1.py'
 $integrationState=Join-Path $integrationRoot 'verified_integration_receipts_v1.json'
-$integratorHash='2D86EC0EA1F37C188C4BF1D345A25832EA679EC3139B2B8B66C07BAB9045069C'
-$integrationTestHash='A2DD8D970F0931220C0A309AD0361760298FF3F7B105AD1432D30A5A71F456BD'
+$integratorHash='7622328A15BF04CC0F64F4790D3D07064FEDCB4E73C47B025D6AAAC4492229BF'
+$integrationTestHash='837A6E1F27E82E80832A70ED84685BA5D092F454475DF758AB4DF685E70B67B8'
 $mutex=New-Object System.Threading.Mutex($false,'Local\MicroGen_AI_Web_Yoga6_Codex_LongHorizon_v7')
 $owns=$false
 function Stamp { Get-Date -Format o }

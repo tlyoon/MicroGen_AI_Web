@@ -6,7 +6,7 @@ from .development_universal_integration_contract_v1 import load_contract
 
 REPO="tlyoon/MicroGen_AI_Web"
 REQUIRED_CI=("offline-regressions","Full offline suite (Windows, Python 3.12)")
-CONTRACT_PATHS=("AGENTS.md","development_specs/universal_verified_code_continuation_contract_v1.json","docs/MicroGen_Universal_Verified_Code_Integration_and_Continuation_Contract_20261204.md")
+CONTRACT_PATHS=("AGENTS.md","development_specs/universal_verified_code_continuation_contract_v1.json","docs/MicroGen_Universal_Verified_Code_Integration_and_Continuation_Contract_20261204.md", "development_specs/hp_protected_integration_v1.json")
 SHA=re.compile(r"[a-f0-9]{40}\Z")
 TASK=re.compile(r"[A-Za-z][A-Za-z0-9_-]{1,59}\Z")
 
