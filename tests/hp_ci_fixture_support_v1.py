@@ -193,6 +193,26 @@ def powershell_fixture_command(driver):
     return command
 
 
+def native_fixture_sha256_observation():
+    """Read actual fixture bytes and path context without optional cmdlets."""
+    registered()
+    assert lookup_mechanism(
+        KIND, "HOSTED_WINDOWS_POWERSHELL_GET_FILE_HASH_COMMAND_NOT_FOUND"
+    ) == "TEST_ONLY_DOTNET_SHA256_LITERAL_PATH_WITHOUT_MODULE_AUTOLOAD"
+    # Reuse the native .NET digest operation from the retained loader and
+    # earlier hosted fixture repairs. Base64 paths avoid output codepage and
+    # JSON cmdlet dependencies when module auto-loading is disabled.
+    return (
+        "$fixtureHasher=[Security.Cryptography.SHA256]::Create(); "
+        "try {$fixtureDigest=[BitConverter]::ToString("
+        "$fixtureHasher.ComputeHash([IO.File]::ReadAllBytes($PSCommandPath)))"
+        ".Replace('-','')} finally {$fixtureHasher.Dispose()}; "
+        "[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($PSScriptRoot)); "
+        "[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($PSCommandPath)); "
+        "$fixtureDigest"
+    )
+
+
 def fixture_script_bytes(driver):
     from selenium_pipeline.development_hp_qa_process_v1 import regular
     return regular(driver).read_bytes()

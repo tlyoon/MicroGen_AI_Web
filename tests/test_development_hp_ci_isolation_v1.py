@@ -316,17 +316,37 @@ def test_retained_fixture_loader_drift_or_nested_command_is_rejected_before_nati
     test_author_scope_blocks_before_any_native_createprocess(monkeypatch, command, {})
 
 
-def test_native_powershell_fixture_command_preserves_bytes_paths_and_denials(tmp_path):
-    driver = tmp_path / "fixture ' space.ps1"
-    body = "$ErrorActionPreference='Stop'; @{root=$PSScriptRoot;path=$PSCommandPath;hash=(Get-FileHash -LiteralPath $PSCommandPath).Hash}|ConvertTo-Json -Compress"
+@pytest.mark.parametrize("missing_hash_cmdlet", [False, True])
+def test_native_powershell_fixture_command_preserves_bytes_paths_and_denials(tmp_path, missing_hash_cmdlet):
+    import base64
+    driver = tmp_path / ("fixture ' space \u00e9.ps1" if missing_hash_cmdlet else "fixture ' space.ps1")
+    prefix = "$ErrorActionPreference='Stop'; "
+    if missing_hash_cmdlet:
+        # Inject the same typed failure deterministically, even when the
+        # host has already imported the utility module. The shadow function
+        # exists only inside this disposable native fixture process.
+        prefix += ("$PSModuleAutoLoadingPreference='None'; "
+                   "function Get-FileHash {throw "
+                   "([System.Management.Automation.CommandNotFoundException]::new('MAW injected missing hash cmdlet'))}; ")
+        driver.write_text(prefix + "try {(Get-FileHash -LiteralPath $PSCommandPath).Hash} "
+                          "catch [System.Management.Automation.CommandNotFoundException] "
+                          "{throw 'MAW_TYPED_HASH_CMDLET_UNAVAILABLE'}",
+                          encoding="utf8", newline="\n")
+        missing = subprocess.run(fixture.powershell_fixture_command(driver),
+                                 capture_output=True, text=True, timeout=30,
+                                 creationflags=subprocess.CREATE_NO_WINDOW)
+        assert missing.returncode == 1 and "MAW_TYPED_HASH_CMDLET_UNAVAILABLE" in missing.stderr, missing.stderr
+    body = prefix + fixture.native_fixture_sha256_observation()
     driver.write_text(body, encoding="utf8", newline="\n")
     raw = driver.read_bytes()
     command = fixture.powershell_fixture_command(driver)
     assert "-File" not in command and "-ExecutionPolicy" not in command
     value = subprocess.run(command, capture_output=True, text=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
     assert value.returncode == 0, value.stderr
-    result = json.loads(value.stdout)
-    assert result == {"root": str(tmp_path), "path": str(driver), "hash": proc.sha(raw).upper()}
+    root, path, digest = value.stdout.splitlines()
+    assert base64.b64decode(root, validate=True).decode("utf8") == str(tmp_path)
+    assert base64.b64decode(path, validate=True).decode("utf8") == str(driver)
+    assert digest == proc.sha(raw).upper()
     assert driver.read_bytes() == raw
     driver.write_text("$ErrorActionPreference='Stop'; throw 'fixture native denial'", encoding="utf8")
     denied = subprocess.run(fixture.powershell_fixture_command(driver), capture_output=True, text=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)

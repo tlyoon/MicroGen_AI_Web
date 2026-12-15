@@ -8,7 +8,7 @@ $root='C:\Users\User\AppData\Local\Microvid\MicroGen_AI_Web_Work_v3\LongHorizonV
 $runner=Join-Path $root 'Invoke-Yoga6LongHorizonCodexAutoV7.ps1'
 $prompt=Join-Path $root 'CODEX_V7_CONTINUE_PROMPT.txt'
 if(!(Test-Path -LiteralPath $runner -PathType Leaf) -or !(Test-Path -LiteralPath $prompt -PathType Leaf)){throw 'APPROVED_RUNNER_MISSING'}
-if((Get-FileHash -LiteralPath $runner -Algorithm SHA256).Hash -cne '2CD939A38D3F99B044672E26779C0FDD10AF6C9334D3BC5B095E775C8B1DB7C8'){throw 'APPROVED_RUNNER_BYTES_CHANGED'}
+if((Get-FileHash -LiteralPath $runner -Algorithm SHA256).Hash -cne '4A39E5C5D1F1F79108B01FDA31E4EC228F37DF5AA27FD9ECB8C3B19131D180F2'){throw 'APPROVED_RUNNER_BYTES_CHANGED'}
 if((Get-FileHash -LiteralPath $prompt -Algorithm SHA256).Hash -cne 'F52EB8E986DF905E96A1236B5181F9181DEB95664864495BB6AE78C71049B2EE'){throw 'CONTINUATION_PROMPT_CHANGED'}
 # Independent GitHub integration controller and tests are pinned too.
 $integratorRoot='C:\Users\User\AppData\Local\Microvid\MicroGen_AI_Web_Work_v3\VerifiedGitIntegrationV1'
@@ -16,7 +16,7 @@ $integrator=Join-Path $integratorRoot 'verified_git_integration_v1.py'
 $integrationTest=Join-Path $integratorRoot 'test_verified_git_integration_v1.py'
 if(!(Test-Path -LiteralPath $integrator -PathType Leaf) -or
    !(Test-Path -LiteralPath $integrationTest -PathType Leaf) -or
-   (Get-FileHash -LiteralPath $integrator -Algorithm SHA256).Hash -cne '7622328A15BF04CC0F64F4790D3D07064FEDCB4E73C47B025D6AAAC4492229BF' -or
+   (Get-FileHash -LiteralPath $integrator -Algorithm SHA256).Hash -cne '69B1373F1E14390B5F185DC7BA0D22CA26B09D5C9B15CA7CC942993BCC9A53E1' -or
    (Get-FileHash -LiteralPath $integrationTest -Algorithm SHA256).Hash -cne '837A6E1F27E82E80832A70ED84685BA5D092F454475DF758AB4DF685E70B67B8') {throw 'INTEGRATION_PACKAGE_CHANGED'}
 & $runner -Mode Run
 if(!$?){throw 'Bounded long-horizon controller returned failure'}

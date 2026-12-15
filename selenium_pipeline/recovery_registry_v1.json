@@ -3306,6 +3306,20 @@
       "environment": "Actual read-only preflight after 894+73 pass raised TypeError: dict() got multiple values for keyword argument stage; inner SOURCE_REVIEW MISSING_PERMISSION journal preserved.",
       "retry_policy": "Do not rerun original QA or replay effects; source-bound repair requires new independent acceptance. Invalid nested stage holds.",
       "enabled": true
+    },
+    {
+      "id": "HP_NATIVE_POWERSHELL_FIXTURE_SHA256_20261215",
+      "match_type": "hosted_windows_test_fixture",
+      "signature": "HOSTED_WINDOWS_POWERSHELL_GET_FILE_HASH_COMMAND_NOT_FOUND",
+      "mechanism": "TEST_ONLY_DOTNET_SHA256_LITERAL_PATH_WITHOUT_MODULE_AUTOLOAD",
+      "handler": "TEST_ONLY_SCOPED_HP_FIXTURE_OBSERVATION",
+      "classification": "OPTIONAL_POWERSHELL_CMDLET_UNAVAILABLE_IN_HOSTED_FIXTURE",
+      "preconditions": "Isolated native fixture only. Hash exact literal PSCommandPath bytes with .NET SHA256; module autoload fault injection stays in disposable fixture process; no production guard, policy or ACL changes.",
+      "verification_test": "tests/test_development_hp_ci_isolation_v1.py::test_native_powershell_fixture_command_preserves_bytes_paths_and_denials",
+      "last_verified_date": "2026-12-15",
+      "environment": "PR774 head d60d78b236b165954c2918b9ae45cc6495cf957f run 49451683299 job 152226425597: native Get-FileHash CommandNotFoundException. Reuse previous exact SHA256 fixture remedy.",
+      "retry_policy": "No skip or cmdlet-policy bypass. Reproduce missing cmdlet, assert actual raw bytes/digest/literal paths and native denial; preserve original loader tamper and command guards.",
+      "enabled": true
     }
   ]
 }
