@@ -34,6 +34,53 @@ SHA64 = re.compile(r"[a-f0-9]{64}\Z")
 TASK = re.compile(r"[a-z0-9][a-z0-9-]{5,119}\Z")
 EPOCH = 116444736000000000
 MAX_LIFETIME = 2 * 3600 * 10000000
+STANDING_MAX_LIFETIME = 30 * 86400 * 10000000
+STANDING_SIGNATURE = "PORTABLE_TWO_HOUR_READBACK_GRANT_BLOCKS_RECURRING_ENGINEERING"
+STANDING_MECHANISM = "OWNER_APPROVED_BOUNDED_STANDING_READBACK_WITH_FRESH_LOCAL_LEASE"
+REVOCATION = "enrollment.revoked.json"
+
+
+def standing_registered():
+    require(lookup_mechanism(KIND, STANDING_SIGNATURE) == STANDING_MECHANISM,
+            "PORTABLE_STANDING_GRANT_NOT_REGISTERED")
+
+
+def proposal_lifetime(proposal):
+    version = proposal.get("schema_version")
+    require(type(version) is int and version in (1, 2), "PORTABLE_PROPOSAL_TYPES")
+    if version == 2:
+        standing_registered()
+        return STANDING_MAX_LIFETIME
+    return MAX_LIFETIME
+
+
+def approval_operation(proposal):
+    return "enroll_standing_identity_readback_only" if proposal["schema_version"] == 2 else "enroll_identity_readback_only"
+
+
+def require_not_revoked(state):
+    # lstat, not exists: even a broken link or malformed marker denies.
+    # No controller path deletes or replaces this owner-private marker.
+    try:
+        (Path(state) / REVOCATION).lstat()
+    except FileNotFoundError:
+        return
+    raise ContinuityHold("PORTABLE_OWNER_GRANT_REVOKED")
+
+
+def lease_expiry(proposal, verified, current):
+    # Only the sealed grant's independently checked original may yield a lease.
+    # Rechecking is not renewal of consent. No lease survives grant expiry.
+    require(type(current) is int and verified["proposal_sha256"] == native.digest(record(proposal))
+            and verified["owner"] == proposal["owner"] and verified["source"] == proposal["source"]
+            and verified["status"] == "PORTABLE_MACHINE_LOCAL_OWNER_READBACK_VERIFIED"
+            and verified["scheduler_activation_authorized"] is False
+            and verified["worker_start_proven"] is False, "PORTABLE_VERIFIED_GRANT_REQUIRED")
+    life = proposal_lifetime(proposal)
+    require(proposal["expires_100ns"] - proposal["created_100ns"] == life
+            and proposal["created_100ns"] <= current < proposal["expires_100ns"],
+            "PORTABLE_ENROLLMENT_STALE_OR_CLOCK_ROLLBACK")
+    return min(proposal["expires_100ns"], current + MAX_LIFETIME)
 
 
 def now():
@@ -60,6 +107,9 @@ def pin(value, pattern=SHA64):
 
 
 def owner_home(owner):
+    if owner["machine"].upper() == "HP":
+        from .development_hp_owner_layout_v1 import home
+        return Path(home(owner))
     return Path(owner["profile"]) / "AppData/Local/BrilliantContentGenerator" / HOME
 
 
@@ -90,13 +140,17 @@ def job_log(job):
                            f"repos/tlyoon/MicroGen_AI_Web/actions/jobs/{job}/logs"], limit=8_000_000)
 
 
-def build_proposal(observation, binding, *, created, nonce):
+def build_proposal(observation, binding, *, created, nonce, standing=False):
     owner = native.ordinary_owner(observation)
     require(type(created) is int and created > EPOCH and pin(nonce), "PORTABLE_PROPOSAL_NONCE_OR_TIME")
     home = owner_home(owner)
-    return copy.deepcopy({"schema_version": 1, "kind": "PORTABLE_LOCAL_OWNER_READBACK_PROPOSAL",
+    require(type(standing) is bool, "PORTABLE_STANDING_MODE_REQUIRED")
+    if standing:
+        standing_registered()
+    return copy.deepcopy({"schema_version": 2 if standing else 1,
+            "kind": "PORTABLE_STANDING_OWNER_READBACK_PROPOSAL" if standing else "PORTABLE_LOCAL_OWNER_READBACK_PROPOSAL",
             "owner": owner, "source": binding, "home": str(home), "nonce": nonce,
-            "created_100ns": created, "expires_100ns": created + MAX_LIFETIME,
+            "created_100ns": created, "expires_100ns": created + (STANDING_MAX_LIFETIME if standing else MAX_LIFETIME),
             "approval_process": observation["process"], "allowed_operations": ["identity_readback"],
             "scheduler_activation_authorized": False, "model_sends_authorized": False,
             "student_publication_authorized": False})
@@ -106,12 +160,12 @@ def check_proposal(proposal, observation, binding, current):
     fields(proposal, "schema_version kind owner source home nonce created_100ns expires_100ns "
            "approval_process allowed_operations scheduler_activation_authorized model_sends_authorized "
            "student_publication_authorized", "PORTABLE_PROPOSAL_SCHEMA")
-    require(type(proposal["schema_version"]) is int and proposal["schema_version"] == 1
+    require(type(proposal["schema_version"]) is int and proposal["schema_version"] in (1, 2)
             and all(type(proposal[key]) is bool for key in ("scheduler_activation_authorized",
                      "model_sends_authorized", "student_publication_authorized")), "PORTABLE_PROPOSAL_TYPES")
     require(type(proposal["created_100ns"]) is int and type(proposal["expires_100ns"]) is int
             and proposal["created_100ns"] <= current < proposal["expires_100ns"]
-            and proposal["expires_100ns"] - proposal["created_100ns"] == MAX_LIFETIME,
+            and proposal["expires_100ns"] - proposal["created_100ns"] == proposal_lifetime(proposal),
             "PORTABLE_ENROLLMENT_STALE_OR_CLOCK_ROLLBACK")
     owner = native.ordinary_owner(observation)
     require(proposal["owner"] == owner and proposal["home"] == str(owner_home(owner)),
@@ -119,7 +173,7 @@ def check_proposal(proposal, observation, binding, current):
     require(proposal["source"] == binding, "PORTABLE_ENROLLED_SOURCE_MISMATCH")
     require(pin(proposal["nonce"]), "PORTABLE_PROPOSAL_NONCE_REQUIRED")
     original = {**observation, "process": proposal["approval_process"]}
-    require(proposal == build_proposal(original, binding, created=proposal["created_100ns"], nonce=proposal["nonce"]),
+    require(proposal == build_proposal(original, binding, created=proposal["created_100ns"], nonce=proposal["nonce"], standing=proposal["schema_version"] == 2),
             "PORTABLE_PROPOSAL_SCOPE_OR_OPERAND_DRIFT")
     process = proposal["approval_process"]
     fields(process, "pid creation_100ns image token", "PORTABLE_APPROVAL_PROCESS_SCHEMA")
@@ -231,7 +285,8 @@ class LocalEnrollment:
         # Ancestors cannot replace the controlled tree. Their ACLs must also
         # be independently reviewed for prospective installation inheritance.
         for parent in reversed(self.home.parents):
-            stack.enter_context(native.locked_path(parent, owner["sid"], directory=True, ancestor=True))
+            stack.enter_context(native.locked_path(parent, owner["sid"], directory=True, ancestor=True,
+                hp_volume_root=owner["machine"].upper() == "HP" and parent == Path("C:/")))
         for path in controlled:
             stack.enter_context(native.locked_path(path, owner["sid"], directory=True))
         guard = self.home / "owner-guard" / "Enter-PortableWindowsOwner.py"
@@ -239,11 +294,15 @@ class LocalEnrollment:
         require(native.digest(native.read_handle(handle)) == self.manifest["files"][GUARD],
                 "PORTABLE_INSTALLED_GUARD_CHANGED")
         interpreter = Path(owner["profile"]) / "AppData/Local/Programs/Python/Python312/python.exe"
+        if owner["machine"].upper() == "HP":
+            from .development_hp_owner_layout_v1 import interpreter as hp_interpreter
+            interpreter = Path(hp_interpreter(owner))
         require(Path(observation["process"]["image"]) == interpreter
                 and os.path.samefile(sys.executable, interpreter) and sys.version_info[:2] == (3, 12),
                 "PORTABLE_DIRECT_NATIVE_OWNER_PYTHON312_REQUIRED")
         for parent in reversed(interpreter.parents):
-            stack.enter_context(native.locked_path(parent, owner["sid"], directory=True, ancestor=True))
+            stack.enter_context(native.locked_path(parent, owner["sid"], directory=True, ancestor=True,
+                hp_volume_root=owner["machine"].upper() == "HP" and parent == Path("C:/")))
         image_handle, _ = stack.enter_context(native.locked_path(interpreter, owner["sid"]))
         image_sha = native.digest(native.read_handle(image_handle, limit=32 * 1024 * 1024))
         require(self.source_reader(self.source) == self.manifest and live_main() == self.manifest["head"],
@@ -267,14 +326,15 @@ class LocalEnrollment:
         with native.locked_path(path, sid) as (handle, _):
             require(native.read_handle(handle) == raw, "PORTABLE_LOCAL_WRITE_READBACK_MISMATCH")
 
-    def prepare(self, release_pr):
+    def prepare(self, release_pr, *, standing=False):
         with ExitStack() as stack:
             observed, binding = self.context(release_pr, stack)
             owner = native.ordinary_owner(observed)
             require(not any((self.home / "state" / name).exists()
                             for name in ("proposal.json", "enrollment.sealed", "active.json", "approval-intent.json")),
                     "PORTABLE_EXISTING_OR_UNCERTAIN_ENROLLMENT_NO_REPLAY")
-            proposal = build_proposal(observed, binding, created=now(), nonce=secrets.token_hex(32))
+            require_not_revoked(self.home / "state")
+            proposal = build_proposal(observed, binding, created=now(), nonce=secrets.token_hex(32), standing=standing)
             raw = record(proposal)
             self.create("proposal.json", raw, owner["sid"])
             return {"status": "PORTABLE_PROPOSAL_REQUIRES_INDEPENDENT_OWNER_REVIEW", "proposal": proposal,
@@ -284,6 +344,7 @@ class LocalEnrollment:
         with ExitStack() as stack:
             observed, binding = self.context(release_pr, stack)
             owner = native.ordinary_owner(observed)
+            require_not_revoked(self.home / "state")
             raw = self.read("proposal.json", owner["sid"], stack)
             require(pin(expected_sha) and native.digest(raw) == expected_sha, "PORTABLE_EXACT_PROPOSAL_REQUIRED")
             proposal = strict(raw)
@@ -298,8 +359,9 @@ class LocalEnrollment:
             check_proposal(proposal, fresh, binding, now())
             require(self.source_reader(self.source) == self.manifest and live_main() == binding["main"],
                     "PORTABLE_SOURCE_CHANGED_DURING_APPROVAL")
+            require_not_revoked(self.home / "state")
             approval = {"proposal": proposal, "proposal_sha256": expected_sha,
-                        "operation": "enroll_identity_readback_only", "approved_100ns": now(),
+                        "operation": approval_operation(proposal), "approved_100ns": now(),
                         "native_approval_process": fresh["process"]}
             sealed = native.protect_record(record(approval))
             self.create("enrollment.sealed", sealed, owner["sid"])
@@ -312,13 +374,16 @@ class LocalEnrollment:
         with ExitStack() as stack:
             observed, binding = self.context(release_pr, stack)
             owner = native.ordinary_owner(observed)
+            require_not_revoked(self.home / "state")
             sealed = self.read("enrollment.sealed", owner["sid"], stack)
             active = strict(self.read("active.json", owner["sid"], stack))
             require(active.get("sealed_sha256") == native.digest(sealed), "PORTABLE_LOCAL_SEAL_CHANGED")
             original = self.read("proposal.json", owner["sid"], stack)
             intent = strict(self.read("approval-intent.json", owner["sid"], stack))
             approval = strict(native.protect_record(sealed, unprotect=True))
-            return validate_enrollment(approval, active, original, intent, observed, binding, now())
+            verified = validate_enrollment(approval, active, original, intent, observed, binding, now())
+            require_not_revoked(self.home / "state")
+            return verified
 
 
 def validate_enrollment(approval, active, original, intent, observation, binding, current):
@@ -330,7 +395,7 @@ def validate_enrollment(approval, active, original, intent, observation, binding
     require(original == record(proposal) and approval["proposal_sha256"] == active["proposal_sha256"] == expected
             and active["nonce"] == proposal["nonce"] and pin(active["sealed_sha256"])
             and intent == {"proposal_sha256": expected}, "PORTABLE_ENROLLMENT_REPLAY_OR_OPERAND_DRIFT")
-    require(approval["operation"] == "enroll_identity_readback_only"
+    require(approval["operation"] == approval_operation(proposal)
             and type(approval["approved_100ns"]) is int
             and proposal["created_100ns"] <= approval["approved_100ns"] <= current,
             "PORTABLE_APPROVAL_OPERATION_OR_TIME_MISMATCH")
@@ -357,7 +422,7 @@ def recover(enrollment, release_pr):
 
 def main(home, manifest, source_reader, argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("preflight", "prepare", "approve", "verify"))
+    parser.add_argument("operation", choices=("preflight", "prepare", "prepare-standing", "approve", "verify"))
     parser.add_argument("--release-pr", type=int, required=True)
     parser.add_argument("--proposal-sha256")
     args = parser.parse_args(argv)
@@ -369,8 +434,8 @@ def main(home, manifest, source_reader, argv=None):
             with ExitStack() as stack:
                 observation, binding = enrollment.context(args.release_pr, stack)
                 result = {"status": "PORTABLE_PREFLIGHT_UNENROLLED", "observation": observation, "source": binding}
-        elif args.operation == "prepare":
-            result = enrollment.prepare(args.release_pr)
+        elif args.operation in ("prepare", "prepare-standing"):
+            result = enrollment.prepare(args.release_pr, standing=args.operation == "prepare-standing")
         elif args.operation == "approve":
             result = enrollment.approve(args.release_pr, args.proposal_sha256)
         else:

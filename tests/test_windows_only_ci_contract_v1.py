@@ -30,6 +30,10 @@ class WindowsOnlyDevelopmentRegressionContractTests(unittest.TestCase):
         self.assertEqual(s.count("runs-on: windows-latest"), 2)
         self.assertIn("Full offline suite (Windows, Python 3.12)", s)
         self.assertIn("python -m pytest -q tests selenium_pipeline/tests", s)
+        self.assertIn("hosted_qa_basetemp(os.environ['GITHUB_WORKSPACE'], os.environ['RUNNER_TEMP'])", s)
+        self.assertIn('--basetemp "$scratch"', s)
+        self.assertNotIn("--basetemp=.pytest-stage3-isolated", s)
+        self.assertIn("Hosted QA scratch preflight failed", s)
         for required in (
             "tests.test_browser_port_lock", "tests.test_stage3_fault_injection",
             "tests.test_narration_retry_feedback", "tests.test_figure_mapping_source_only_prompt",

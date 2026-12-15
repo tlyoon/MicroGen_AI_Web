@@ -1,0 +1,13 @@
+﻿{"status": "UNIVERSAL_CONTRACT_VERIFIED", "id": "MICROGEN_UNIVERSAL_VERIFIED_INTEGRATION_AND_CONTINUATION_V1", "platform": "Windows", "mandatory_stages": 9}
+{"dependency_edges": 12, "registry_sha256": "28f56ebab77284006e5b4ebda82cb20f2a8d68bb8da3d4df0dc72c2996df3189", "status": "ALL_NATIVE_SHA_DEPENDENCIES_VERIFIED"}
+python.exe : ERROR: usage: python -m pytest [options] [file_or_dir] [file_or_dir] [...]
+At line:31 char:1
++ & $p -B -m pytest -q -p no:cacheprovider @modules --basetemp=(Join-Pa ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (ERROR: usage: p...e_or_dir] [...]:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+python -m pytest: error: argument --basetemp: basetemp must not be empty, the current working directory or any parent 
+directory of it
+
+INDEPENDENT_TEST_EXIT=4

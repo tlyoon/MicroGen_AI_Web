@@ -73,7 +73,8 @@ def _path(path):
 
 
 def _output(argv, *, data=None, limit=post.RECORD_LIMIT, timeout=12):
-    result = subprocess.run(argv, input=data, capture_output=True, timeout=timeout, check=True)
+    result = subprocess.run(argv, input=data, capture_output=True, timeout=timeout, check=True,
+                            creationflags=subprocess.CREATE_NO_WINDOW)
     require(not result.stderr and len(result.stdout) <= limit, "ZENBOOK_READBACK_OUTPUT_UNCERTAIN")
     return result.stdout
 

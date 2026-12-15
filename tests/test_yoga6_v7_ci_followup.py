@@ -10,13 +10,14 @@ import sys
 import pytest
 
 from tests.test_yoga6_v7_verified_git_integration import args, cmd, m, sandbox
+from tests.hp_ci_fixture_support_v1 import powershell_fixture_command
 
 
 @pytest.fixture
 def review(sandbox, monkeypatch):
     root, repo, cloud, source, log = sandbox
     journal = root / "state.json"
-    source.write_text("original = True\n", encoding="utf8")
+    source.write_text("original = True\n", encoding="utf8", newline="\n")
     args(monkeypatch, root, repo, log)
     m.main()
     original = m.load(journal)["records"][-1]
@@ -93,7 +94,7 @@ def edit(repair, *, passing=True):
     candidate = Path(repair["worktree"])
     (candidate / "tests").mkdir(exist_ok=True)
     (candidate / "tests" / "test_fixture.py").write_text(
-        f"def test_original_fault():\n    assert {passing!r}\n", encoding="utf8")
+        f"def test_original_fault():\n    assert {passing!r}\n", encoding="utf8", newline="\n")
     return candidate
 
 
@@ -154,12 +155,12 @@ def test_ci_followup_holds_original_or_tested_source_drift(review, fault):
     elif fault == "log_missing":
         Path(original["test_log"]).unlink()
     elif fault == "log_mutated":
-        Path(original["test_log"]).write_text("1 passed in 0.05s\n", encoding="utf8")
+        Path(original["test_log"]).write_text("1 passed in 0.05s\n", encoding="utf8", newline="\n")
     elif fault == "record_rewritten":
         state["records"][-1]["completed_utc"] = "2026-12-03T09:30:00+00:00"
         m.save(journal, state)
     else:
-        (candidate / "tests" / "test_fixture.py").write_text("changed after QA\n", encoding="utf8")
+        (candidate / "tests" / "test_fixture.py").write_text("changed after QA\n", encoding="utf8", newline="\n")
     before = journal.read_bytes()
     with pytest.raises(m.Held):
         step(publish=True)
@@ -295,7 +296,7 @@ def test_owner_nominated_source_is_imported_without_changing_its_worktree(review
     if drift:
         import_source = m.stage_owner_ci_fix
         def change_then_import(*argv):
-            path.write_text("changed after reservation\n", encoding="utf8")
+            path.write_text("changed after reservation\n", encoding="utf8", newline="\n")
             import_source(*argv)
         monkeypatch.setattr(m, "stage_owner_ci_fix", change_then_import)
         with pytest.raises(m.Held, match="Owner repair source changed"):
@@ -320,7 +321,7 @@ def test_certified_main_advance_preserves_hp_and_original_feature_ancestry(revie
     protected_branch = "fix/hp-upstream"
     cmd(repo, "git", "worktree", "add", "-b", protected_branch, protected, fork)
     name = "selenium_pipeline/sample.py" if fault == "overlapping_source" else "selenium_pipeline/hp.py"
-    (protected / name).write_text("hp_behavior = True\n", encoding="utf8")
+    (protected / name).write_text("hp_behavior = True\n", encoding="utf8", newline="\n")
     cmd(protected, "git", "add", name)
     cmd(protected, "git", "commit", "-m", "HP source")
     feature = cmd(protected, "git", "rev-parse", "HEAD")
@@ -399,8 +400,13 @@ def test_push_refuses_deleted_feature_ref_even_after_preflight(review, monkeypat
     assert m.upstream(repo, original["branch"]) is None
 
 
-def test_failed_followup_gets_distinct_task_then_verified_merge_rolls_over(review):
+@pytest.mark.parametrize("autocrlf", ["true", "false"])
+def test_failed_followup_gets_distinct_task_then_verified_merge_rolls_over(review, autocrlf):
     step, _, repo, _, journal, original, pull, main, _, knobs = review
+    from selenium_pipeline.recovery_registry import lookup_mechanism
+    assert lookup_mechanism("hosted_windows_test_fixture",
+        "GIT_FIXTURE_SECOND_FOLLOWUP_NORMALIZES_IDENTICAL_REWRITE_AWAY") == "GENUINE_DISTINCT_FIXTURE_EDIT_UNDER_BOTH_AUTOCRLF_MODES"
+    cmd(repo, "git", "config", "--local", "core.autocrlf", autocrlf)
     edit(step())
     first = step()
     assert step(publish=True)["commit"] == first["commit"]
@@ -408,8 +414,16 @@ def test_failed_followup_gets_distinct_task_then_verified_merge_rolls_over(revie
     task = step()
     assert task["status"] == "CI_REPAIR_AUTHOR" and task["token"] != first["token"]
     assert task["failure"]["head"] == first["commit"]
-    candidate = edit(task)
-    (candidate / "tests" / "test_extra.py").write_text("next_change = True\n", encoding="utf8")
+    candidate = Path(task["worktree"])
+    # The preceding repair already added the passing test. Rewriting its
+    # identical LF content after a CRLF checkout makes status report a raw
+    # change which Git add normalizes away. Make a real distinct source edit.
+    fixture = candidate / "tests" / "test_fixture.py"
+    assert fixture.read_text(encoding="utf8") == "def test_original_fault():\n    assert True\n"
+    fixture.write_text("def test_original_fault():\n    assert True\n\n# Distinct second repair.\n",
+                       encoding="utf8", newline="\n")
+    (candidate / "tests" / "test_extra.py").write_text("next_change = True\n", encoding="utf8", newline="\n")
+    assert set(m.inventory(candidate)) == {"tests/test_fixture.py", "tests/test_extra.py"}
     second = step()
     assert step(publish=True)["commit"] == second["commit"]
     knobs.update(run=44, mode="success")
@@ -452,8 +466,8 @@ def test_owner_sidecar_charged_without_renumbering_or_uncertain_replay(tmp_path,
     reservation = b"x" * 578 + b"\r\n"
     result = b"\r\nEXIT=0\r\nEND=2026-12-03T08:00:00.0000000+08:00\r\n"
     (tmp_path / "launch_receipt.txt").write_bytes(reservation + (b"" if mode == "pending" else result))
-    (tmp_path / "ledger.json").write_text("{}", encoding="utf8")
-    (tmp_path / "codex_output.log").write_text("fixture execution\n", encoding="utf8")
+    (tmp_path / "ledger.json").write_text("{}", encoding="utf8", newline="\n")
+    (tmp_path / "codex_output.log").write_text("fixture execution\n", encoding="utf8", newline="\n")
     driver = tmp_path / "test.ps1"
     driver.write_text(r"""
 $ErrorActionPreference='Stop'
@@ -486,9 +500,9 @@ $ready=Reconcile-OwnerCILaunch $ledger $PSScriptRoot
 $budget=Combined-LaunchBudget $ledger $day
 @{settled=$ready;daily=$budget.daily;lifetime=$budget.lifetime;native=$ledger.launches;
   prior=$ledger.quota_history[0]}|ConvertTo-Json -Compress
-""", encoding="utf8")
+""", encoding="utf8", newline="\n")
     process = subprocess.run(
-        ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", str(driver)],
+        powershell_fixture_command(driver),
         env={**os.environ, "TEST_CI_MODE": mode, "TEST_CI_RESERVATION": hashlib.sha256(reservation).hexdigest().upper()},
         capture_output=True, text=True, timeout=30)
     if mode in {"mutated", "refusal"}:
@@ -529,7 +543,7 @@ def test_session14_charge_is_distinct_and_wrapper_system_exit_needs_native_zero(
             data = f"fixture {name}".encode()
             (tmp_path / name).write_bytes(data)
             receipt[key] = hashlib.sha256(data).hexdigest().upper()
-    (tmp_path / "launch_receipt.json").write_text(json.dumps(receipt), encoding="utf-8")
+    (tmp_path / "launch_receipt.json").write_text(json.dumps(receipt), encoding="utf-8", newline="\n")
     driver = tmp_path / "quota.ps1"
     driver.write_text(r"""
 $ErrorActionPreference='Stop'
@@ -548,8 +562,8 @@ $ledger=@{launches=12;day='2026-12-02';per_day=3;owner_ci_launch=@{local_day='20
 $ready=Reconcile-OwnerSession14 $ledger $PSScriptRoot
 $budget=Combined-LaunchBudget $ledger '2026-12-03'
 @{ready=$ready;lifetime=$budget.lifetime;daily=$budget.daily;native=$ledger.launches}|ConvertTo-Json -Compress
-""", encoding="utf-8")
-    result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-File", str(driver)],
+""", encoding="utf-8", newline="\n")
+    result = subprocess.run(powershell_fixture_command(driver),
                             capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, (result.stdout, result.stderr)
     assert json.loads(result.stdout) == {"ready": settled, "lifetime": 14, "daily": 2, "native": 12}
@@ -615,8 +629,8 @@ function Invoke-AuthoringProbe {
 """ + functions + r"""
 try { Invoke-ContinuationCycle }
 catch { [Console]::Error.WriteLine($_.Exception.Message); exit 2 }
-""", encoding="utf8")
-    command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", str(driver)]
+""", encoding="utf8", newline="\n")
+    command = powershell_fixture_command(driver)
     first = subprocess.run(command, capture_output=True, text=True, timeout=30)
     assert first.returncode == 0, (first.stdout, first.stderr)
     receipt = tmp_path / "auto_1" / "launch_receipt.txt"
@@ -624,7 +638,7 @@ catch { [Console]::Error.WriteLine($_.Exception.Message); exit 2 }
     assert "MODE=REPAIR_EXACT_HEAD_WINDOWS_CI" in text and "COMBINED_LIFETIME_CHARGED=1" in text
     assert len((tmp_path / "invoked.txt").read_text().splitlines()) == 1
     if restart == "uncertain":
-        receipt.write_text(text.replace("EXIT=0", "OUTCOME_UNCERTAIN"), encoding="utf8")
+        receipt.write_text(text.replace("EXIT=0", "OUTCOME_UNCERTAIN"), encoding="utf8", newline="\n")
     second = subprocess.run(command, capture_output=True, text=True, timeout=30)
     if restart == "uncertain":
         assert second.returncode == 2 and "outcome uncertain" in second.stderr

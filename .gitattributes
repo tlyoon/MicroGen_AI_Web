@@ -46,3 +46,9 @@ tests/test_yoga6_v12_continuation_pin.py -text
 
 scripts/Finalize-Yoga6V12-AfterProtectedMergeV1.py -text
 scripts/Run-Yoga6V12-PostMerge-Guard.ps1 -text
+
+tests/fixtures/hp_independent_qa_20261212/basetemp.txt -text
+
+tests/fixtures/hp_independent_qa_20261212/missing_psutil.txt -text
+
+tests/fixtures/hp_independent_qa_20261212/recovered.txt -text

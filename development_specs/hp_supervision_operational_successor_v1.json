@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "repository": "tlyoon/MicroGen_AI_Web",
+  "task": "hp-nonblocking-supervision-protected-lineage-20261214b",
+  "status": "REVIEW_BOUNDARY_ONLY_NOT_AUTHORITY_OR_DISPATCH",
+  "predecessor": "EXACT_TESTED_PROTECTED_SOURCE_INTEGRATION_AND_GUARDED_REFRESH",
+  "owner_pc": "HP",
+  "objectives": [
+    "Separate each bounded provider-free 900-second check from durable 2400-second QA work; reconcile retained child identity on subsequent ticks without killing or reexecuting the long work",
+    "Retain V1 two-hour enrollment and V2 thirty-day exact-source standing candidate; design separately owner-approved protected-lineage and reboot renewal with new boot/session readback and revocation, never copy old authority",
+    "Bind actual fixed native conditional Codex ports for entitlement, real ordinary allowance, atomic claim, reservation, witnessed start and terminal; no budget assumption, CLI probe or live grant by the source author"
+  ],
+  "acceptance": [
+    "Offline adversarial interruption, source/identity/lease/revocation, repeated tick, long QA and stale acknowledgement tests",
+    "Independent exact-source guarded Windows QA and both original exact-head/base CI jobs",
+    "Actual separately authorized HP native PT15M checks and long-work overlap with retained original evidence",
+    "Actual distinct authorized worker start after protected integration and guarded owner refresh"
+  ],
+  "exclusions": [
+    "No scheduler, ACL, enrollment, signing, credential or review-policy deployment by an author",
+    "No model call, PDFLaTeX, content generation or publication during source authoring",
+    "No broad security relaxation or transfer of BOSLA authority"
+  ],
+  "requires_separate_independent_review_and_authentic_owner_authority": true,
+  "dispatched": false
+}

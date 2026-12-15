@@ -38,7 +38,7 @@ EXTERNAL_SUCCESSOR_MECHANISM = "ATTEST_AND_JOURNAL_EXTERNAL_SUCCESSOR_FAST_FORWA
 TESTED_SOURCE_DRIFT = "YOGA6_V11_TESTED_SOURCE_INVENTORY_DRIFT"
 CI_RECOVERY = "YOGA6_V11_EXACT_HEAD_WINDOWS_CI_FAILURE"
 CI_RECOVERY_MECHANISM = "RESERVE_ISOLATED_CI_REPAIR_AND_ATTEST_FAST_FORWARD"
-CI_REGISTRY_SHA = "0c942e10bed7a4ee4072a98bfe24f64f6fe35a6ca2fbc3b24afebb8dda037e4b"
+CI_REGISTRY_SHA = "7583bfef8875469ca397d6ee56507c8c13346101de9063d0186d4d2b30f5156f"
 CI_WORKFLOW = "microgen-reliability-tests.yml"
 CI_WORKFLOW_NAME = "MicroGen reliability regressions"
 CI_WORKFLOW_PATH = f".github/workflows/{CI_WORKFLOW}"
@@ -88,7 +88,7 @@ WINDOWS_SOURCE_TESTS = (
     "test_development_continuity_executor_v71.py", "test_development_continuity_daemon_v71.py",
 )
 PROOF_SOURCES = {
-    "recovery_registry": "aa85c40a8426c6e84cac9db395f6645917741164053c9997800af375331e2981",
+    "recovery_registry": "23bc98e511a96208fa40f2be481411777483b4694ed6c6548256850f1e699110",
     "development_ci_gated_merge_v1": "48b1d0d3541295acc0ae7bf6817a63fababd94b5b5f869bb339ef30ef0426bdb",
     "development_pending_merge_restart_bridge_v1": "638a57e662880fc526015331612451cb48bfba13ddafd02a377bff623f16513d",
 }
@@ -124,7 +124,7 @@ def require(value, message):
 def run(args, cwd, *, allow_failure=False, timeout=180):
     p = subprocess.run(list(map(str, args)), cwd=str(cwd), capture_output=True,
                        text=True, encoding="utf-8", errors="replace", timeout=timeout,
-                       stdin=subprocess.DEVNULL)
+                       stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
     if p.returncode and not allow_failure:
         raise Held(f"Command failed (exit {p.returncode}): {args[0]} {args[1] if len(args)>1 else ''}: {p.stderr.strip()[:220]}")
     return p
@@ -1448,7 +1448,25 @@ def execute_ci_windows_tests(candidate, test):
     return qa_run(candidate, test["qa"])
 
 
-def push_ci_update(repo, state_path, branch, parent, commit):
+def push_frozen_update(repo, state_path, branch, parent, commit, *, remote="origin"):
+    """Exact advertised-head, ordinary fast-forward; controller authority is external.
+
+    This primitive never authorizes a publication, creates a PR, changes a
+    credential or retries. Its caller must durably record the intent first.
+    The explicit branch comes from the independently read existing same-repo PR.
+    """
+    require(remote in ("origin", "github") and type(branch) is str
+            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{2,119}", branch)
+            and not any(part in ("", ".", "..") or part.endswith(".lock") for part in branch.split("/"))
+            and branch != "main" and not branch.startswith("microgen-task-claims/")
+            and OID.fullmatch(parent) and OID.fullmatch(commit) and parent != commit
+            and ancestor(repo, parent, commit), "Unsafe frozen fast-forward publication")
+    require(git(repo, "remote", "get-url", remote).stdout.strip() == EXPECTED_URL,
+            "Frozen publication requires exact MAW GitHub remote")
+    _push_advertised_head(repo, state_path, branch, parent, commit, remote)
+
+
+def _push_advertised_head(repo, state_path, branch, parent, commit, remote):
     # A standard push protects fast-forward ancestry. This hook also compares
     # Git's advertised old OID, including deletion/recreation and ref races.
     hook = f'''#!/bin/sh
@@ -1457,16 +1475,20 @@ test "$local_oid $remote_ref $remote_oid" = "{commit} refs/heads/{branch} {paren
 test -z "$extra" || exit 1
 if IFS= read -r extra; then exit 1; fi
 '''
-    require(re.fullmatch(re.escape(BRANCH_PREFIX) + r"[0-9]{1,3}", branch)
-            and OID.fullmatch(parent) and OID.fullmatch(commit) and parent != commit
-            and ancestor(repo, parent, commit), "Unsafe CI push identity or non-fast-forward update")
     with tempfile.TemporaryDirectory(prefix="ci-push-", dir=state_path.parent) as directory:
         hook_path = Path(directory, "pre-push")
         hook_path.write_bytes(hook.encode("ascii"))
         hook_path.chmod(0o700)
         git(repo, "-c", f"core.hooksPath={Path(directory).as_posix()}",
             "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no",
-            "github", f"{commit}:refs/heads/{branch}")
+            remote, f"{commit}:refs/heads/{branch}")
+
+
+def push_ci_update(repo, state_path, branch, parent, commit):
+    require(re.fullmatch(re.escape(BRANCH_PREFIX) + r"[0-9]{1,3}", branch)
+            and OID.fullmatch(parent) and OID.fullmatch(commit) and parent != commit
+            and ancestor(repo, parent, commit), "Unsafe CI push identity or non-fast-forward update")
+    _push_advertised_head(repo, state_path, branch, parent, commit, "github")
 
 
 def ci_registry_policy(registry):

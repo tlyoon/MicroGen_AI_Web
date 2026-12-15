@@ -6,7 +6,7 @@ from .development_universal_integration_contract_v1 import load_contract
 
 REPO="tlyoon/MicroGen_AI_Web"
 REQUIRED_CI=("offline-regressions","Full offline suite (Windows, Python 3.12)")
-CONTRACT_PATHS=("AGENTS.md","development_specs/universal_verified_code_continuation_contract_v1.json","docs/MicroGen_Universal_Verified_Code_Integration_and_Continuation_Contract_20261204.md")
+CONTRACT_PATHS=("AGENTS.md","development_specs/universal_verified_code_continuation_contract_v1.json","docs/MicroGen_Universal_Verified_Code_Integration_and_Continuation_Contract_20261204.md", "development_specs/hp_protected_integration_v1.json")
 SHA=re.compile(r"[a-f0-9]{40}\Z")
 TASK=re.compile(r"[A-Za-z][A-Za-z0-9_-]{1,59}\Z")
 
@@ -15,7 +15,8 @@ def require(test,reason):
     if not test:raise ContinuityHold(reason)
 def _sha(v):return type(v) is str and bool(SHA.fullmatch(v))
 def git(repo,*args):
-    p=subprocess.run(["git","-C",str(repo),*args],capture_output=True,text=True,timeout=45)
+    p=subprocess.run(["git","-C",str(repo),*args],capture_output=True,text=True,timeout=45,
+                     creationflags=subprocess.CREATE_NO_WINDOW)
     require(p.returncode==0,"GIT_READ_UNAVAILABLE")
     return p.stdout.rstrip("\r\n")
 def live_main(repo,main_provider=None):

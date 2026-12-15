@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "repository": "tlyoon/MicroGen_AI_Web",
+  "contract_id": "MAW_L1_PROTECTED_INTEGRATION_V1",
+  "bootstrap_independent_of_l2": true,
+  "publish_before_peer_merge_review": true,
+  "exact_raw_tested_blobs": true,
+  "existing_pr_fast_forward_only": true,
+  "authentic_effect_authority_required": true,
+  "no_uncertain_replay": true,
+  "default_review_route": "INDEPENDENT_GITHUB_PEER",
+  "owner_alternative_adopted": false,
+  "source_acceptance_separate_from_activation": true
+}

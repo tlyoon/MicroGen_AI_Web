@@ -96,7 +96,11 @@ def open_process(pid):
     close = _api(k, "CloseHandle", w.BOOL, w.HANDLE)
     handle = open_(0x101000, False, pid)  # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
     require(bool(handle), "ZENBOOK_PROCESS_HANDLE_UNAVAILABLE")
+    process = Process(k, handle, pid)
     try:
-        yield Process(k, handle, pid)
+        yield process
     finally:
+        retained = getattr(process, "_portable_binding", None)
+        if callable(getattr(retained, "close", None)):
+            retained.close()
         close(handle)

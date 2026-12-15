@@ -8,7 +8,7 @@ import sys
 from types import SimpleNamespace
 
 import pytest
-from selenium_pipeline.recovery_registry import REGISTRY_PATH
+from selenium_pipeline.recovery_registry import REGISTRY_PATH, lookup_mechanism
 
 SCRIPT = Path(__file__).with_name("verified_git_integration_v1.py")
 if not SCRIPT.exists():
@@ -163,6 +163,8 @@ def test_later_protected_main_keeps_old_reservation_and_requires_new_exact_ci(cl
 
 @pytest.fixture
 def sandbox(tmp_path, monkeypatch):
+    assert lookup_mechanism("hosted_windows_test_fixture",
+        "GIT_FIXTURE_DEFAULT_TEXT_WRITE_CRLF_FAILS_WITHOUT_AMBIENT_AUTOCRLF") == "EXPLICIT_LF_FIXTURE_WRITES_PRESERVE_REAL_WHITESPACE_GATE"
     cloud = tmp_path / "cloud.git"
     repo = tmp_path / "repo"
     cmd(tmp_path, "git", "init", "--bare", cloud)
@@ -171,7 +173,7 @@ def sandbox(tmp_path, monkeypatch):
     cmd(repo, "git", "config", "user.email", "test@example.org")
     (repo / "selenium_pipeline").mkdir()
     source = repo / "selenium_pipeline" / "sample.py"
-    source.write_text("print('original')\n", encoding="utf8")
+    source.write_text("print('original')\n", encoding="utf8", newline="\n")
     (repo / m.REGISTRY).write_bytes(REGISTRY_PATH.read_bytes())
     # Preserve a real module path within the isolated Git checkout.
     # Production's trusted-source invariant stays enabled.
@@ -185,7 +187,7 @@ def sandbox(tmp_path, monkeypatch):
     cmd(repo, "git", "push", "github", "main")
     cmd(repo, "git", "switch", "-c", m.EXPECTED_BRANCH)
     test_log = tmp_path / "proof.log"
-    test_log.write_text("........ [100%]\n8 passed, 2 skipped in 0.37s\n", encoding="utf8")
+    test_log.write_text("........ [100%]\n8 passed, 2 skipped in 0.37s\n", encoding="utf8", newline="\n")
     monkeypatch.setattr(m, "validate", lambda *a, **kw: True)
     real_run = m.run
     def mocked_run(args, cwd, **kw):
@@ -220,7 +222,7 @@ def args(monkeypatch, root, repo, test_log):
 
 def test_commits_and_pushes_exact_reviewed_source_with_draft_pr(sandbox, monkeypatch):
     root, repo, cloud, source, test_log = sandbox
-    source.write_text("print('fixed')\n", encoding="utf8")
+    source.write_text("print('fixed')\n", encoding="utf8", newline="\n")
     args(monkeypatch, root, repo, test_log)
     m.main()
     state = json.loads((root / "state.json").read_text())
@@ -241,13 +243,13 @@ def test_commits_and_pushes_exact_reviewed_source_with_draft_pr(sandbox, monkeyp
 
 def test_protected_review_retains_original_draft_and_dirty_source(sandbox, monkeypatch):
     root, repo, _, source, test_log = sandbox
-    source.write_text("print('first verified fix')\n", encoding="utf8")
+    source.write_text("print('first verified fix')\n", encoding="utf8", newline="\n")
     args(monkeypatch, root, repo, test_log)
     m.main()
     journal = root / "state.json"
     saved = journal.read_bytes()
     original = m.load(journal)["records"][-1]["commit"]
-    source.write_text("print('unintegrated follow-up')\n", encoding="utf8")
+    source.write_text("print('unintegrated follow-up')\n", encoding="utf8", newline="\n")
     monkeypatch.setattr(m, "merged_proof", lambda *_: None)
 
     outcome = m.continue_branch(repo, journal, m.load(journal))
@@ -261,10 +263,10 @@ def test_protected_review_retains_original_draft_and_dirty_source(sandbox, monke
 
 def test_admission_does_not_push_an_unjournaled_parent(sandbox, monkeypatch):
     root, repo, _, source, test_log = sandbox
-    source.write_text("print('untracked in the verification journal')\n", encoding="utf8")
+    source.write_text("print('untracked in the verification journal')\n", encoding="utf8", newline="\n")
     cmd(repo, "git", "commit", "-am", "An unverified local commit")
     original = cmd(repo, "git", "rev-parse", "HEAD")
-    source.write_text("print('independently tested follow-up')\n", encoding="utf8")
+    source.write_text("print('independently tested follow-up')\n", encoding="utf8", newline="\n")
     args(monkeypatch, root, repo, test_log)
 
     with pytest.raises(m.Held, match="Exact protected main at the original branch base is required"):
@@ -276,10 +278,10 @@ def test_admission_does_not_push_an_unjournaled_parent(sandbox, monkeypatch):
 
 def test_admission_rejects_candidate_drift_after_independent_test(sandbox, monkeypatch):
     root, repo, _, source, test_log = sandbox
-    source.write_text("print('tested implementation')\n", encoding="utf8")
+    source.write_text("print('tested implementation')\n", encoding="utf8", newline="\n")
     initial = cmd(repo, "git", "rev-parse", "HEAD")
     args(monkeypatch, root, repo, test_log)
-    source.write_text("print('changed while invoking integration')\n", encoding="utf8")
+    source.write_text("print('changed while invoking integration')\n", encoding="utf8", newline="\n")
     with pytest.raises(m.Held, match="Independently tested source fingerprint changed"):
         m.main()
     assert cmd(repo, "git", "rev-parse", "HEAD") == initial
@@ -290,7 +292,7 @@ def test_admission_rejects_candidate_drift_after_independent_test(sandbox, monke
 
 def test_recovers_after_commit_but_before_remote_push_without_duplicate_commit(sandbox, monkeypatch):
     root, repo, cloud, source, test_log = sandbox
-    source.write_text("print('fix2')\n", encoding="utf8")
+    source.write_text("print('fix2')\n", encoding="utf8", newline="\n")
     args(monkeypatch, root, repo, test_log)
     original = m.remote_and_pr
     def interrupt(repo, record, persist):
@@ -312,20 +314,20 @@ def test_recovers_after_commit_but_before_remote_push_without_duplicate_commit(s
 
 def test_rejects_unapproved_file_and_tampered_test_evidence(sandbox, monkeypatch):
     root, repo, cloud, source, test_log = sandbox
-    (repo / ".env").write_text("SECRET=unsafe\n", encoding="utf8")
+    (repo / ".env").write_text("SECRET=unsafe\n", encoding="utf8", newline="\n")
     with pytest.raises(m.Held, match="Unapproved"):
         m.inventory(repo)
     (repo / ".env").unlink()
-    source.write_text("print('fix3')\n", encoding="utf8")
+    source.write_text("print('fix3')\n", encoding="utf8", newline="\n")
     expected = m.sha(test_log)
-    test_log.write_text("0 passed, 1 failed in 1.00s\n", encoding="utf8")
+    test_log.write_text("0 passed, 1 failed in 1.00s\n", encoding="utf8", newline="\n")
     with pytest.raises(m.Held, match="SHA-256 changed"):
         m.attest_test(test_log, expected)
 
 
 def test_prepared_intent_detects_source_modification_without_rewriting_commit(sandbox, monkeypatch):
     root, repo, cloud, source, test_log = sandbox
-    source.write_text("print('reviewed')\n", encoding="utf8")
+    source.write_text("print('reviewed')\n", encoding="utf8", newline="\n")
     initial = cmd(repo, "git", "rev-parse", "HEAD")
     state = {"version": 1, "records": [{
         "phase": "PREPARED", "parent": initial, "fingerprint": "a"*64,
@@ -334,7 +336,7 @@ def test_prepared_intent_detects_source_modification_without_rewriting_commit(sa
         "reserved_utc": m.now()}]}
     journal = root / "state.json"
     m.save(journal, state)
-    source.write_text("print('unreviewed')\n", encoding="utf8")
+    source.write_text("print('unreviewed')\n", encoding="utf8", newline="\n")
     with pytest.raises(m.Held, match="Source files changed"):
         m.resume(repo, journal, state)
     assert cmd(repo, "git", "rev-parse", "HEAD") == initial
@@ -342,7 +344,7 @@ def test_prepared_intent_detects_source_modification_without_rewriting_commit(sa
 
 def test_staged_crash_resume_uses_original_pinned_test(sandbox, monkeypatch):
     root, repo, cloud, source, test_log = sandbox
-    source.write_text("print('reviewed')\n", encoding="utf8")
+    source.write_text("print('reviewed')\n", encoding="utf8", newline="\n")
     initial = cmd(repo, "git", "rev-parse", "HEAD")
     state = {"version": 1, "records": [{
         "phase": "PREPARED", "parent": initial, "fingerprint": "a"*64,
@@ -360,7 +362,7 @@ def test_staged_crash_resume_uses_original_pinned_test(sandbox, monkeypatch):
 @pytest.mark.parametrize("substituted", [False, True])
 def test_interrupted_commit_reconciles_only_original_tested_tree(sandbox, monkeypatch, substituted):
     root, repo, _, source, test_log = sandbox
-    source.write_text("print('reviewed')\n", encoding="utf8")
+    source.write_text("print('reviewed')\n", encoding="utf8", newline="\n")
     args(monkeypatch, root, repo, test_log)
     persist = m.save
 
@@ -377,7 +379,7 @@ def test_interrupted_commit_reconciles_only_original_tested_tree(sandbox, monkey
     record = state["records"][-1]
     original = cmd(repo, "git", "rev-parse", "HEAD")
     if substituted:
-        source.write_text("print('substituted after test')\n", encoding="utf8")
+        source.write_text("print('substituted after test')\n", encoding="utf8", newline="\n")
         cmd(repo, "git", "commit", "--amend", "-a", "--no-edit")
     monkeypatch.setattr(m, "save", persist)
     if substituted:
@@ -417,7 +419,7 @@ def test_utf16le_windows_host_failure_and_broken_encoding_still_hold(tmp_path):
 
 def test_protected_merge_advances_to_fresh_branch(sandbox, monkeypatch):
     root, repo, cloud, source, test_log = sandbox
-    source.write_text("print('fixed')\n", encoding="utf8")
+    source.write_text("print('fixed')\n", encoding="utf8", newline="\n")
     args(monkeypatch, root, repo, test_log)
     m.main()
     journal = root / "state.json"
@@ -441,7 +443,7 @@ def test_protected_merge_advances_to_fresh_branch(sandbox, monkeypatch):
 @pytest.mark.parametrize("fault", [None, "before_update", "after_update", "dirty", "unverified"])
 def test_unused_successor_recovers_certified_main_advance(sandbox, monkeypatch, fault):
     root, repo, _, source, test_log = sandbox
-    source.write_text("print('first repair')\n", encoding="utf8")
+    source.write_text("print('first repair')\n", encoding="utf8", newline="\n")
     args(monkeypatch, root, repo, test_log)
     m.main()
     journal = root / "state.json"
@@ -463,7 +465,7 @@ def test_unused_successor_recovers_certified_main_advance(sandbox, monkeypatch, 
     initial = m.load(journal)["rollovers"][-1]
 
     cmd(repo, "git", "switch", "main")
-    source.write_text("print('separately reviewed')\n", encoding="utf8")
+    source.write_text("print('separately reviewed')\n", encoding="utf8", newline="\n")
     cmd(repo, "git", "commit", "-am", "Another protected merge")
     latest = cmd(repo, "git", "rev-parse", "HEAD")
     cmd(repo, "git", "push", "github", "main")
@@ -473,7 +475,7 @@ def test_unused_successor_recovers_certified_main_advance(sandbox, monkeypatch, 
     prior = journal.read_bytes()
 
     if fault == "dirty":
-        source.write_text("print('existing untested candidate')\n", encoding="utf8")
+        source.write_text("print('existing untested candidate')\n", encoding="utf8", newline="\n")
         with pytest.raises(m.Held, match="clean unused successor"):
             m.continue_branch(repo, journal, m.load(journal))
         assert source.read_text(encoding="utf8") == "print('existing untested candidate')\n"
@@ -529,12 +531,12 @@ def external_v12(sandbox, monkeypatch, request):
         cmd(repo, "git", "switch", "main")
         policy = json.loads(REGISTRY_PATH.read_bytes())
         policy["entries"] = [row for row in policy["entries"] if row["signature"] != m.EXTERNAL_SUCCESSOR_ADVANCED]
-        (repo / m.REGISTRY).write_text(json.dumps(policy, indent=2) + "\n", encoding="utf8")
+        (repo / m.REGISTRY).write_text(json.dumps(policy, indent=2) + "\n", encoding="utf8", newline="\n")
         cmd(repo, "git", "commit", "-am", "Registry before external repair registration")
         cmd(repo, "git", "push", "github", "main")
         cmd(repo, "git", "switch", m.EXPECTED_BRANCH)
         cmd(repo, "git", "merge", "--ff-only", "main")
-    source.write_text("print('independently tested v11')\n", encoding="utf8")
+    source.write_text("print('independently tested v11')\n", encoding="utf8", newline="\n")
     args(monkeypatch, root, repo, test_log)
     m.main()
     journal = root / "state.json"
@@ -582,7 +584,7 @@ def external_v12(sandbox, monkeypatch, request):
     def reviewed_change(number, run):
         feature = f"reviewed-fix-{number}"
         cmd(repo, "git", "switch", "-c", feature)
-        source.write_text(f"print('separately reviewed PR {number}')\n", encoding="utf8")
+        source.write_text(f"print('separately reviewed PR {number}')\n", encoding="utf8", newline="\n")
         if lagging_registry and number == 733:
             (repo / m.REGISTRY).write_bytes(REGISTRY_PATH.read_bytes())
         cmd(repo, "git", "commit", "-am", f"Feature {number}")
@@ -648,7 +650,7 @@ def test_v12_external_fast_forward_requires_independent_evidence(external_v12, m
         corrupted["rollovers"][-1]["base_refreshes"][-1]["verified_task"]["head"] = latest
         m.save(journal, corrupted)
     elif fault == "dirty":
-        source.write_text("print('untested candidate')\n", encoding="utf8")
+        source.write_text("print('untested candidate')\n", encoding="utf8", newline="\n")
     elif fault == "unprotected":
         responses["branches/main/protection"]["enforce_admins"]["enabled"] = False
     elif fault == "wrong_base":
@@ -754,7 +756,7 @@ def test_external_v12_history_on_original_pr_731_and_732_git_objects(tmp_path, m
 @pytest.mark.parametrize("after_switch", [False, True])
 def test_reserved_rollover_survives_protected_main_advancing(sandbox, monkeypatch, after_switch):
     root, repo, _, source, test_log = sandbox
-    source.write_text("print('fixed')\n", encoding="utf8")
+    source.write_text("print('fixed')\n", encoding="utf8", newline="\n")
     args(monkeypatch, root, repo, test_log)
     m.main()
     journal = root / "state.json"
@@ -789,7 +791,7 @@ def test_reserved_rollover_survives_protected_main_advancing(sandbox, monkeypatc
     target = reserved["to"]
     assert reserved["phase"] == "RESERVED"
     cmd(repo, "git", "switch", "main")
-    source.write_text("print('independently reviewed successor')\n", encoding="utf8")
+    source.write_text("print('independently reviewed successor')\n", encoding="utf8", newline="\n")
     cmd(repo, "git", "commit", "-am", "Subsequent protected squash merge")
     latest = cmd(repo, "git", "rev-parse", "HEAD")
     cmd(repo, "git", "push", "github", "main")
@@ -819,7 +821,7 @@ def test_exact_windows_merge_dispatches_successor_draft_and_reconciles_lost_repl
 
     root, repo, _, source, test_log = sandbox
     branch = m.EXPECTED_BRANCH
-    source.write_text("print('first fix')\n", encoding="utf8")
+    source.write_text("print('first fix')\n", encoding="utf8", newline="\n")
     args(monkeypatch, root, repo, test_log)
     m.main()
     journal = root / "state.json"
@@ -863,7 +865,7 @@ def test_exact_windows_merge_dispatches_successor_draft_and_reconciles_lost_repl
     rollover = m.load(journal)["rollovers"][-1]
     successor = rollover["to"]
     assert rollover["verified_task"]["head"] == merge
-    source.write_text("print('separate successor fix')\n", encoding="utf8")
+    source.write_text("print('separate successor fix')\n", encoding="utf8", newline="\n")
     original_run = m.run
     created = []
     visible = False
@@ -902,7 +904,7 @@ def test_original_draft_reservation_reconciles_operator_transition(sandbox, monk
     root, repo, _, source, test_log = sandbox
     journal = root / "state.json"
     branch = m.EXPECTED_BRANCH
-    source.write_text("print('verified but response lost')\n", encoding="utf8")
+    source.write_text("print('verified but response lost')\n", encoding="utf8", newline="\n")
     args(monkeypatch, root, repo, test_log)
     original_run = m.run
     calls = []
@@ -955,6 +957,6 @@ def test_external_caller_can_resolve_attested_checkout_imports(tmp_path, monkeyp
 def test_source_proof_dependency_rejects_modified_verifier(sandbox):
     _, repo, _, _, _ = sandbox
     verifier = repo / "selenium_pipeline" / "recovery_registry.py"
-    verifier.write_text("raise RuntimeError('uncertified source')\n", encoding="utf-8")
+    verifier.write_text("raise RuntimeError('uncertified source')\n", encoding="utf-8", newline="\n")
     with pytest.raises(m.Held, match="Proof module source pin changed: recovery_registry"):
         m._trusted_package_import(repo)

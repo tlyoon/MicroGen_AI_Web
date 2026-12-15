@@ -340,7 +340,8 @@ class WindowsEndToEndZenoTests(unittest.TestCase):
             run("git","-C",str(repo),"init","-b","main")
             run("git","-C",str(repo),"config","user.name","Test")
             run("git","-C",str(repo),"config","user.email","test@example.invalid")
-            for name in (AGENT,POLICY,DOCUMENT):
+            from tests.hp_ci_fixture_support_v1 import contract_fixture_paths
+            for name in contract_fixture_paths():
                 path=repo/name;path.parent.mkdir(parents=True,exist_ok=True)
                 shutil.copyfile(Path(__file__).resolve().parents[1]/name,path)
             run("git","-C",str(repo),"add",".")

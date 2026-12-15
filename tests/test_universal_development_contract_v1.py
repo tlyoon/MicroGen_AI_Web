@@ -50,7 +50,8 @@ class UniversalContractTests(unittest.TestCase):
     def test_policy_fails_closed_on_missing_or_edited_authority(self):
         with tempfile.TemporaryDirectory() as d:
             tmp=Path(d)
-            for rel in (gate.POLICY,gate.AGENT,gate.DOCUMENT):
+            from tests.hp_ci_fixture_support_v1 import contract_fixture_paths
+            for rel in contract_fixture_paths():
                 dest=tmp/rel;dest.parent.mkdir(parents=True,exist_ok=True)
                 shutil.copy2(ROOT/rel,dest)
             gate.load_contract(tmp)
@@ -156,3 +157,28 @@ class UniversalContractTests(unittest.TestCase):
         self.assertIn("new_task_id_and_worker_start_evidence",policy["invariants"])
 if __name__=="__main__":
     unittest.main()
+
+
+def test_registered_contract_fixture_inventory_is_complete_and_real_policy_required():
+    from tests.hp_ci_fixture_support_v1 import contract_fixture_paths
+    from selenium_pipeline.development_hp_protected_integration_v1 import POLICY_PATH
+    import shutil
+    import tempfile
+    from pathlib import Path
+    files = contract_fixture_paths()
+    assert len(files) == len(set(files)) == 4
+    assert POLICY_PATH in files
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        for name in files:
+            dest = root / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name, dest)
+        gate.load_contract(root)
+        (root / POLICY_PATH).unlink()
+        try:
+            gate.load_contract(root)
+        except (ValueError, OSError):
+            pass
+        else:
+            raise AssertionError("Required L1 policy must never be optional")

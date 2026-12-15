@@ -1,0 +1,21 @@
+{
+  "task": "hp-native-integration-closure-independent-20261212b",
+  "base": "39464e71e9b9cd4ed76e46b9a0f39d580d42002d",
+  "source_sha256": "7b8405d3b6c4630c63cfc3033af3e2dda9951ab4b4a2e986074e97b783a739bb",
+  "patch_sha256": "fa4a7ca9a0d7cadc1a83f26ba5a7d389a19fb2a10848f58fc41a6bc516d122bd",
+  "terminal_sha256": "459ad87916ee5c264dba167ce6ac4e6d298feb99ae2b62c654f959baa0ce3aa9",
+  "stdout_sha256": "5b87ac77fc84d6843062963f200d3ca5203d3e694154c4b45e9349dffb4bb698",
+  "result_sha256": "92c4da5a944652176d429caa74e6858216e8c6160cb3b99666748dfcf4682419",
+  "pid": 6408,
+  "terminal_status": "UNCERTAIN",
+  "reason": "PORTABLE_PROCESS_BOOT_CHANGED",
+  "stdout_observed": "447 passed, 16 subtests passed; no skips",
+  "start_boot_time_100ns": 134413890044071566,
+  "post_failure_boot_time_100ns": 134413890044104971,
+  "post_failure_delta_100ns": 33405,
+  "post_failure_sample_is_failed_terminal_sample": false,
+  "post_failure_boot_guid_firmware_method_unchanged": true,
+  "prior_scratch_result_sha256": "7b8a52c57966ca341e95b3e87e39772911e683e6e98d8883da8b7cc0b4f4fa69",
+  "prior_scratch_reason": "QA_SCRATCH_INSIDE_EXISTING_RUN",
+  "old_lost_handle_continuity_recoverable": false
+}

@@ -1,0 +1,20 @@
+{
+  "task": "hp-retained-process-boot-continuity-independent-20261212a",
+  "source_sha256": "9fe9f01f62153c3e296b44b8b8aafeb8db9987e30721f1f5e453f2f70dd509b3",
+  "patch_sha256": "4233f02358c22cf22f08e5675aa1477f8959a9bd1fd020e189c51968ddc737c0",
+  "result_sha256": "41b7ed28c28358ddf78824d675f19683cfba266a7db8807d33338a511ac2c5f8",
+  "terminal_sha256": "813c0375119c6eebea9eb250900861a6687938c184e853e02c182c558a68682c",
+  "report_sha256": "bc84018a3a3dc5b5523f654154b8ab1b537bbd464602efed845fb97bbcf7d9ad",
+  "primary": 483,
+  "subtests": 16,
+  "aggregate_executed": 499,
+  "extra_events": [
+    6,
+    2,
+    8
+  ],
+  "exit_code": 0,
+  "original_status": "HELD",
+  "retroactive_acceptance": false,
+  "public_fixture": "Hash/count-only incident summary; original private native receipts remain external and unchanged."
+}
