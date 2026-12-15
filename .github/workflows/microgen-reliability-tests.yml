@@ -98,4 +98,7 @@ jobs:
           PYTHONIOENCODING: utf-8
           PYTHONUTF8: '1'
           PYTHONNOUSERSITE: '1'
-        run: python -m pytest -q tests selenium_pipeline/tests --basetemp=.pytest-stage3-isolated --disable-warnings --maxfail=1
+        run: |
+          $scratch = python -c "import os; from tests.hp_ci_fixture_support_v1 import hosted_qa_basetemp; print(hosted_qa_basetemp(os.environ['GITHUB_WORKSPACE'], os.environ['RUNNER_TEMP']))"
+          if ($LASTEXITCODE -ne 0 -or -not $scratch) { throw 'Hosted QA scratch preflight failed' }
+          python -m pytest -q tests selenium_pipeline/tests --basetemp "$scratch" --disable-warnings --maxfail=1

@@ -3320,6 +3320,20 @@
       "environment": "PR774 head d60d78b236b165954c2918b9ae45cc6495cf957f run 49451683299 job 152226425597: native Get-FileHash CommandNotFoundException. Reuse previous exact SHA256 fixture remedy.",
       "retry_policy": "No skip or cmdlet-policy bypass. Reproduce missing cmdlet, assert actual raw bytes/digest/literal paths and native denial; preserve original loader tamper and command guards.",
       "enabled": true
+    },
+    {
+      "id": "HP_HOSTED_PYTEST_EXTERNAL_BASETEMP_20261215",
+      "match_type": "hosted_windows_test_fixture",
+      "signature": "HOSTED_PYTEST_BASETEMP_INSIDE_PROTECTED_SOURCE",
+      "mechanism": "ISOLATED_RUNNER_TEMP_BASE_WITH_SOURCE_MUTATION_GUARD",
+      "handler": "TEST_ONLY_SCOPED_HP_FIXTURE_OBSERVATION",
+      "classification": "HOSTED_CI_TEMP_REPOSITORY_CONTAINED_IN_PROTECTED_CHECKOUT",
+      "preconditions": "Hosted test-only runner scratch, existing canonical source and runner temp roots disjoint; unique newly created dedicated directory, nonexistent pytest child. Source Git mutation guard unchanged.",
+      "verification_test": "tests/test_development_hp_ci_isolation_v1.py::test_hosted_qa_basetemp_reproduces_source_overlap_and_preserves_guard",
+      "last_verified_date": "2026-12-15",
+      "environment": "PR774 head deac56e3c3c32278b23b876844ee14b0b5857da4 run49471117893 job152291461288 869 passed 42 skipped 1 failed AUTHOR_SOURCE_GIT_MUTATION_FORBIDDEN; hosted basetemp relative to checkout while native QA uses external scratch.",
+      "retry_policy": "Reproduce original nested fixture denial; allocate canonical disjoint scratch, preserve protected source denial; retain entire hosted test suite and exact-head CI. No guard bypass.",
+      "enabled": true
     }
   ]
 }

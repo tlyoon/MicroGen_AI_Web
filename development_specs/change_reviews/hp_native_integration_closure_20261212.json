@@ -322,5 +322,15 @@
     "runtime_schema_validation_before_pin_sync": true,
     "prior_894_pass_source_preserved": true,
     "independent_acceptance": false
+  },
+  "hosted_ci_external_basetemp": {
+    "original_ci_run": 49471117893,
+    "original_job": 152291461288,
+    "original_source": "b5bb5f556349d157398c7b65c2eb65a7af2db5bb9449970393a4985cd2e841b1",
+    "original_qa": "899 passed 73 subtests",
+    "failure": "AUTHOR_SOURCE_GIT_MUTATION_FORBIDDEN",
+    "repair": "ISOLATED_RUNNER_TEMP_BASE_WITH_SOURCE_MUTATION_GUARD",
+    "production_guard_unchanged": true,
+    "independent_acceptance": false
   }
 }

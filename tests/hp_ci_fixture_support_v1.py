@@ -22,6 +22,25 @@ def registered():
     assert lookup_mechanism(KIND, SIGNATURE) == MECHANISM
 
 
+def hosted_qa_basetemp(source_root, runner_temp):
+    """Create a unique disposable pytest base outside the actual checkout."""
+    import tempfile
+    registered()
+    assert lookup_mechanism(KIND, "HOSTED_PYTEST_BASETEMP_INSIDE_PROTECTED_SOURCE") == "ISOLATED_RUNNER_TEMP_BASE_WITH_SOURCE_MUTATION_GUARD"
+    source = Path(source_root).resolve(strict=True)
+    parent = Path(runner_temp).resolve(strict=True)
+    if not source.is_dir() or not parent.is_dir():
+        raise ValueError("HOSTED_QA_EXISTING_DIRECTORY_REQUIRED")
+    if parent == source or source in parent.parents or parent in source.parents:
+        raise ValueError("HOSTED_QA_SCRATCH_SOURCE_OVERLAP")
+    scratch = Path(tempfile.mkdtemp(prefix="maw-pytest-", dir=parent)).resolve(strict=True)
+    if scratch.parent != parent or scratch == source or source in scratch.parents:
+        raise ValueError("HOSTED_QA_SCRATCH_SOURCE_OVERLAP")
+    # Pytest can remove its basetemp; pass only a nonexistent child of a
+    # newly created dedicated directory, never an existing shared directory.
+    return scratch / "pytest"
+
+
 @contextmanager
 def hp_machine(monkeypatch):
     """One test scope only. Does not supply any owner/claim/launch capability."""

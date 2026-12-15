@@ -415,6 +415,31 @@ def test_author_scope_rejects_source_git_mutation_but_allows_readonly_and_fixtur
     assert fixture.author_command(["git", "commit", "-m", "fixture"], cwd=tmp_path, source_root=ROOT)
 
 
+def test_hosted_qa_basetemp_reproduces_source_overlap_and_preserves_guard(tmp_path):
+    source = tmp_path / "checkout"
+    source.mkdir()
+    bad = source / ".pytest-stage3-isolated"
+    bad.mkdir()
+    outside = tmp_path / "runner temp"
+    outside.mkdir()
+    for invalid in (source, bad, tmp_path, bad / ".."):
+        with pytest.raises(ValueError, match="^HOSTED_QA_SCRATCH_SOURCE_OVERLAP$"):
+            fixture.hosted_qa_basetemp(source, invalid)
+    command = ["git", "commit", "-m", "fixture"]
+    with pytest.raises(PermissionError, match="^AUTHOR_SOURCE_GIT_MUTATION_FORBIDDEN$"):
+        fixture.author_command(command, cwd=bad, source_root=source)
+    first = fixture.hosted_qa_basetemp(source, outside)
+    second = fixture.hosted_qa_basetemp(source, outside)
+    assert first != second and first.parent.parent == outside.resolve()
+    assert not first.exists() and not second.exists()
+    first.mkdir()
+    assert fixture.author_command(command, cwd=first, source_root=source)
+    with pytest.raises(PermissionError, match="^AUTHOR_SOURCE_GIT_MUTATION_FORBIDDEN$"):
+        fixture.author_command(["git", "-C", str(bad), "commit", "-m", "forbidden"], cwd=first, source_root=source)
+    with pytest.raises(FileNotFoundError):
+        fixture.hosted_qa_basetemp(source, outside / "missing")
+
+
 @pytest.mark.parametrize("autocrlf", ["false", "true", None])
 def test_git_fixture_lf_and_real_whitespace_rejection_ignore_ambient_autocrlf(tmp_path, monkeypatch, autocrlf):
     from tests import test_yoga6_v7_verified_git_integration as legacy
