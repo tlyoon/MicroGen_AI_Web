@@ -117,7 +117,13 @@ class Workflow:
         write_once(mapping, encode({"step": step, "main": self.owner.manifest["head"]}))
         if step["stage"] == "RUN_INDEPENDENT_WINDOWS_TESTS":
             request = self.request(step)
-            self.owner.run_qa(request)  # Includes native claim, preflight and registered recovery.
+            if callable(getattr(self.owner, "start_qa", None)):
+                state = self.owner.start_qa(request, intent)
+                if state["status"] == "RUNNING": raise policy.LocalStageRunning(state)
+                require(state["status"] == "TERMINAL", "HP_WORKFLOW_LONG_QA_UNCERTAIN_NO_REPLAY")
+                require(state["proof"]["terminal"]["terminal"]["exit_code"] == 0, "HP_WORKFLOW_LONG_QA_FAILED")
+            else:
+                self.owner.run_qa(request)  # Fixture/legacy synchronous port only.
             original = regular(Path(request["state_root"]) / request["task"] / "result.json").read_bytes()
         else:
             original = encode(self.owner.read_stage(step["stage"]))
@@ -139,6 +145,11 @@ class Workflow:
         # Read only the original effect. Never call run_qa or a stage writer.
         if step["stage"] == "RUN_INDEPENDENT_WINDOWS_TESTS":
             request = self.request(step)
+            if callable(getattr(self.owner, "observe_qa", None)):
+                state = self.owner.observe_qa(intent)
+                if state["status"] == "RUNNING": raise policy.LocalStageRunning(state)
+                require(state["status"] == "TERMINAL", "HP_WORKFLOW_LONG_QA_UNCERTAIN_NO_REPLAY")
+                require(state["proof"]["terminal"]["terminal"]["exit_code"] == 0, "HP_WORKFLOW_LONG_QA_FAILED")
             original = regular(Path(request["state_root"]) / request["task"] / "result.json").read_bytes()
         else:
             original = encode(self.owner.read_stage(step["stage"]))

@@ -5,6 +5,8 @@ import io
 import json
 from pathlib import Path
 import subprocess
+import sys
+import time
 
 import pytest
 
@@ -175,13 +177,19 @@ def test_probe_failure_keeps_original_intent_and_never_calls_model(tmp_path, fau
     else: assert transport.calls == []
 
 
-@pytest.mark.parametrize("fault", [None, "missing-response", "invalid-json", "rpc-error", "unexpected-request", "nonzero-exit"])
+@pytest.mark.parametrize("fault", [None, "remote-control", "rate-update", "missing-response", "invalid-json", "rpc-error", "unexpected-request", "nonzero-exit", "trailing-request", "duplicate-response"])
 def test_native_stdio_is_direct_headless_contained_and_has_only_read_only_methods(tmp_path, monkeypatch, fault):
     # All native APIs and Popen are replaced BEFORE invoking the native adapter.
     # No Codex executable or any other child can be created by this test.
     class Input(io.BytesIO):
         def close(self): self.saved = self.getvalue()
     wire = json.dumps(response()).encode() + b'\n'
+    if fault == "remote-control":
+        wire = m.encode(dict(method="remoteControl/status/changed", params={"status": "disconnected"}, emittedAtMs=int(time.time()*1000))).replace(b'\n',b' ') + b'\n' + wire
+    if fault == "rate-update":
+        wire = b'{"method":"account/rateLimits/updated","params":{"rateLimits":{}}}\n'+wire
+    if fault == "trailing-request": wire += b'{"id":10,"method":"account/chatgptAuthTokens/refresh"}\n'
+    if fault == "duplicate-response": wire += wire
     if fault == "missing-response": wire = b''
     if fault == "invalid-json": wire = b'not json\n'
     if fault == "rpc-error": wire = b'{"id":6,"error":{"code":1}}\n'
@@ -207,7 +215,7 @@ def test_native_stdio_is_direct_headless_contained_and_has_only_read_only_method
     monkeypatch.setattr(native, "api", api)
     monkeypatch.setattr(subprocess, "Popen", popen)
     exe = tmp_path/"codex.exe"
-    if fault is None:
+    if fault in (None, "remote-control", "rate-update"):
         raw = m.NativeReadOnlyStdio().exchange(exe, tmp_path)
         assert json.loads(raw) == response()
     else:
@@ -215,6 +223,72 @@ def test_native_stdio_is_direct_headless_contained_and_has_only_read_only_method
     assert calls[0][0] == [str(exe), "app-server", "--listen", "stdio://"]
     assert calls[0][1]["shell"] is False and calls[0][1]["creationflags"] & subprocess.CREATE_NO_WINDOW
     assert [json.loads(line) for line in Child.stdin.saved.splitlines()] == [m.INITIALIZE, m.INITIALIZED, m.READ]
+
+
+def test_exact_passive_notifications_never_establish_allowance_or_create_rpc():
+    protocol = m.ReadOnlyProtocol(clock=lambda: NOW)
+    protocol.accept(b'{"id":0,"result":{}}', 0)
+    assert protocol.accept(m.encode(dict(method="remoteControl/status/changed", params={"status": {"connected":False}}, emittedAtMs=NOW*1000)), 6) is None
+    assert protocol.accept(m.encode(dict(method="account/rateLimits/updated", params={"rateLimits": {}})), 6) is None
+    assert protocol.seen == {0}
+    assert protocol.accept(m.encode(response()), 6) == m.encode(response())
+    assert receipt().ordinary_usage_allowed
+    assert [m.INITIALIZE["method"], m.INITIALIZED["method"], m.READ["method"]] == ["initialize", "initialized", "account/rateLimits/read"]
+
+
+@pytest.mark.parametrize("fault", ["id", "null-id", "error", "result", "extra", "unknown-method", "missing-params", "params-list", "missing-time", "bool-time", "old-time", "future-time", "depth", "nodes", "string", "flood", "before-init", "decreasing-time", "duplicate-key"])
+def test_passive_notification_adversaries_fail_closed(fault):
+    protocol = m.ReadOnlyProtocol(clock=lambda: NOW)
+    if fault != "before-init": protocol.accept(b'{"id":0,"result":{}}', 0)
+    value = dict(method="remoteControl/status/changed", params={"status":"disconnected"}, emittedAtMs=NOW*1000)
+    if fault in ("id", "null-id", "error", "result", "extra"): value[{"id":"id","null-id":"id","error":"error","result":"result","extra":"jsonrpc"}[fault]] = None if fault == "null-id" else 6
+    if fault == "unknown-method": value["method"] = "remoteControl/approve"
+    if fault == "missing-params": del value["params"]
+    if fault == "params-list": value["params"] = []
+    if fault == "missing-time": del value["emittedAtMs"]
+    if fault == "bool-time": value["emittedAtMs"] = True
+    if fault == "old-time": value["emittedAtMs"] -= 300001
+    if fault == "future-time": value["emittedAtMs"] += 5001
+    if fault == "depth":
+        for _ in range(8): value["params"] = {"nested": value["params"]}
+    if fault == "nodes": value["params"] = {str(i): list(range(32)) for i in range(8)}
+    if fault == "string": value["params"] = {"x":"x"*2049}
+    if fault == "flood":
+        for _ in range(8): assert protocol.accept(m.encode(value), 6) is None
+    if fault == "decreasing-time":
+        protocol.accept(m.encode(value), 6)
+        value["emittedAtMs"] -= 1
+    raw = m.encode(value) if fault != "duplicate-key" else b'{"method":"remoteControl/status/changed","method":"remoteControl/status/changed","params":{},"emittedAtMs":1900000000000}'
+    with pytest.raises(ValueError): protocol.accept(raw, 6)
+
+
+@pytest.mark.parametrize("malformed", [False, True])
+def test_real_native_stdio_standin_reproduces_dec17_notification_without_provider(tmp_path, monkeypatch, malformed):
+    # Real Windows suspended process, job containment and JSONL pipes. Replace
+    # only the executable with a harmless native Python protocol stand-in.
+    original = subprocess.Popen
+    payload = json.dumps(response())
+    code = ("import sys,json,time; "
+            "a=json.loads(sys.stdin.readline()); assert a['method']=='initialize'; "
+            "print(json.dumps({'id':0,'result':{}}),flush=True); "
+            "b=json.loads(sys.stdin.readline()); c=json.loads(sys.stdin.readline()); "
+            "assert b=={'method':'initialized','params':{}} and c=={'id':6,'method':'account/rateLimits/read'}; "
+            "n={'method':'remoteControl/status/changed','params':{'status':'disconnected'},'emittedAtMs':int(time.time()*1000)}; "
+            + ("n['id']=99; " if malformed else "") +
+            "print(json.dumps(n),flush=True); print(" + repr(payload) + ",flush=True); sys.stdin.read()")
+    launches = []
+    def standin(argv, **kwargs):
+        assert argv == [str(tmp_path/"codex.exe"), "app-server", "--listen", "stdio://"]
+        assert kwargs["creationflags"] & subprocess.CREATE_NO_WINDOW and kwargs["creationflags"] & 4
+        launches.append(argv)
+        return original([sys.executable, "-I", "-B", "-c", code], **kwargs)
+    monkeypatch.setattr(subprocess, "Popen", standin)
+    if malformed:
+        with pytest.raises(ValueError, match="UNEXPECTED_RPC"):
+            m.NativeReadOnlyStdio().exchange(tmp_path/"codex.exe", tmp_path)
+    else:
+        assert json.loads(m.NativeReadOnlyStdio().exchange(tmp_path/"codex.exe", tmp_path)) == response()
+    assert len(launches) == 1
 
 
 class Ports:

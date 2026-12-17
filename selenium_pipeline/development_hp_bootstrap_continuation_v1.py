@@ -126,6 +126,10 @@ class CandidatePorts:
         self.pull, self.manifest = None, None
         self.ticket = ticket
         self.integration_options, self.integration_engine = integration, None
+        if integration and integration.get("headless_owner_issue"):
+            link = Path(integration["root"]) / "pr-link.json"
+            if link.exists():
+                self.pr = read_record(link)["pr"]  # Discovery hint; SOURCE rereads GitHub + full tree.
 
     def fetch(self, path):
         from .development_portable_owner_enrollment_v1 import github
@@ -343,8 +347,34 @@ class CandidatePorts:
         """Normal L1 path: fixed controller ports, independent of installed L2."""
         from . import development_hp_protected_integration_v1 as l1
         from . import development_hp_integration_controller_v1 as controller
-        require(self.pr is not None, "HP_L1_EXISTING_PR_REQUIRED")
         options = self.integration_options
+        if options.get("headless_owner_issue"):
+            from .development_maw_lifecycle_controller_v1 import NativeLifecyclePorts
+            from .development_maw_authorization_lifecycle_v1 import Lifecycle
+            if self.integration_engine is None:
+                root = regular(Path(options["root"]), directory=True)
+                new_branch = options.get("new_pr_branch")
+                pull = None if new_branch else self.fetch("pulls/" + str(self.pr))
+                frozen = controller.candidate(self.repo, self.request, self.frozen,
+                    prior_head=self.request["base"] if new_branch else options["prior_head"],
+                    pr=None if new_branch else self.pr, branch=new_branch or pull["head"]["ref"],
+                    qa_result_sha256=options["qa_result_sha256"])
+                native_root = root / "integration"
+                native_root.mkdir(exist_ok=True)
+                ports = NativeLifecyclePorts(self.repo, self.request, self.frozen, native_root,
+                    candidate=frozen, anchor_issue=options["headless_owner_issue"], apply=options["apply"], successor=options.get("successor"))
+                self.integration_engine = Lifecycle(root, frozen, ports)
+            out = self.integration_engine.run(until=stage)
+            ports = self.integration_engine.ports
+            if getattr(ports, "number", None): self.pr = ports.number
+            if ports.manifest is not None:
+                self.manifest, self.release_proof = ports.manifest, ports.release_proof
+            # Lifecycle holds precede L1; preserve their actual stage.
+            inner = out["stage"]
+            if inner not in l1.STAGES:
+                out = dict(out, lifecycle_stage=inner, stage=stage)
+            return {**out, "blocked_stage": out["stage"], "source_milestone_only": True}
+        require(self.pr is not None, "HP_L1_EXISTING_PR_REQUIRED")
         if self.integration_engine is None:
             root = regular(Path(options["root"]), directory=True)
             pull = self.fetch("pulls/" + str(self.pr))
@@ -394,6 +424,8 @@ def main(argv=None):
     parser.add_argument("--prior-head", help="Independently read original existing-PR head; enables pinned L1 inspection")
     parser.add_argument("--qa-result-sha256", help="External pin of the original accepted independent result; no QA rerun")
     parser.add_argument("--apply-integration", action="store_true", help="Independent ordinary-owner controller only; requires real exact-operation console decisions")
+    parser.add_argument("--headless-owner-issue", type=int, help="Existing immutable GitHub issue/PR linkage for genuine external owner decisions; never creates a decision")
+    parser.add_argument("--new-pr-branch", help="Separate reviewed new-PR route; requires exact original QA, external source/executor acceptance and an absent remote branch")
     parser.add_argument("--successor", type=Path, help="Immutable reviewed next-task boundary; never dispatch authority")
     parser.add_argument("--successor-sha256")
     args = parser.parse_args(argv)
@@ -411,8 +443,11 @@ def main(argv=None):
     governor.mkdir(exist_ok=True)
     observe(state_dir=governor, main_sha=request["base"], summary={"status": "HP_FINITE_BOOTSTRAP", "provider_sends": 0, "student_publication_authorized": False})
     integration = None
-    if any((args.prior_head, args.qa_result_sha256, args.apply_integration, args.successor, args.successor_sha256)):
-        require(args.pr is not None and type(args.prior_head) is str and __import__("re").fullmatch(r"[a-f0-9]{40}", args.prior_head)
+    if any((args.prior_head, args.qa_result_sha256, args.apply_integration, args.successor, args.successor_sha256, args.headless_owner_issue, args.new_pr_branch)):
+        new_route = args.new_pr_branch is not None
+        require(not new_route or (args.headless_owner_issue and args.pr is None and args.prior_head is None
+                and __import__("re").fullmatch(r"fix/[a-z0-9][a-z0-9_-]{2,100}", args.new_pr_branch)), "MAW_NEW_PR_ROUTE_OPERANDS_REQUIRED")
+        require((new_route or (args.pr is not None and type(args.prior_head) is str and __import__("re").fullmatch(r"[a-f0-9]{40}", args.prior_head)))
                 and type(args.qa_result_sha256) is str and qa.SHA.fullmatch(args.qa_result_sha256), "HP_L1_EXPLICIT_ORIGINAL_PR_AND_QA_PINS_REQUIRED")
         successor = None
         if args.successor is not None:
@@ -424,6 +459,8 @@ def main(argv=None):
         integration_root.mkdir(exist_ok=True)
         integration = dict(root=str(integration_root), prior_head=args.prior_head, qa_result_sha256=args.qa_result_sha256,
                            apply=args.apply_integration, successor=successor)
+        if args.headless_owner_issue:
+            integration.update(headless_owner_issue=args.headless_owner_issue, new_pr_branch=args.new_pr_branch)
     ports = CandidatePorts(repo, request, read_record(args.source), execute_qa=args.execute_qa, pr=args.pr, ticket=args.ticket, integration=integration)
     output = Bootstrap(root, ports, dict(task=request["task"], request_sha256=sha(raw), source_sha256=sha(frozen))).run()
     print(json.dumps(output, sort_keys=True))

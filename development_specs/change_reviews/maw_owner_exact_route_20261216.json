@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Compose inherited exact-owner candidate with a permanent source-authorization lifecycle consumer: original headless exact owner evidence, explicit externally accepted preinstall executor, PR-independent source operand, atomic new branch/global claim, separately journaled PR creation and protected release, nonblocking bounded native QA, strict passive quota notifications. Preserve peer-first veto, independent QA, exact-head/base CI and full server protection. Source proposal only; new independent QA and owner acceptance required.",
+  "independent_test": "tests/test_development_maw_authorization_lifecycle_v1.py",
+  "reviewed_base": "8748fc1ec3d32872e6d68482654db2c3b84f4a6a",
+  "task_claim": "maw-authorization-lifecycle-20261217a",
+  "inherited_candidate_sha256": "cd88cf49f662ec19419d6ccc52a36fec14e5b14c6ec54c5919fb05a317b6b8a5",
+  "inherited_qa_applies_to_new_source": false,
+  "original_adoption_comment": 7737649650,
+  "original_release_commit": "8748fc1ec3d32872e6d68482654db2c3b84f4a6a",
+  "policy_sha256": "e595a7d3691595a016e3f7f4ab2945d2262b6b42750b66410b554059a2579f22",
+  "independent_acceptance": false,
+  "runtime_deployed": false
+}
