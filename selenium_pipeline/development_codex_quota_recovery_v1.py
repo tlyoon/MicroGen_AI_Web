@@ -30,6 +30,72 @@ SESSION = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 INITIALIZE = {"id": 0, "method": "initialize", "params": {"clientInfo": {"name": "maw_quota_observer", "version": "1"}}}
 INITIALIZED = {"method": "initialized", "params": {}}
 READ = {"id": 6, "method": "account/rateLimits/read"}
+PASSIVE_SIGNATURE = "READ_ONLY_QUOTA_RPC_INTERRUPTED_BY_REMOTE_CONTROL_STATUS_NOTIFICATION"
+
+
+class ReadOnlyProtocol:
+    """Finite response correlator; passive payloads are discarded, never acted on.
+
+    Only these two notification names are recognized. Their JSON payload is
+    deliberately opaque: no status, account, permission or quota is inferred
+    from it. Exact envelope, bounded JSON tree, phase, count and timestamp are
+    checked even though the payload is discarded. Server requests (any id),
+    errors, unknown methods and duplicate responses always fail closed.
+    """
+    def __init__(self, *, clock=time.time):
+        self.clock, self.seen, self.notifications = clock, set(), 0
+        self.last_emitted = None
+
+    def accept(self, raw, expected):
+        item = unique_json(raw)
+        require(type(item) is dict, "QUOTA_INVALID_RESPONSE")
+        if "method" not in item:
+            require(set(item) == {"id", "result"} and type(item["id"]) is int
+                    and item["id"] == expected and expected not in self.seen
+                    and type(item["result"]) is dict, "QUOTA_UNEXPECTED_RPC_OR_ERROR")
+            self.seen.add(expected)
+            return raw
+        require(0 in self.seen and "id" not in item, "QUOTA_UNEXPECTED_RPC_OR_ERROR")
+        method = item["method"]
+        require(method in ("remoteControl/status/changed", "account/rateLimits/updated"),
+                "QUOTA_UNEXPECTED_RPC_OR_ERROR")
+        require(lookup_mechanism(KIND, PASSIVE_SIGNATURE) ==
+                "STRICT_PASSIVE_NOTIFICATION_CORRELATION_WITHOUT_NEW_RPC_OR_AUTHORITY",
+                "QUOTA_PASSIVE_RECOVERY_NOT_REGISTERED")
+        keys = {"method", "params"}
+        if method == "remoteControl/status/changed":
+            keys.add("emittedAtMs")
+        require(set(item) == keys and type(item["params"]) is dict,
+                "QUOTA_PASSIVE_ENVELOPE_INVALID")
+        if "emittedAtMs" in item:
+            stamp = item["emittedAtMs"]
+            now = int(self.clock() * 1000)
+            require(type(stamp) is int and now - 300_000 <= stamp <= now + 5_000
+                    and (self.last_emitted is None or stamp >= self.last_emitted),
+                    "QUOTA_PASSIVE_TIMESTAMP_INVALID")
+            self.last_emitted = stamp
+        # This is an inert data envelope, not a protocol-extension dispatcher.
+        remaining = 128
+        def bounded(value, depth=0):
+            nonlocal remaining
+            remaining -= 1
+            require(remaining >= 0 and depth <= 6, "QUOTA_PASSIVE_PAYLOAD_BOUND")
+            if type(value) is dict:
+                require(len(value) <= 32 and all(type(k) is str and 0 < len(k) <= 128 for k in value),
+                        "QUOTA_PASSIVE_PAYLOAD_BOUND")
+                for v in value.values(): bounded(v, depth + 1)
+            elif type(value) is list:
+                require(len(value) <= 32, "QUOTA_PASSIVE_PAYLOAD_BOUND")
+                for v in value: bounded(v, depth + 1)
+            else:
+                require(value is None or type(value) in (bool, int, float, str), "QUOTA_PASSIVE_PAYLOAD_TYPE")
+                require(type(value) is not str or len(value) <= 2048, "QUOTA_PASSIVE_PAYLOAD_BOUND")
+                require(type(value) is not float or math.isfinite(value), "QUOTA_PASSIVE_NONFINITE_NUMBER")
+                require(type(value) is not int or -(2**63) <= value < 2**63, "QUOTA_PASSIVE_INTEGER_BOUND")
+        bounded(item["params"])
+        self.notifications += 1
+        require(self.notifications <= 8, "QUOTA_PASSIVE_NOTIFICATION_FLOOD")
+        return None
 
 
 def registered():
@@ -164,6 +230,7 @@ class NativeReadOnlyStdio:
             readers = [threading.Thread(target=stdout_reader, daemon=True), threading.Thread(target=discard_stderr, daemon=True)]
             for thread in readers: thread.start()
             deadline = time.monotonic() + timeout
+            protocol = ReadOnlyProtocol()
             def send(item):
                 process.stdin.write(encode(item).replace(b"\n", b" ") + b"\n")
                 process.stdin.flush()
@@ -171,19 +238,26 @@ class NativeReadOnlyStdio:
                 while True:
                     require(time.monotonic() < deadline, "QUOTA_STDIO_TIMEOUT")
                     require(not failure.is_set(), "QUOTA_STDIO_BOUND_OR_FAILURE")
-                    line = messages.get(timeout=max(0.001, deadline-time.monotonic()))
+                    try:
+                        line = messages.get(timeout=max(0.001, deadline-time.monotonic()))
+                    except queue.Empty as exc:
+                        raise ContinuityHold("QUOTA_STDIO_TIMEOUT") from exc
                     require(line is not None, "QUOTA_MISSING_RESPONSE")
-                    item = unique_json(line)
-                    require(type(item) is dict, "QUOTA_INVALID_RESPONSE")
-                    if item.get("method") == "account/rateLimits/updated" and "id" not in item: continue
-                    require(type(item.get("id")) is int and item["id"] == expected and "error" not in item and "result" in item, "QUOTA_UNEXPECTED_RPC_OR_ERROR")
-                    return line
+                    if protocol.accept(line, expected) is not None:
+                        return line
             send(INITIALIZE); response(0)
             send(INITIALIZED); send(READ)
             raw = response(6)
             process.stdin.close()
             require(process.wait(timeout=max(0.001, deadline-time.monotonic())) == 0, "QUOTA_PROBE_EXIT_FAILED")
+            for thread in readers:
+                thread.join(timeout=max(0.001, deadline-time.monotonic()))
+                require(not thread.is_alive(), "QUOTA_STDIO_TIMEOUT")
             require(not failure.is_set(), "QUOTA_STDIO_BOUND_OR_FAILURE")
+            while not messages.empty():
+                trailing = messages.get_nowait()
+                if trailing is not None:
+                    require(protocol.accept(trailing, 6) is None, "QUOTA_DUPLICATE_RESPONSE")
             return raw
         finally:
             api(kernel, "CloseHandle", w.BOOL, w.HANDLE)(job)

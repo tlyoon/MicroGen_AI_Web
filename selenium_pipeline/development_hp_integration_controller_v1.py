@@ -22,6 +22,14 @@ PREFIX = "repos/" + l1.REPO + "/"
 
 
 def output(argv, *, data=None, timeout=45, limit=8_000_000, cwd=None):
+    if list(argv[:2]) == ["gh", "api"]:
+        # Source authority is GitHub.com, never an inherited GH_HOST endpoint.
+        if "--hostname" in argv:
+            index = argv.index("--hostname")
+            require(argv.count("--hostname") == 1 and index + 1 < len(argv)
+                    and argv[index + 1] == "github.com", "HP_L1_GITHUB_HOST_SCOPE")
+        else:
+            argv = [*argv[:2], "--hostname", "github.com", *argv[2:]]
     value = subprocess.run(argv, input=data, capture_output=True, cwd=cwd,
                            stdin=subprocess.DEVNULL if data is None else None,
                            timeout=timeout, creationflags=subprocess.CREATE_NO_WINDOW)
@@ -212,6 +220,17 @@ class NativePorts:
         return self.authority.confirm("SOURCE_REVIEW", plan["candidate_sha256"])
 
     def authorize(self, operation, c_, plan):
+        if operation == "PROTECTED_MERGE" and self.authority.apply:
+            ci = self.exact_ci(c_, plan)
+            if ci["state"] == "VERIFIED":
+                review = self.merge_review(c_, plan, ci)
+                if review.get("route") == "OWNER_EXACT_HEAD" and review["state"] == "VERIFIED":
+                    # Retain genuine native owner custody and the explicit
+                    # apply boundary; no console duplicate of the exact comment.
+                    self.authority.owner()
+                    return l1.row("VERIFIED", "AUTHENTIC_EXACT_OWNER_MERGE_EFFECT",
+                                  operation=operation, binding_sha256=sha(encode(plan)),
+                                  review=review)
         return self.authority.confirm(operation, sha(encode(plan)))
 
     def publish(self, c_, plan):
@@ -299,8 +318,133 @@ class NativePorts:
             return l1.row("MISSING_PERMISSION", "REVIEW_PAGINATION_EXCEEDS_FINITE_BOUND")
         snap = self.snapshot(c_, plan)
         require(snap["head"] == plan["head"] and snap["base"] == snap["main"] == c_["base"], "HP_L1_REVIEW_HEAD_OR_BASE_CHANGED")
-        return l1.peer_review(reviews, head=plan["head"], author=snap["author"],
+        peer = l1.peer_review(reviews, head=plan["head"], author=snap["author"],
             permission=lambda login: github(PREFIX + "collaborators/" + login + "/permission")["permission"])
+        # The alternate route is admitted only from reviewed protected main.
+        # Until admission, a packet remains an operand and cannot grant authority.
+        if (peer["reason"] == "EXACT_HEAD_INDEPENDENT_GITHUB_PEER_REQUIRED"
+                and ci.get("state") == "VERIFIED"):
+            try:
+                packet = self.owner_review_packet(c_, plan, ci)
+            except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+                return dict(peer, owner_packet_hold=str(exc))
+            if not self.owner_policy_admitted(c_):
+                return dict(peer, owner_review_packet=packet)
+            try:
+                return self.exact_owner_review(c_, plan, ci, packet, reviews)
+            except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+                return dict(peer, owner_review_packet=packet, owner_packet_hold=str(exc))
+        return peer
+
+    def owner_policy_admitted(self, c_):
+        # A candidate cannot activate its own authority implementation.
+        # The exact current adapter and policy must already be protected.
+        from .development_maw_exact_owner_evidence_v1 import POLICY
+        paths = ("development_specs/maw_owner_technical_integration_v1.json",
+                 "selenium_pipeline/development_maw_exact_owner_evidence_v1.py",
+                 "selenium_pipeline/development_maw_owner_release_packet_v1.py",
+                 "selenium_pipeline/development_hp_integration_controller_v1.py",
+                 "selenium_pipeline/development_hp_protected_integration_v1.py",
+                 "selenium_pipeline/recovery_registry.py")
+        try:
+            if sha(regular(self.repo / paths[0]).read_bytes()) != POLICY:
+                return False
+            if any(_git(self.repo, "show", c_["base"] + ":" + name)
+                   != regular(self.repo / name).read_bytes() for name in paths):
+                return False
+            # The recovery entry itself must already be in protected main.
+            # Other append-only repairs may add registry entries.
+            path = "selenium_pipeline/recovery_registry_v1.json"
+            def entry(raw):
+                found = [v for v in json.loads(raw)["entries"]
+                         if v["match_type"] == "hp_protected_integration"
+                         and v["signature"] == "EXACT_HEAD_INDEPENDENT_GITHUB_PEER_REQUIRED"]
+                return found[0] if len(found) == 1 else None
+            protected = entry(_git(self.repo, "show", c_["base"] + ":" + path))
+            local = entry(regular(self.repo / path).read_bytes())
+            return (protected is not None and protected == local and protected["enabled"] is True
+                    and protected["mechanism"] == "PROTECTED_OWNER_EXACT_PACKET_AND_AUTHENTIC_RELEASE_READBACK")
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            return False
+
+    def owner_comments(self, pr):
+        rows = []
+        for page in range(1, 11):
+            batch = github(PREFIX + "issues/" + str(pr) + "/comments?per_page=100&page=" + str(page))
+            require(type(batch) is list and len(batch) <= 100, "MAW_OWNER_COMMENT_PAGE_INVALID")
+            rows.extend(batch)
+            if len(batch) < 100:
+                return rows
+        raise ValueError("MAW_OWNER_COMMENT_INVENTORY_INCOMPLETE")
+
+    def exact_owner_review(self, c_, plan, ci, packet, reviews):
+        from datetime import datetime, timezone
+        from .development_maw_exact_owner_evidence_v1 import POLICY, statement, select_owner_evidence
+        from .recovery_registry import lookup_mechanism
+        require(self.owner_policy_admitted(c_), "MAW_OWNER_POLICY_NOT_PROTECTED")
+        require(lookup_mechanism("hp_protected_integration", "EXACT_HEAD_INDEPENDENT_GITHUB_PEER_REQUIRED")
+                == "PROTECTED_OWNER_EXACT_PACKET_AND_AUTHENTIC_RELEASE_READBACK",
+                "MAW_OWNER_ROUTE_NOT_REGISTERED")
+        # Repository identity is read from the original authenticated service.
+        actor = json.loads(output(["gh", "api", "--method", "GET", "user"]))
+        repo = json.loads(output(["gh", "api", "--method", "GET", "repos/" + l1.REPO]))
+        owner = repo["owner"]
+        require(repo["full_name"] == l1.REPO and owner["id"] == actor["id"] == 42529757
+                and owner["login"] == actor["login"] == "tlyoon"
+                and owner["type"] == actor["type"] == "User", "MAW_OWNER_IDENTITY_CHANGED")
+        # Historical authenticated adoption is distinct from a current release.
+        # The adoption comment's exact release expired; only its explicit
+        # policy-adoption statement is retained for this protected policy.
+        adopted = github(PREFIX + "pulls/774")
+        require(adopted["merged"] is True and adopted["head"]["sha"] == "7b08f125049969b74a3ca58af503b8cf277552bf"
+                and adopted["merge_commit_sha"] == "8748fc1ec3d32872e6d68482654db2c3b84f4a6a",
+                "MAW_ORIGINAL_ADOPTION_RELEASE_CHANGED")
+        adoption = self.owner_comments(774)
+        original = [v for v in adoption if v["id"] == 7737649650]
+        require(len(original) == 1 and original[0]["user"]["id"] == owner["id"]
+                and original[0]["user"]["login"] == owner["login"]
+                and original[0]["user"]["type"] == "User"
+                and original[0]["created_at"] == original[0]["updated_at"] == "2026-12-15T14:06:27Z"
+                and original[0]["body"].replace("\r\n", "\n").strip() == statement(
+                    774, "7b08f125049969b74a3ca58af503b8cf277552bf",
+                    "15f1eabffb96838c8bdb00dc6d6335db2bc940f8cd22f1ff439bb51f639d8111"),
+                "MAW_AUTHENTIC_POLICY_ADOPTION_MISSING_OR_CHANGED")
+        require(not any(v["user"]["id"] == owner["id"] and
+                        v["body"].splitlines()[0:1] == ["MAW_OWNER_POLICY_REVOKE_V1"]
+                        for v in adoption), "MAW_OWNER_POLICY_REVOKED")
+        evidence = select_owner_evidence(repository=repo["full_name"], owner=owner, actor=actor,
+            pr=c_["pr"], head=plan["head"], packet=packet["packet_sha256"],
+            comments=self.owner_comments(c_["pr"]), reviews=reviews, complete=True, now=datetime.now(timezone.utc))
+        if evidence["state"] != "VERIFIED_EVIDENCE_ONLY":
+            return l1.row("MISSING_PERMISSION", evidence["reason"], owner_review_packet=packet)
+        require(self.owner_review_packet(c_, plan, ci) == packet, "MAW_OWNER_PACKET_CHANGED_DURING_REVIEW")
+        return l1.row("VERIFIED", "AUTHENTIC_PROTECTED_MAW_EXACT_OWNER_DECISION",
+                      route="OWNER_EXACT_HEAD", packet_sha256=packet["packet_sha256"],
+                      owner_comment_id=evidence["owner_comment_id"], issued=evidence["issued"],
+                      independent_peer_review=False)
+
+    def owner_review_packet(self, c_, plan, ci):
+        from .development_maw_owner_release_packet_v1 import build_packet
+        self.verify_published(c_, plan, self.snapshot(c_, plan))
+        protection = self.protection(c_, plan)
+        pr = github(PREFIX + "pulls/" + str(c_["pr"]))
+        commit = github(PREFIX + "git/commits/" + plan["head"])
+        files = []
+        for page in range(1, 12):
+            batch = github(PREFIX + "pulls/" + str(c_["pr"]) + "/files?per_page=100&page=" + str(page))
+            require(type(batch) is list and len(batch) <= 100, "MAW_PACKET_FILE_PAGE_INVALID")
+            files.extend(batch)
+            require(len(files) <= 1000, "MAW_PACKET_FILE_LIMIT")
+            if len(batch) < 100:
+                break
+        else:
+            raise ValueError("MAW_PACKET_FILE_PAGINATION_INCOMPLETE")
+        result = build_packet(c_, plan, ci, protection, base_entries(self.repo, c_["base"]), pr, commit, files)
+        fresh = self.snapshot(c_, plan)
+        require(fresh["head"] == plan["head"] and fresh["base"] == fresh["main"] == c_["base"]
+                and fresh["merged"] is False and self.protection(c_, plan) == protection,
+                "MAW_PACKET_REMOTE_CHANGED_DURING_INSPECTION")
+        return result
 
     def protection(self, c_, plan):
         try:
@@ -318,9 +462,34 @@ class NativePorts:
         from .development_ci_gated_merge_v1 import gate, canonical
         def issue(number, head):
             # The existing CI gate repeats original CI immediately before PUT.
-            require(self.protection(c_, plan)["state"] == "VERIFIED"
-                    and self.merge_review(c_, plan, ci)["state"] == "VERIFIED"
-                    and self.authority.confirm("PROTECTED_MERGE", sha(encode(plan)))["state"] == "VERIFIED", "HP_L1_MERGE_AUTHORITY_CHANGED")
+            require(number == c_["pr"] and head == plan["head"], "HP_L1_MERGE_OPERAND_CHANGED")
+            fresh_ci = self.exact_ci(c_, plan)
+            require(fresh_ci == ci, "HP_L1_MERGE_CI_CHANGED")
+            protection = self.protection(c_, plan)
+            reviewed = self.merge_review(c_, plan, ci)
+            require(protection["state"] == reviewed["state"] == "VERIFIED",
+                    "HP_L1_MERGE_REVIEW_OR_PROTECTION_CHANGED")
+            intent = l1.Journal(self.root, c_).original_intent("PROTECTED_MERGE")
+            require(intent is not None, "MAW_OWNER_MERGE_INTENT_REQUIRED")
+            saved = intent["evidence"]
+            require(saved["plan"] == plan and saved["ci"] == ci and saved["review"] == reviewed
+                    and saved["protection"] == protection,
+                    "MAW_OWNER_ORIGINAL_MERGE_INTENT_CHANGED")
+            if reviewed.get("route") == "OWNER_EXACT_HEAD":
+                require(self.verify_candidate(c_, plan)["state"] == "VERIFIED"
+                        and self.reconcile_prior(c_, plan)["state"] == "VERIFIED",
+                        "MAW_OWNER_ORIGINAL_QA_OR_CUSTODY_CHANGED")
+                authority = self.authorize("PROTECTED_MERGE", c_, plan)
+                require(authority == saved["authority"] and authority["state"] == "VERIFIED",
+                        "MAW_OWNER_MERGE_AUTHORITY_CHANGED")
+                require(self.exact_ci(c_, plan) == ci
+                        and self.protection(c_, plan) == protection
+                        and self.merge_review(c_, plan, ci) == reviewed,
+                        "MAW_OWNER_FINAL_RECHECK_CHANGED")
+            else:
+                authority = self.authority.confirm("PROTECTED_MERGE", sha(encode(plan)))
+                require(authority == saved["authority"] and authority["state"] == "VERIFIED",
+                        "HP_L1_MERGE_AUTHORITY_CHANGED")
             result = output(["gh", "api", "--method", "PUT", PREFIX + "pulls/" + str(number) + "/merge", "--input", "-"],
                             data=canonical({"sha": head, "merge_method": "squash"}), timeout=100)
             require(json.loads(result).get("merged") is True, "HP_L1_MERGE_RESPONSE_UNCERTAIN")
