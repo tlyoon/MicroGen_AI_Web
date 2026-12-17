@@ -38,7 +38,7 @@ EXTERNAL_SUCCESSOR_MECHANISM = "ATTEST_AND_JOURNAL_EXTERNAL_SUCCESSOR_FAST_FORWA
 TESTED_SOURCE_DRIFT = "YOGA6_V11_TESTED_SOURCE_INVENTORY_DRIFT"
 CI_RECOVERY = "YOGA6_V11_EXACT_HEAD_WINDOWS_CI_FAILURE"
 CI_RECOVERY_MECHANISM = "RESERVE_ISOLATED_CI_REPAIR_AND_ATTEST_FAST_FORWARD"
-CI_REGISTRY_SHA = "7583bfef8875469ca397d6ee56507c8c13346101de9063d0186d4d2b30f5156f"
+CI_REGISTRY_SHA = "31ae3f5a97877344bfb03ff36a730a6433bd42bbe1577637475cc57b7d6aa418"
 CI_WORKFLOW = "microgen-reliability-tests.yml"
 CI_WORKFLOW_NAME = "MicroGen reliability regressions"
 CI_WORKFLOW_PATH = f".github/workflows/{CI_WORKFLOW}"
@@ -88,7 +88,7 @@ WINDOWS_SOURCE_TESTS = (
     "test_development_continuity_executor_v71.py", "test_development_continuity_daemon_v71.py",
 )
 PROOF_SOURCES = {
-    "recovery_registry": "23bc98e511a96208fa40f2be481411777483b4694ed6c6548256850f1e699110",
+    "recovery_registry": "25faf12247b6dd4352b449804529f1440d7c444e540a2b23f67d63db9411c33a",
     "development_ci_gated_merge_v1": "48b1d0d3541295acc0ae7bf6817a63fababd94b5b5f869bb339ef30ef0426bdb",
     "development_pending_merge_restart_bridge_v1": "638a57e662880fc526015331612451cb48bfba13ddafd02a377bff623f16513d",
 }
@@ -1482,6 +1482,43 @@ if IFS= read -r extra; then exit 1; fi
         git(repo, "-c", f"core.hooksPath={Path(directory).as_posix()}",
             "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no",
             remote, f"{commit}:refs/heads/{branch}")
+
+
+def push_new_frozen_with_claim(repo, state_path, branch, base, commit, task, claim, *, remote="origin"):
+    """One atomic ordinary create of a new branch and global integration claim.
+
+    No update, force, lease, deletion or replay. The reviewed native caller
+    verifies original authority and durable intent before invoking this port.
+    Git's actual advertised operands must BOTH be absent, including on races.
+    """
+    require(remote in ("origin", "github") and type(branch) is str
+            and re.fullmatch(r"fix/[a-z0-9][a-z0-9_-]{2,100}", branch)
+            and type(task) is str and re.fullmatch(r"[a-z][a-z0-9_-]{1,59}", task)
+            and all(OID.fullmatch(v) for v in (base, commit, claim))
+            and base != commit and ancestor(repo, base, commit)
+            and ancestor(repo, base, claim), "Unsafe new frozen publication or claim")
+    require(git(repo, "remote", "get-url", remote).stdout.strip() == EXPECTED_URL,
+            "New publication requires exact MAW GitHub remote")
+    claim_branch = "microgen-integration-claims/" + task
+    hook = f'''#!/bin/sh
+first=0
+second=0
+while IFS=' ' read -r local_ref local_oid remote_ref remote_oid extra; do
+  test -z "$extra" || exit 1
+  test "$remote_oid" = "{'0' * 40}" || exit 1
+  case "$local_oid $remote_ref" in
+    "{commit} refs/heads/{branch}") test "$first" = 0 || exit 1; first=1 ;;
+    "{claim} refs/heads/{claim_branch}") test "$second" = 0 || exit 1; second=1 ;;
+    *) exit 1 ;;
+  esac
+done
+test "$first $second" = "1 1"
+'''
+    with tempfile.TemporaryDirectory(prefix="new-pr-push-", dir=state_path.parent) as directory:
+        Path(directory, "pre-push").write_bytes(hook.encode("ascii"))
+        git(repo, "-c", f"core.hooksPath={Path(directory).as_posix()}", "push", "--atomic",
+            "--porcelain", "--no-follow-tags", "--recurse-submodules=no", remote,
+            f"{commit}:refs/heads/{branch}", f"{claim}:refs/heads/{claim_branch}")
 
 
 def push_ci_update(repo, state_path, branch, parent, commit):

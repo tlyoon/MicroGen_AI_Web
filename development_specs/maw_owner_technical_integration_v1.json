@@ -1,0 +1,45 @@
+{
+  "bootstrap": {
+    "external_owner_adoption_precedes_effect": true,
+    "integrate_reviewed_adapter_after_legitimate_governance_adoption": true,
+    "no_L2_precondition": true,
+    "no_author_self_adoption_or_review_forgery": true,
+    "no_branch_rule_change_or_admin_bypass": true,
+    "preserve_green_PR774": true
+  },
+  "bounded_routine_route": {
+    "actual_source_qa_ci_diff_readback": true,
+    "exclude_trust_policy_workflow_credentials_provider_academic_scheduler_publication": true,
+    "explicit_allowlist_of_nonsensitive_test_paths": true,
+    "fresh_revocation_max_seconds": 300,
+    "max_changed_lines": 400,
+    "max_days": 30,
+    "max_files": 8,
+    "separate_independent_review_issuer_required": true,
+    "status": "UNPROVISIONED"
+  },
+  "contract_sha256": {
+    "MAW_Machine_Independence_Contract_20261213.md": "5f8cbb76541667012d809732c62910c735e2f1b0de9622c206b7ead10d05948c",
+    "MAW_Three_Layer_Continuation_Contract.md": "d68251715d93d756cd26854144870fa6ff15bde6f81edb946583a8bbdfdde055",
+    "master": "5fcf942631a34b466e7f00e0e8b0a9d5fc8702d9d40decc2bb75eba83b54d4fa"
+  },
+  "exact_owner_route": {
+    "actual_independent_native_qa_and_exact_head_ci_required": true,
+    "explicit_exact_release_decision_required": true,
+    "explicit_owner_adoption_required": true,
+    "intent_before_effect_no_replay": true,
+    "max_seconds": 7200,
+    "never_label_owner_as_independent_peer": true,
+    "owner_reviews_exact_diff_and_accepts_responsibility": true,
+    "preserve_all_server_protections": true,
+    "unresolved_changes_requested_blocks": true,
+    "verify_merged_parent_tree_main": true
+  },
+  "existing_peer_route_preserved": true,
+  "no_credential_or_trust_root_created": true,
+  "policy_id": "MAW_OWNER_TECHNICAL_INTEGRATION_V1",
+  "repository": "tlyoon/MicroGen_AI_Web",
+  "schema_version": 1,
+  "scope": "Technical source integration only; no academic acceptance, paid model or publication authority",
+  "status": "PROPOSED_NOT_ADOPTED"
+}

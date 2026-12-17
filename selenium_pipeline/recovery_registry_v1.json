@@ -3334,6 +3334,62 @@
       "environment": "PR774 head deac56e3c3c32278b23b876844ee14b0b5857da4 run49471117893 job152291461288 869 passed 42 skipped 1 failed AUTHOR_SOURCE_GIT_MUTATION_FORBIDDEN; hosted basetemp relative to checkout while native QA uses external scratch.",
       "retry_policy": "Reproduce original nested fixture denial; allocate canonical disjoint scratch, preserve protected source denial; retain entire hosted test suite and exact-head CI. No guard bypass.",
       "enabled": true
+    },
+    {
+      "id": "MAW_EXACT_OWNER_RELEASE_PACKET_20261216",
+      "match_type": "hp_protected_integration",
+      "signature": "EXACT_HEAD_INDEPENDENT_GITHUB_PEER_REQUIRED",
+      "mechanism": "PROTECTED_OWNER_EXACT_PACKET_AND_AUTHENTIC_RELEASE_READBACK",
+      "handler": "NORMAL_HP_FINITE_AUTHENTICATED_PROTECTED_INTEGRATION",
+      "classification": "SOLE_COLLABORATOR_EXACT_OWNER_ROUTE_NOT_WIRED",
+      "preconditions": "Original native QA/CI; complete peer inventory, no change request; protected exact policy and adapter; authenticated adoption and fresh exact comment; native owner, explicit apply, strict protection.",
+      "verification_test": "tests/test_development_maw_owner_release_packet_v1.py",
+      "last_verified_date": "2026-12-16",
+      "environment": "PR774 protected merge 8748fc1e after genuine owner comment 7737649650; subsequent repair source candidate, no runtime deployment or routine grant.",
+      "retry_policy": "Recheck original adoption, current exact comment (2h), revocation and intent. No self-admission, fake peer, standing grant, scientific/publication authority or uncertain replay.",
+      "enabled": true
+    },
+    {
+      "id": "MAW_AUTHORIZATION_LIFECYCLE_20261217",
+      "match_type": "maw_authorization_lifecycle",
+      "signature": "EXISTING_NATIVE_OWNER_CONSOLE_CONFIRMATION_AND_NEW_PR_PUBLICATION_PATH_REQUIRED",
+      "mechanism": "EXTERNAL_EXACT_SOURCE_DECISION_ATOMIC_NEW_PR_AND_NONBLOCKING_NATIVE_CONTINUATION",
+      "handler": "NORMAL_HEADLESS_MAW_EXTERNAL_AUTHORITY_LIFECYCLE",
+      "classification": "MISSING_SOURCE_AUTHORITY_CONSUMER_PREPUBLICATION_AND_LONG_STAGE_HANDOFF",
+      "preconditions": "Exact new independent native QA; unchanged protected verifiers; genuine MAW adoption; original owner action bound to issue, nonce, session, source, executor, scope, expiry and revocation; native custody and explicit apply. No candidate self-admission.",
+      "verification_test": "tests/test_development_maw_authorization_lifecycle_v1.py",
+      "last_verified_date": "2026-12-17",
+      "environment": "Dec16 preflight: old cd88cf49 and owner verified, no console/branch/PR. PR774 is historical evidence, never successor authority. Long QA exceeds short PT15M checks.",
+      "retry_policy": "Reuse valid decisions; atomic branch/claim, separate PR intent; original CI, peer-first veto, separate exact merge decision. Unknown effects never replay. Guardian bounds QA. Missing authority: one durable HELD action. No grant, provider or deployment.",
+      "enabled": true
+    },
+    {
+      "id": "HP_QUOTA_PASSIVE_NOTIFICATION_20261217",
+      "match_type": "codex_quota_resume_recovery",
+      "signature": "READ_ONLY_QUOTA_RPC_INTERRUPTED_BY_REMOTE_CONTROL_STATUS_NOTIFICATION",
+      "mechanism": "STRICT_PASSIVE_NOTIFICATION_CORRELATION_WITHOUT_NEW_RPC_OR_AUTHORITY",
+      "handler": "NORMAL_SOURCE_BOUND_CODEX_QUOTA_RECOVERY",
+      "classification": "KNOWN_PASSIVE_NOTIFICATION_REJECTED_BEFORE_EXACT_RATE_LIMIT_RESPONSE",
+      "preconditions": "Existing authorized read-only stdio probe; initialize succeeds. Exact allowed method/envelope; no id/result/error; bounded inert params/count; fresh nondecreasing emittedAtMs. Only original id6 response establishes budget.",
+      "verification_test": "tests/test_development_codex_quota_recovery_v1.py",
+      "last_verified_date": "2026-12-17",
+      "environment": "HP Dec17 diagnostic: initialize succeeded; remoteControl/status/changed (method/params/emittedAtMs, no id) raised QUOTA_UNEXPECTED_RPC_OR_ERROR. Diagnostic is evidence only.",
+      "retry_policy": "Discard validated passive data; reject requests, unknown methods/envelopes, duplicates, stale/future times, floods, errors and trailing RPCs. Preserve timeout/uncertainty and one-probe intent; no new RPC, provider call, spend or authority.",
+      "enabled": true
+    },
+    {
+      "id": "HP_SHORT_TICK_GUARDIAN_JOB_HANDOFF_20261217",
+      "match_type": "maw_authorization_lifecycle",
+      "signature": "HP_SHORT_TICK_KILL_ON_CLOSE_JOB_TERMINATES_NONBLOCKING_QA_GUARDIAN",
+      "mechanism": "PRIVATE_TICK_QUERY_HANDOFF_AND_BOUNDED_GUARDIAN_JOB_SEPARATION",
+      "handler": "NORMAL_HEADLESS_MAW_EXTERNAL_AUTHORITY_LIFECYCLE",
+      "classification": "WINDOWS_INHERITED_TICK_JOB_KILLS_DETACHED_LONG_WORK",
+      "preconditions": "Fixed protected native tick; genuine enrolled owner, source and lease for effects. Private tick job/query handle bound to suspended actual child. Destructive/non-breakaway ancestor holds. Guardian owns bounded QA. Original QA containment unchanged.",
+      "verification_test": "tests/test_development_maw_authorization_lifecycle_v1.py::NativePortTests::test_real_guardian_survives_short_tick_job_close_with_ancestor_containment",
+      "last_verified_date": "2026-12-17",
+      "environment": "Windows child inherits tick kill-on-close Job despite nonblocking handle detach. Real native nested-job fixture proves guardian survives short tick/job exit while retaining the author's enclosing containment.",
+      "retry_policy": "Intent before start; query-only duplicate handle, actual process binding and guardian-outside-tick proof before resume. Unknown start never replays. Unsafe enclosing job: exact owner-composition hold, no Scheduler/ACL/credential/model change.",
+      "enabled": true
     }
   ]
 }

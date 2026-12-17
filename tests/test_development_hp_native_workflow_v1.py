@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -105,6 +106,66 @@ def test_normal_native_qa_recovery_and_distinct_next_dispatch_same_cycle(lane):
     assert starts[0]["pid"] != starts[1]["pid"] or starts[0]["creation_100ns"] != starts[1]["creation_100ns"]
     w.cycle()
     assert len(owner.calls) == 2  # Original results reconciled, no duplicate worker.
+
+
+def test_actual_nonblocking_native_guardian_restart_and_distinct_local_qa_handoff(lane):
+    from selenium_pipeline.development_hp_native_long_stage_v1 import LongStage
+    # The real long-stage launcher and retained QA executor run harmless native
+    # fixtures. Authority/current-main are explicitly fixture owner observations.
+    child = '''import sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+from selenium_pipeline import development_hp_independent_qa_v1 as q
+from selenium_pipeline.development_hp_qa_process_v1 import read_record,sha,encode
+s=read_record(Path(sys.argv[2])); a=s['fixture_args']
+for k in ('repo','state_root','scratch_parent','executable','wheelhouse','target'):
+    if a.get(k) is not None: a[k]=Path(a[k])
+def binding(repo):
+    files={p.relative_to(repo).as_posix():sha(p.read_bytes()) for p in repo.rglob('*') if p.is_file() and '__pycache__' not in p.parts}
+    return dict(head=q.BASE,tree='b'*40,files=files,patch_sha256=sha(b'')),b''
+a['source_reader']=binding
+r=q._run_job(**a)
+sys.exit(0 if r['status']=='PASSED' else 2)
+'''
+    guardian = '''import sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+from selenium_pipeline.development_hp_qa_process_v1 import read_record,execute
+s=read_record(Path(sys.argv[2])); f=Path(sys.argv[2]).parent/'worker'; f.mkdir()
+execute([sys.executable,'-I','-B','-c',sys.argv[3],sys.argv[1],sys.argv[2]],cwd=Path(s['source']),folder=f,timeout=60,independent=False)
+'''
+    class AsyncOwner(FixtureOwner):
+        def start_qa(self, request, intent):
+            self.calls.append(request['task'])
+            args={**self.args,**request}
+            args.pop('source_reader')
+            args={k:str(v) if isinstance(v,Path) else v for k,v in args.items()}
+            spec=dict(source=str(self.source),deadline_seconds=90,fixture_args=args)
+            stage=LongStage(self.workflow,intent)
+            argv=[sys.executable,'-I','-B','-c',guardian,str(ROOT),str(stage.folder/'spec.json'),child]
+            return stage.start(argv,spec)
+        def observe_qa(self,intent): return LongStage(self.workflow,intent).observe()
+    owner=AsyncOwner(lane)
+    before=time.monotonic()
+    first=workflow.Workflow(owner,steps()).cycle()
+    assert time.monotonic()-before < 3 and first['status']=='WAIT',first
+    assert owner.calls==['fixture-native-first']
+    for _ in range(3):
+        result=workflow.Workflow(owner,steps()).cycle()
+        assert owner.calls==['fixture-native-first']
+    deadline=time.monotonic()+40
+    while time.monotonic()<deadline:
+        result=workflow.Workflow(owner,steps()).cycle()  # Reconstruct controller from persistent intent.
+        if result['status']=='HELD': break
+        assert result['status']=='WAIT',result
+        time.sleep(.1)
+    assert result['status']=='HELD',result
+    assert owner.calls==['fixture-native-first','fixture-distinct-next']
+    starts=[proc.read_record(p/'start.json') for p in owner.workflow.glob('*.long')]
+    assert len(starts)==2 and len({(s['pid'],s['creation_100ns']) for s in starts})==2
+    assert not result['academic_progress'] and result['provider_calls']==0
+    workflow.Workflow(owner,steps()).cycle()
+    assert len(owner.calls)==2
 
 
 def test_96_healthy_native_ticks_do_not_invoke_repair_qa_or_provider(lane, monkeypatch):
@@ -238,6 +299,8 @@ def test_native_live_worker_is_wait_only_and_pid_identity_drift_is_unknown(lane,
     args, _, root = lane
     owner = adapter.NativeOwner.__new__(adapter.NativeOwner)
     owner.qa_root, owner.source, owner.manifest = args["state_root"], args["repo"], {}
+    owner.workflow = root / "workflow"
+    owner.workflow.mkdir()
     owner.qa_request = lambda _: {"task": "fixture-real-live"}
     monkeypatch.setattr(adapter, "load_plan", lambda *_: {"steps": [steps()["steps"][0]]})
     folder = owner.qa_root / "fixture-real-live/attempt-1"

@@ -14,6 +14,7 @@ import re
 REGISTRY_PATH = Path(__file__).resolve().parent / "recovery_registry_v1.json"
 _STATUS = "MICROGEN_EXECUTABLE_RECOVERY_REGISTRY_V1"
 _HANDLERS = {
+    "maw_authorization_lifecycle": "NORMAL_HEADLESS_MAW_EXTERNAL_AUTHORITY_LIFECYCLE",
     "hp_protected_integration": "NORMAL_HP_FINITE_AUTHENTICATED_PROTECTED_INTEGRATION",
     "codex_quota_resume_recovery": "NORMAL_SOURCE_BOUND_CODEX_QUOTA_RECOVERY",
     "windows_author_test_process_scope": "TEST_ONLY_PRE_POPEN_ARGV_SCOPE_GUARD",

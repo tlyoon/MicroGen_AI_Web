@@ -36,6 +36,19 @@ LOCAL = frozenset({
     "SELECT_DISTINCT_TASK", "RECONCILE_UNCERTAIN_OPERATION", "RECONCILE_STALE_WORKER",
 })
 
+
+class LocalStageRunning(RuntimeError):
+    """Native port retained a live local child; no completion is implied."""
+    def __init__(self, proof):
+        need(type(proof) is dict and proof.get("status") == "RUNNING"
+             and type(proof.get("actual_start")) is dict
+             and type(proof["actual_start"].get("pid")) is int
+             and proof["actual_start"]["pid"] > 0
+             and proof["actual_start"].get("creation_100ns", 0) > 0
+             and proof.get("provider_calls") == 0, "NATIVE_LOCAL_RUNNING_EVIDENCE_REQUIRED")
+        super().__init__("ORIGINAL_LOCAL_STAGE_RUNNING_NO_NUDGE")
+        self.proof = proof
+
 def need(ok, reason):
     if not ok:
         raise ValueError(reason)
@@ -238,6 +251,9 @@ def tick(*, repo, state_dir, observe, current_main, local_step, repair_step, cod
                     return decision("VERIFIED_RECONCILIATION","ORIGINAL_EFFECT_READBACK_VERIFIED_NO_REPLAY",
                                     intent_sha256=sha,receipt_sha256=final["receipt_sha256"],
                                     effect_status=final["effect_status"],codex_invocations=0)
+                except LocalStageRunning as pending:
+                    need(original["action"] == "LOCAL", "ONLY_LOCAL_STAGE_MAY_RUN_ASYNCHRONOUSLY")
+                    return decision("WAIT", str(pending), intent_sha256=sha, actual_start=pending.proof["actual_start"])
                 except (ValueError,OSError,RuntimeError,TypeError,KeyError):
                     return decision("HOLD","ORIGINAL_EFFECT_UNCERTAIN_NO_REPLAY",intent_sha256=sha)
             old,_=read(outcome)
@@ -274,6 +290,9 @@ def tick(*, repo, state_dir, observe, current_main, local_step, repair_step, cod
             proof=verify(d,sha,receipt)
             final=validated_proof(d,sha,proof)
             write_once(root/(key+".result.json"),final)
+        except LocalStageRunning as pending:
+            need(action == "LOCAL", "ONLY_LOCAL_STAGE_MAY_RUN_ASYNCHRONOUSLY")
+            return decision("WAIT", str(pending), intent_sha256=sha, actual_start=pending.proof["actual_start"])
         except (ValueError,OSError,RuntimeError,TypeError,KeyError):
             return decision("HOLD","ORIGINAL_EFFECT_RECONCILIATION_REQUIRED_NO_REPLAY",intent_sha256=sha)
         return decision("VERIFIED" if final["effect_status"]=="SUCCEEDED" else "DEFINITE_FAILURE",

@@ -93,7 +93,8 @@ def validate_candidate(candidate):
         "contract_sha256 entries commit_time").split()), "HP_L1_CANDIDATE_SCHEMA")
     require(candidate["schema_version"] == 1 and candidate["repository"] == REPO
             and re.fullmatch(r"[a-z][a-z0-9_-]{1,79}", candidate["task"])
-            and type(candidate["pr"]) is int and 1 <= candidate["pr"] <= 1000000
+            and ((type(candidate["pr"]) is int and 1 <= candidate["pr"] <= 1000000)
+                 or (candidate["pr"] is None and candidate["prior_head"] == candidate["base"]))
             and all(type(candidate[x]) is str and HEX40.fullmatch(candidate[x]) for x in ("base", "prior_head"))
             and all(type(candidate[x]) is str and HEX64.fullmatch(candidate[x]) for x in
                     ("source_sha256", "patch_sha256", "qa_result_sha256", "contract_sha256"))
@@ -215,7 +216,8 @@ class Journal:
             return previous[1]
         require(len(self.chain) < 2048, "HP_L1_HANDOFF_CAPACITY_HELD")
         value = {"main_sha": self.candidate["base"], "contract_sha256": self.candidate["contract_sha256"],
-                 "open_prs": [{"number": self.candidate["pr"], "head_sha": self.candidate["prior_head"]}],
+                 "open_prs": ([] if self.candidate["pr"] is None else
+                              [{"number": self.candidate["pr"], "head_sha": self.candidate["prior_head"]}]),
                  "repository": REPO, "candidate_sha256": self.identity, "sequence": len(self.chain),
                  "parent_sha256": self.chain[-1][1] if self.chain else None,
                  "stage": stage, "state": state, "evidence": evidence}
@@ -241,7 +243,9 @@ class Integration:
     def snapshot(self):
         value = self.ports.snapshot(self.candidate, self.plan)
         require(type(value) is dict and value["repository"] == REPO
-                and value["pr"] == self.candidate["pr"] and value["branch"] == self.candidate["branch"]
+                and (value["pr"] == self.candidate["pr"] or (self.candidate["pr"] is None
+                     and type(value["pr"]) is int and value["pr"] > 0))
+                and value["branch"] == self.candidate["branch"]
                 and all(type(value.get(x)) is str and HEX40.fullmatch(value[x]) for x in ("head", "base", "main"))
                 and type(value.get("merged")) is bool, "HP_L1_REMOTE_IDENTITY_UNVERIFIED")
         return value
@@ -356,7 +360,7 @@ class Integration:
         protection = self.ports.protection(c, p)
         if protection["state"] != "VERIFIED":
             return self.finish("PROTECTED_MERGE", protection)
-        self.journal.append("PROTECTED_MERGE", "INTENT", {"plan": p, "ci": ci, "review": reviewed, "authority": authority})
+        self.journal.append("PROTECTED_MERGE", "INTENT", {"plan": p, "ci": ci, "review": reviewed, "authority": authority, "protection": protection})
         try:
             self.ports.merge(c, p, ci)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:

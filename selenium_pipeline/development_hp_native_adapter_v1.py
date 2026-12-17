@@ -21,6 +21,7 @@ from . import development_zenbook_owner_executor_v1 as release
 from .development_hp_qa_process_v1 import encode, sha, read_record, regular, write_once, execute
 from .development_five_gates_v1 import require
 from .development_hp_native_workflow_v1 import Workflow, load_plan
+from .development_hp_tick_process_v1 import execute_tick, parent_binding, ENVIRONMENT as TICK_PARENT
 
 GUARD = "scripts/Enter-PortableEngineeringSupervisor.py"
 
@@ -189,6 +190,81 @@ class NativeOwner:
         require(scheduler.now() < self.context["expires_100ns"], "HP_NATIVE_LOCAL_LEASE_EXPIRED")
         return qa.run_qa(repo=self.source, **request)
 
+    def start_qa(self, request, intent):
+        """Short tick starts a separately bounded guardian, then returns."""
+        from .development_hp_native_long_stage_v1 import LongStage, MAX_SECONDS
+        require(self.context is not None and self.current_main() == self.manifest["head"], "HP_NATIVE_RETAINED_CONTEXT_REQUIRED")
+        enrollment.require_not_revoked(self.state)
+        remaining = (self.context["expires_100ns"] - scheduler.now()) // scheduler.SECOND
+        require(remaining > 60, "HP_NATIVE_QA_LEASE_DEADLINE_REQUIRED")
+        mapping = read_record(self.workflow / (intent + ".task.json"))
+        require(mapping["main"] == self.manifest["head"] and self.qa_request(mapping["step"]) == request,
+                "HP_NATIVE_LONG_QA_REVIEWED_REQUEST_REQUIRED")
+        guard = self.home / "owner-guard" / "Enter-PortableEngineeringSupervisor.py"
+        pythonw = Path(self.context["source"]["interpreter"]).with_name("pythonw.exe")
+        argv = [str(pythonw), "-I", "-B", "-S", str(guard), "--operation", "qa-worker",
+                "--ticket", self.ticket, "--release-pr", str(self.release_pr), "--long-stage", intent]
+        spec = dict(source=str(self.source), main=self.manifest["head"], ticket=self.ticket, intent=intent,
+                    request={k: str(v) if isinstance(v, Path) else v for k, v in request.items()},
+                    deadline_seconds=min(MAX_SECONDS, remaining - 30), owner=self.context["owner"],
+                    guard_sha256=self.manifest["files"][GUARD])
+        binding_path = regular(Path(os.environ.get(TICK_PARENT, "")))
+        require(binding_path.parent.parent == self.folder and binding_path.parent.name.startswith("tick-"),
+                "HP_NATIVE_ORIGINAL_TICK_HANDOFF_REQUIRED")
+        binding = parent_binding(binding_path)
+        require(binding["source"] == str(self.source), "HP_NATIVE_TICK_SOURCE_CHANGED")
+        return LongStage(self.workflow, intent).start(argv, spec, owner=self.context["owner"], tick_parent=binding)
+
+    def observe_qa(self, intent):
+        from .development_hp_native_long_stage_v1 import LongStage
+        return LongStage(self.workflow, intent).observe()
+
+    def qa_worker(self, intent):
+        """Fixed installed entrypoint; revalidate enrollment and original intent."""
+        from .development_hp_native_long_stage_v1 import LongStage, MAX_SECONDS
+        from .development_conditional_codex_supervisor_v1 import read as read_intent
+        require(scheduler.pinned(intent), "HP_NATIVE_LONG_STAGE_INTENT_REQUIRED")
+        stage = LongStage(self.workflow, intent)
+        spec = read_record(stage.folder / "spec.json")
+        mapping = read_record(self.workflow / (intent + ".task.json"))
+        original, pin = read_intent(self.workflow / (intent + ".intent.json"))
+        request = self.qa_request(mapping["step"])
+        require(pin == intent and original["decision"]["action"] == "LOCAL"
+                and original["decision"]["stage"] == mapping["step"]["stage"] == "RUN_INDEPENDENT_WINDOWS_TESTS"
+                and original["main_sha"] == mapping["main"] == spec["main"] == self.manifest["head"]
+                and spec["source"] == str(self.source) and spec["ticket"] == self.ticket and spec["intent"] == intent
+                and spec["guard_sha256"] == self.manifest["files"][GUARD]
+                and spec["owner"] == self.context["owner"]
+                and spec["request"] == {k: str(v) if isinstance(v, Path) else v for k, v in request.items()},
+                "HP_NATIVE_LONG_STAGE_SOURCE_OWNER_OR_REQUEST_CHANGED")
+        original_intent, start = stage.original("intent.json"), stage.original("start.json")
+        expected_argv = [str(Path(self.context["source"]["interpreter"]).with_name("pythonw.exe")), "-I", "-B", "-S",
+                         str(self.home / "owner-guard" / "Enter-PortableEngineeringSupervisor.py"), "--operation", "qa-worker",
+                         "--ticket", self.ticket, "--release-pr", str(self.release_pr), "--long-stage", intent]
+        require(original_intent["argv"] == expected_argv and original_intent["spec_sha256"] == sha(encode(spec))
+                and original_intent["private_tick_job_handoff"] is True,
+                "HP_NATIVE_LONG_STAGE_FIXED_ARGV_CHANGED")
+        current = native.observe_current()["process"]
+        require(current == {k: start[k] for k in current},
+                "HP_NATIVE_LONG_STAGE_ACTUAL_GUARDIAN_REQUIRED")
+        require(self.current_main() == self.manifest["head"], "HP_NATIVE_LONG_STAGE_MAIN_CHANGED")
+        enrollment.require_not_revoked(self.state)
+        remaining = (start["creation_100ns"] + spec["deadline_seconds"] * scheduler.SECOND - scheduler.now()) // scheduler.SECOND
+        require(1 <= remaining <= MAX_SECONDS, "HP_NATIVE_LONG_STAGE_DEADLINE_EXCEEDED")
+        worker = stage.folder / "worker"
+        require(not worker.exists(), "HP_NATIVE_LONG_STAGE_ORIGINAL_EFFECT_NO_REPLAY")
+        worker.mkdir()
+        # Constant code, no arbitrary method/command from a JSON request.
+        code = ("import sys; from pathlib import Path; sys.path.insert(0,sys.argv[1]); "
+                "from selenium_pipeline.development_hp_qa_process_v1 import read_record,regular,sha; "
+                "from selenium_pipeline import development_hp_independent_qa_v1 as q; "
+                "p=Path(sys.argv[2]); assert sha(regular(p).read_bytes())==sys.argv[3]; "
+                "s=read_record(p); r=s['request']; "
+                "r.update({k:Path(r[k]) for k in ('state_root','scratch_parent','wheelhouse','target') if r.get(k) is not None}); "
+                "v=q.run_qa(repo=Path(s['source']),**r); sys.exit(0 if v['status']=='PASSED' else 2)")
+        argv = [sys.executable, "-I", "-B", "-c", code, str(self.source), str(stage.folder / "spec.json"), sha(encode(spec))]
+        return execute(argv, cwd=self.source, folder=worker, timeout=int(remaining), independent=True)
+
     def read_stage(self, stage):
         enrollment.require_not_revoked(self.state)
         require(self.context is not None and scheduler.now() < self.context["expires_100ns"]
@@ -205,6 +281,11 @@ class NativeOwner:
         # Examine only this reviewed queue's original retained-start receipts.
         # A missing terminal can prove a live process; a recycled PID cannot.
         unknown, active = False, False
+        from .development_hp_native_long_stage_v1 import LongStage
+        for folder in self.workflow.glob("*.long"):
+            status = LongStage(self.workflow, folder.name[:-5]).observe()["status"]
+            unknown |= status == "UNCERTAIN"
+            active |= status == "RUNNING"
         for step in load_plan(self.source, self.manifest)["steps"]:
             if step["stage"] != "RUN_INDEPENDENT_WINDOWS_TESTS":
                 continue
@@ -293,8 +374,8 @@ def windowless(home, manifest, source_reader, ticket):
         run = folder / ("tick-" + key)
         run.mkdir()
         stack.enter_context(native.locked_path(run, owner["sid"], directory=True))
-        result = execute([str(python), "-I", "-B", "-S", str(home / "owner-guard/Enter-PortableEngineeringSupervisor.py"),
-                          "--ticket", ticket], cwd=home / "source", folder=run, timeout=780, independent=True)
+        result = execute_tick([str(python), "-I", "-B", "-S", str(home / "owner-guard/Enter-PortableEngineeringSupervisor.py"),
+                          "--ticket", ticket], cwd=home / "source", folder=run, timeout=780, owner=owner)
         require(result["status"] == "TERMINAL", "HP_NATIVE_CHILD_OUTCOME_UNCERTAIN_NO_REPLAY")
         return result["terminal"]["terminal"]["exit_code"]
 
@@ -302,12 +383,14 @@ def windowless(home, manifest, source_reader, ticket):
 def entry(home, manifest, source_reader, argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ticket", required=True)
-    parser.add_argument("--operation", choices=("prepare", "register_disabled", "enable", "start", "stop", "reconcile", "run"), default="run")
+    parser.add_argument("--operation", choices=("prepare", "register_disabled", "enable", "start", "stop", "reconcile", "run", "qa-worker"), default="run")
+    parser.add_argument("--long-stage", help="Original immutable local-stage intent; never an arbitrary command")
     parser.add_argument("--release-pr", type=int)
     parser.add_argument("--original-operation", choices=scheduler.OPERATIONS)
     args = parser.parse_args(argv)
     require(scheduler.pinned(args.ticket), "HP_NATIVE_EXACT_TICKET_REQUIRED")
-    if Path(sys.executable).name.casefold() == "pythonw.exe":
+    require((args.operation == "qa-worker") == (args.long_stage is not None), "HP_NATIVE_FIXED_LONG_STAGE_OPERANDS_REQUIRED")
+    if Path(sys.executable).name.casefold() == "pythonw.exe" and args.operation != "qa-worker":
         require(args.operation == "run" and args.release_pr is None and args.original_operation is None, "HP_NATIVE_FIXED_WINDOWLESS_ACTION_REQUIRED")
         return windowless(home, manifest, source_reader, args.ticket)
     config = Path(home) / "state/scheduler" / args.ticket / "runtime.json"
@@ -320,6 +403,12 @@ def entry(home, manifest, source_reader, argv=None):
     try:
         if args.operation == "run":
             result = Workflow(owner, load_plan(owner.source, manifest)).cycle()
+        elif args.operation == "qa-worker":
+            with owner.locked_context():
+                activation = scheduler.Activation(owner.journal.read("plan"), owner.scheduler, owner.journal, owner)
+                snapshot = activation.checked_inventory()
+                require(snapshot["enabled"] is True, "HP_NATIVE_LONG_STAGE_SUPERVISION_DISABLED")
+                result = owner.qa_worker(args.long_stage)
         else:
             with owner.locked_context() as context:
                 if args.operation == "prepare":
