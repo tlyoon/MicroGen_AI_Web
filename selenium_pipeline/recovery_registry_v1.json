@@ -3390,6 +3390,34 @@
       "environment": "Windows child inherits tick kill-on-close Job despite nonblocking handle detach. Real native nested-job fixture proves guardian survives short tick/job exit while retaining the author's enclosing containment.",
       "retry_policy": "Intent before start; query-only duplicate handle, actual process binding and guardian-outside-tick proof before resume. Unknown start never replays. Unsafe enclosing job: exact owner-composition hold, no Scheduler/ACL/credential/model change.",
       "enabled": true
+    },
+    {
+      "id": "MAW_STANDING_MAINTENANCE_20261218",
+      "match_type": "maw_authorization_lifecycle",
+      "signature": "MAW_STANDING_MAINTENANCE_NOT_PROVISIONED",
+      "mechanism": "EXTERNAL_BOUNDED_MAINTENANCE_GRANT_AND_INDEPENDENT_READBACK",
+      "handler": "NORMAL_HEADLESS_MAW_EXTERNAL_AUTHORITY_LIFECYCLE",
+      "classification": "EXACT_OWNER_DECISIONS_RECUR_FOR_BOUNDED_ROUTINE_MAINTENANCE",
+      "preconditions": "Protected owner grant; exact test paths, raw diff and original native QA, append-only AST review, current Windows CI and veto. Machine grant needs no human reviewer. Legacy grant needs endorsement. 30 days/8 files/400 lines.",
+      "verification_test": "tests/test_development_maw_standing_maintenance_v1.py",
+      "last_verified_date": "2026-12-18",
+      "environment": "HP isolated protected-base author candidate. Fixture evidence only; no grant issued, independent acceptance, publication or deployment.",
+      "retry_policy": "Reuse valid original grant only for distinct independently tested scoped operands. Read revocation and original comments again at each effect; retain exact authority for sensitive or out-of-scope changes and do not replay uncertain effects.",
+      "enabled": true
+    },
+    {
+      "id": "MAW_AUTOMATIC_SOURCE_PROMOTION_20261218",
+      "match_type": "maw_authorization_lifecycle",
+      "signature": "MAW_SOURCE_PROMOTION_REQUIRES_PER_CANDIDATE_AUTHORIZATION",
+      "mechanism": "PROTECTED_POLICY_AUTOMATIC_INDEPENDENT_QA_SOURCE_PUBLICATION",
+      "handler": "NORMAL_HEADLESS_MAW_EXTERNAL_AUTHORITY_LIFECYCLE",
+      "classification": "RECURRING_MANUAL_SOURCE_PUBLICATION_DECISION",
+      "preconditions": "Protected deployed policy and unchanged effect consumers; exact original independent QA, source and custody; current protected main; ordinary independent controller execution mode.",
+      "verification_test": "tests/test_development_maw_automatic_source_publication_v1.py",
+      "last_verified_date": "2026-12-18",
+      "environment": "HP isolated author candidate; fixture tests only. Protected merge and actual source publication not claimed.",
+      "retry_policy": "No new per-candidate owner decision for eligible source publication. Preserve intent and atomic branch claim; never replay uncertain effects; hold on trust or evidence drift; protected merge unchanged.",
+      "enabled": true
     }
   ]
 }

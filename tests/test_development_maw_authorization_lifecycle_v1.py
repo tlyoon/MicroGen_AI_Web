@@ -284,6 +284,7 @@ class NativePortTests(unittest.TestCase):
                 if 'git/commits/' in path: return dict(sha=plan['head'],tree=dict(sha=plan['tree']),parents=[dict(sha=A)])
                 raise AssertionError(path)
             def git(repo,*args,data=None):
+                if args[0]=='ls-tree': return b''  # Amendment not yet deployed in this legacy fixture.
                 if args[0]=='ls-remote':
                     return (f"{plan['head']} refs/heads/{c['branch']}\n{ports.claim(ports.cached_operand)[0]} refs/heads/microgen-integration-claims/{c['task']}\n".encode() if live['branch'] else b'')
                 if args[0]=='hash-object':
@@ -332,7 +333,7 @@ class NativePortTests(unittest.TestCase):
                 return json.dumps(actor if argv[-1]=="user" else dict(full_name=l1.REPO,owner=OWNER)).encode()
             with patch.object(ports,"session",return_value=session),patch.object(ports,"adoption"), \
                  patch.object(ports,"protected_verifiers",return_value={}),patch.object(ports,"owner_comments",return_value=[comment]), \
-                 patch.object(native.native,"github",return_value=comment),patch.object(native.native,"output",side_effect=output),patch.object(native.time,"time",return_value=NOW):
+                 patch.object(native.native,"github",return_value=comment),patch.object(native.native,"_git",return_value=b""),patch.object(native.native,"output",side_effect=output),patch.object(native.time,"time",return_value=NOW):
                 first=ports.source_authority(operand,apply=True)
                 self.assertEqual(first["state"],"VERIFIED")
                 self.assertEqual(ports.source_authority(operand,apply=True),first)
