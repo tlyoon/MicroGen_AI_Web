@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "policy_id": "MAW_OWNER_DELEGATED_MACHINE_REVIEW_V1",
+  "repository": "tlyoon/MicroGen_AI_Web",
+  "scope": "Bounded technical test-maintenance only; no scientific approval, source publication to students, model calls or runtime activation.",
+  "authority": "Original authenticated owner grants explicit scope once per bounded term; candidate cannot adopt itself.",
+  "automated_review": {
+    "human_reviewer_required": false,
+    "source_stage": [
+      "exact_raw_source_and_patch",
+      "independently_executed_native_windows_qa",
+      "verified_original_custody",
+      "changed_tests_in_original_qa",
+      "append_only_test_ast_review"
+    ],
+    "merge_stage": [
+      "all_source_stage_checks",
+      "fresh_existing_protected_exact_head_base_windows_ci_two_required_jobs",
+      "preserve_unresolved_changes_requested_veto",
+      "verify_original_merge_tree_and_refresh"
+    ]
+  },
+  "max_files": 8,
+  "max_changed_lines": 400,
+  "max_days": 30,
+  "scope_path_type": "explicit_existing_nonsensitive_test_paths",
+  "grant_revocation": "read original authenticated discussion and selected records before each effect",
+  "exclude": "Trust roots, authorization, policy, credentials, workflows, providers, academic verification, scheduler, runtime and source/publication effects outside bounded GitHub technical integration.",
+  "activation": "Policy and consumer must already be in protected main and authenticated owner grant must bind protected inventory and this policy digest."
+}

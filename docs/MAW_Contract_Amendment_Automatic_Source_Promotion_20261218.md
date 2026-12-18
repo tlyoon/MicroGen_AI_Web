@@ -1,0 +1,9 @@
+# MAW contract amendment — automatic tested-source promotion
+
+Effective on protected integration of the amendment. Owner direction, 18 December 2026: modify the contract so that no authorization is required for this stage from now on; integrate this requirement into the code base development policy to minimize human intervention.
+
+This supersedes per-candidate human source-acceptance authorization at PROMOTE_TESTED_SOURCE / SOURCE_ACCEPTANCE under the existing MAW technical integration contract. A normal independent controller shall, in its enabled execution mode, promote immutable technical source after successful original independent native QA, current protected-base and protection checks, and original custody and intent reconciliation. It shall create only the ordinary review branch, atomic integration claim and pull request. No additional human approval, source-decision comment or grant is requested for this eligible stage. The machine records its evidence, not a fictitious owner approval.
+
+Inspection stays read-only. The deployed policy and effect-executing verifier must be trusted from protected main, not self-admitted by candidate changes. An absent policy means the amendment has not yet been deployed; a changed policy, untrusted consumer or failed evidence check holds without effect. No force-push, direct main write, replay of uncertain publication or credential change.
+
+Protected merge, exact CI and review/veto requirements, runtime activation, scientific acceptance, and publication to students retain their existing separate controls. The historical pinned master remains unchanged; this versioned amendment supersedes only the source stage and is effective through the executable protected policy. Integration of this initial amendment uses the existing protected adoption route, preserving the original trust root.

@@ -36,6 +36,8 @@ TRUSTED = (
 EXECUTORS = (
     "selenium_pipeline/development_maw_authorization_lifecycle_v1.py",
     "selenium_pipeline/development_maw_lifecycle_controller_v1.py",
+    "selenium_pipeline/development_maw_standing_maintenance_v1.py",
+    "selenium_pipeline/development_maw_automatic_source_publication_v1.py",
     "selenium_pipeline/development_hp_integration_controller_v1.py",
     "selenium_pipeline/development_hp_protected_integration_v1.py",
     "selenium_pipeline/development_maw_owner_release_packet_v1.py",

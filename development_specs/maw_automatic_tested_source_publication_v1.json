@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "policy_id": "MAW_AUTOMATIC_TESTED_SOURCE_PUBLICATION_V1",
+  "repository": "tlyoon/MicroGen_AI_Web",
+  "stage": "PROMOTE_TESTED_SOURCE",
+  "owner_directive_date": "2026-12-18",
+  "human_authorization_required": false,
+  "scope": "Independently verified technical source to an ordinary review branch and pull request only",
+  "required_checks": [
+    "protected_base_policy_and_effect_consumers",
+    "original_native_independent_qa",
+    "exact_source_patch_tree_and_head",
+    "ordinary_controller_identity_and_custody",
+    "current_protected_main_and_server_protection",
+    "atomic_new_branch_and_claim",
+    "no_uncertain_effect_replay"
+  ],
+  "excluded": [
+    "protected_merge",
+    "runtime_activation",
+    "academic_acceptance",
+    "student_publication",
+    "credential_or_permission_changes"
+  ],
+  "activation": "Effective only after protected integration of this amendment; inspection mode remains read-only. No per-candidate owner decision or human reviewer for eligible source publication."
+}
