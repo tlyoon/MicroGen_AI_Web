@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Implement owner-delegated machine maintenance review and protected automatic tested-source promotion after original independent QA; retain separate protected merge and runtime controls.",
+  "independent_test": "tests/test_development_maw_automatic_source_publication_v1.py",
+  "reviewed_base": "27de4206dc2fd5d71f90fad79e12cb1ea992fa85",
+  "task_claim": "maw-source-promotion-20261218",
+  "independent_acceptance": false,
+  "runtime_deployed": false
+}

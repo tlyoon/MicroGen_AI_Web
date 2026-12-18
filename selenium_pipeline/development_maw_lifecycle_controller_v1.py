@@ -121,6 +121,67 @@ class NativeLifecyclePorts(native.NativePorts):
         self.cached_operand = value
         return value
 
+    def standing_decision(self, operand, operation, repo, actor):
+        """Only an already protected verifier can consume a standing grant."""
+        from . import development_maw_standing_maintenance_v1 as standing
+        from .recovery_registry import lookup_mechanism
+        require(lookup_mechanism(standing.KIND, standing.SIGNATURE) == standing.MECHANISM,
+                "MAW_STANDING_RECOVERY_NOT_REGISTERED")
+        paths = operand["changed_paths"]
+        original = native.base_entries(self.repo, self.c["base"])
+        paths, lines = standing.delta(entries=self.c["entries"], original=original, paths=paths,
+            old_bytes=lambda n: native._git(self.repo, "show", self.c["base"] + ":" + n),
+            new_bytes=lambda n: regular(self.repo / n).read_bytes())
+        # No candidate can replace any authority consumer it is relying on.
+        names = set(auth.EXECUTORS) | set(auth.TRUSTED) | {
+            "selenium_pipeline/development_maw_standing_maintenance_v1.py",
+            "development_specs/maw_owner_technical_integration_v1.json",
+            "development_specs/maw_owner_delegated_machine_review_v1.json"}
+        pins = {}
+        for name in sorted(names):
+            raw = native._git(self.repo, "show", self.c["base"] + ":" + name)
+            require(raw == regular(self.repo / name).read_bytes(), "MAW_STANDING_EXECUTOR_NOT_PROTECTED")
+            pins[name] = sha(raw)
+        qa = self.verify_candidate(self.c, self.plan)
+        require(qa["state"] == "VERIFIED" and qa["qa_sha256"] == self.c["qa_result_sha256"],
+                "MAW_STANDING_ORIGINAL_QA_REQUIRED")
+        require(self.reconcile_prior(self.c, self.plan)["state"] == "VERIFIED",
+                "MAW_STANDING_QA_CLAIM_AND_TERMINAL_REQUIRED")
+        machine_review = None
+        self.machine_review_hold = None
+        try:
+            require(pins["development_specs/maw_owner_delegated_machine_review_v1.json"] == standing.MACHINE_POLICY,
+                    "MAW_MACHINE_POLICY_NOT_PROTECTED")
+            require(set(paths) <= set(self.request["tests"]), "MAW_MACHINE_REVIEW_CHANGED_TEST_NOT_EXECUTED")
+            diff_review = standing.append_only_test_review(paths,
+                old_bytes=lambda n: native._git(self.repo, "show", self.c["base"] + ":" + n),
+                new_bytes=lambda n: regular(self.repo / n).read_bytes())
+            machine_review = dict(status="VERIFIED_NATIVE_TECHNICAL_REVIEW", checked_paths=paths,
+                                  qa_sha256=qa["qa_sha256"], diff_review_sha256=sha(encode(diff_review)))
+            if operation == "PROTECTED_MERGE":
+                ci = self.exact_ci(self.c, self.plan)
+                require(ci["state"] == "VERIFIED" and ci["proof"]["head_sha"] == self.plan["head"]
+                        and ci["proof"]["base_sha"] == self.c["base"], "MAW_MACHINE_REVIEW_CURRENT_CI_REQUIRED")
+                machine_review["ci_sha256"] = sha(encode(ci))
+        except (ValueError, SyntaxError, KeyError, TypeError) as exc:
+            # An explicit old reviewer-endorsed grant remains a distinct route.
+            # A machine grant cannot use a missing or failed machine review.
+            machine_review = None
+            self.machine_review_hold = str(exc)
+        anchor = native.github(native.PREFIX + "issues/" + str(standing.ISSUE))
+        self.standing_operand = dict(anchor_issue=standing.ISSUE,
+            policy_sha256=standing.MACHINE_POLICY, legacy_policy_sha256=standing.POLICY,
+            protected_sha256=sha(encode(pins)), machine_review_hold=getattr(self, "machine_review_hold", None),
+            candidate_paths=paths, changed_lines=lines, max_days=30, max_files=8,
+            max_changed_lines=400, authorization_issued=False)
+        proof = standing.verify(comments=self.owner_comments(standing.ISSUE),
+            direct=lambda cid: native.github(native.PREFIX + "issues/comments/" + str(cid)),
+            permission=lambda login: native.github(native.PREFIX + "collaborators/" + login + "/permission")["permission"],
+            repository=repo, actor=actor, anchor=anchor, now=int(time.time()), operation=operation,
+            operand_sha256=sha(encode(operand)), paths=paths, changed_lines=lines,
+            protected_sha256=sha(encode(pins)), machine_review=machine_review)
+        return proof
+
     def decision(self, operand, operation, *, apply):
         if apply and not self.authority.apply:
             return auth.held("EXPLICIT_INDEPENDENT_OWNER_EXECUTION_REQUIRED",
@@ -132,11 +193,21 @@ class NativeLifecyclePorts(native.NativePorts):
             repo = json.loads(native.output(["gh", "api", "--method", "GET", "repos/" + l1.REPO]))
             actor = json.loads(native.output(["gh", "api", "--method", "GET", "user"]))
             anchor = operand["anchor"]
-            proof = auth.verify_decision(comments=self.owner_comments(anchor["number"]),
-                direct=lambda cid: native.github(native.PREFIX + "issues/comments/" + str(cid)),
-                repository=repo, actor=actor, anchor=anchor, operand=sha(encode(operand)),
-                nonce=operand["nonce"], session_sha256=sha(encode(self.session())),
-                operation=operation, base=self.c["base"], now=int(time.time()))
+            try:
+                proof = auth.verify_decision(comments=self.owner_comments(anchor["number"]),
+                    direct=lambda cid: native.github(native.PREFIX + "issues/comments/" + str(cid)),
+                    repository=repo, actor=actor, anchor=anchor, operand=sha(encode(operand)),
+                    nonce=operand["nonce"], session_sha256=sha(encode(self.session())),
+                    operation=operation, base=self.c["base"], now=int(time.time()))
+            except ValueError as exc:
+                # Never use a standing route to bypass revocation, duplicate,
+                # stale scope, or a failed authenticated exact decision.
+                if str(exc) != "MAW_EXACT_CURRENT_OWNER_DECISION_REQUIRED":
+                    raise
+                from . import development_maw_standing_maintenance_v1 as standing
+                if not all(standing.allowed_path(n) for n in operand["changed_paths"]):
+                    raise
+                proof = self.standing_decision(operand, operation, repo, actor)
             # Source proposal alone cannot admit an executor. This external
             # account decision explicitly binds every executor byte + original QA.
             require(operand["owner_session_sha256"] == sha(encode(self.session())), "MAW_OWNER_SESSION_CHANGED")
@@ -152,11 +223,43 @@ class NativeLifecyclePorts(native.NativePorts):
                       "Restore the original protected verifier and independently accepted source; a new comment cannot admit a candidate-modified verifier."
                       if "CANNOT_REPLACE" in reason else
                       f"Owner tlyoon supplies one unedited {operation} decision on issue #{operand['anchor']['number']} for operand {sha(encode(operand))}; no old chat or local approval file substitutes.")
+            if reason.startswith("MAW_STANDING_"):
+                action = ("Use the existing exact decision for this candidate, or provision one genuine "
+                          "bounded owner grant under the protected machine-review policy on the fixed governance issue. "
+                          "Do not issue an approval as the source author. Reconcile existing service records; no replay.")
+                return auth.held(reason, action, operand_sha256=sha(encode(operand)),
+                                 standing_operand=getattr(self, "standing_operand", None))
             return auth.held(reason, action,
                              operand_sha256=sha(encode(operand)))
 
     def source_authority(self, operand, *, apply):
-        return self.decision(operand, "SOURCE_ACCEPT_AND_PUBLISH", apply=apply)
+        from . import development_maw_automatic_source_publication_v1 as auto
+        from .recovery_registry import lookup_mechanism
+        # Distinguish undeployed policy from verification failure. No fallback
+        # after an active policy fails its checks.
+        try:
+            protected = native._git(self.repo, "ls-tree", self.c["base"], "--", auto.POLICY_PATH)
+            if not protected.strip():
+                return self.decision(operand, "SOURCE_ACCEPT_AND_PUBLISH", apply=apply)
+            if apply and not self.authority.apply:
+                return auth.held("MAW_AUTOMATIC_SOURCE_INSPECTION_ONLY",
+                    "Run the normal independent controller in its enabled execution mode; no new owner decision is required.")
+            require(lookup_mechanism(auto.KIND, auto.SIGNATURE) == auto.MECHANISM,
+                    "MAW_AUTOMATIC_SOURCE_RECOVERY_NOT_REGISTERED")
+            require(self.operand(self.c, self.plan) == operand, "MAW_AUTOMATIC_SOURCE_OPERAND_CHANGED")
+            consumers = {n: (native._git(self.repo, "show", self.c["base"] + ":" + n),
+                             regular(self.repo / n).read_bytes()) for n in auto.EFFECT_CONSUMERS}
+            repo = json.loads(native.output(["gh", "api", "--method", "GET", "repos/" + l1.REPO]))
+            actor = json.loads(native.output(["gh", "api", "--method", "GET", "user"]))
+            return auto.verify(operand=operand, candidate=self.c, plan=self.plan,
+                protected_policy=native._git(self.repo, "show", self.c["base"] + ":" + auto.POLICY_PATH),
+                local_policy=regular(self.repo / auto.POLICY_PATH).read_bytes(), consumers=consumers,
+                qa=self.verify_candidate(self.c, self.plan), custody=self.reconcile_prior(self.c, self.plan),
+                repository=repo, actor=actor, owner_id=auth.OWNER_ID,
+                protection=self.protection(self.c, self.plan), session_sha256=sha(encode(self.session())))
+        except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+            return auth.held(str(exc), "Reconcile the protected source policy and original independent evidence; no effect or new approval.",
+                             operand_sha256=sha(encode(operand)))
 
     def claim(self, operand):
         who = "MicroGen Verified Integration <microgen-integration@users.noreply.github.com> " + str(self.c["commit_time"]) + " +0000"
@@ -323,7 +426,7 @@ class NativeLifecyclePorts(native.NativePorts):
         if peer["state"] == "VERIFIED" or peer["reason"] != "EXACT_HEAD_INDEPENDENT_GITHUB_PEER_REQUIRED": return peer
         operand = self.release_operand(c, p, ci)
         owner = self.decision(operand, "PROTECTED_MERGE", apply=False)
-        return dict(owner, route="OWNER_EXACT_HEAD", independent_peer_review=False, release_operand=operand)
+        return dict(owner, route=owner.get("route", "OWNER_EXACT_HEAD"), independent_peer_review=False, release_operand=operand)
 
     def authorize(self, operation, c, p):
         if operation != "PROTECTED_MERGE": return super().authorize(operation, c, p)
