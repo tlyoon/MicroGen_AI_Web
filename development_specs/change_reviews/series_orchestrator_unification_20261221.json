@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "kind": "new_capability",
+  "summary": "Unify the Blueprint v1/v2 multidisciplinary multipart planning, storyboard contract, authoring bundle, PDF geometry, WAV timing, and highlight video preview modules behind selenium_pipeline/series_orchestrator.py and `python -m selenium_pipeline series ...` with automatic upstream SHA-256 invalidation.",
+  "independent_test": "tests/test_series_orchestrator.py",
+  "why_not_blocker_repair": "This is a new unifying capability connecting existing Blueprint v1/v2 CLIs into a deterministic staging orchestrator; it does not modify recovery handlers or repair a runtime blocker.",
+  "protected_merge_required": true,
+  "paid_api_authorized": false,
+  "student_publication_authorized": false
+}
