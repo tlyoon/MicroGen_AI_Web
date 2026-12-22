@@ -12,6 +12,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import shutil
 from typing import Any
 
 from .beamer_anchor_contract import verify_tex_anchor_coverage
@@ -246,18 +247,29 @@ def assess_series_workspace(
                     stale_stages.append(f"{pid}.storyboard_candidate")
 
             audit_path = pdir / "storyboard_audit.json"
-            if not audit_path.is_file():
+            tts_manifest_path = pdir / "tts_job" / "tts_job_manifest.json"
+            timeline_path = pdir / "narration_timeline.json"
+            audit_obj = _read_json(audit_path) if audit_path.is_file() else None
+            tts_manifest_obj = _read_json(tts_manifest_path) if tts_manifest_path.is_file() else None
+            timeline_obj = _read_json(timeline_path) if timeline_path.is_file() else None
+            audit_sha = audit_obj.get("storyboard_sha256") if audit_obj is not None else None
+            tts_sha = tts_manifest_obj.get("storyboard_sha256") if tts_manifest_obj is not None else None
+            timeline_sha = timeline_obj.get("storyboard_sha256") if timeline_obj is not None else None
+
+            if audit_obj is None:
                 pstate["storyboard_audit"] = "STALE_UPSTREAM_CHANGED" if plan_stale else "PENDING"
             else:
-                audit = _read_json(audit_path)
-                if plan_stale or audit.get("plan_sha256") != plan_sha:
+                audit_drifted = (
+                    (tts_sha is not None and audit_sha != tts_sha)
+                    or (timeline_sha is not None and audit_sha != timeline_sha)
+                )
+                if plan_stale or audit_obj.get("plan_sha256") != plan_sha or audit_drifted:
                     pstate["storyboard_audit"] = "STALE_UPSTREAM_CHANGED"
                     stale_stages.append(f"{pid}.storyboard_audit")
                 else:
                     pstate["storyboard_audit"] = "COMPLETED"
 
-            tts_manifest_path = pdir / "tts_job" / "tts_job_manifest.json"
-            if not tts_manifest_path.is_file():
+            if tts_manifest_obj is None:
                 pstate["tts_job"] = "STALE_UPSTREAM_CHANGED" if plan_stale else "PENDING"
             else:
                 pstate["tts_job"] = "STALE_UPSTREAM_CHANGED" if plan_stale else "COMPLETED"
@@ -277,9 +289,16 @@ def assess_series_workspace(
             if not (preview_mp4.is_file() and video_receipt.is_file()):
                 pstate["highlight_video"] = "STALE_UPSTREAM_CHANGED" if plan_stale else "PENDING"
             else:
-                pstate["highlight_video"] = "STALE_UPSTREAM_CHANGED" if plan_stale else "COMPLETED"
-                if plan_stale:
+                video_drifted = (
+                    timeline_obj is None
+                    or (tts_sha is not None and timeline_sha != tts_sha)
+                    or (tts_sha is None and audit_sha is not None and timeline_sha != audit_sha)
+                )
+                if plan_stale or video_drifted:
+                    pstate["highlight_video"] = "STALE_UPSTREAM_CHANGED"
                     stale_stages.append(f"{pid}.highlight_video")
+                else:
+                    pstate["highlight_video"] = "COMPLETED"
 
             parts_status[pid] = pstate
 
@@ -797,6 +816,249 @@ def run_compose_part(
     }
 
 
+def run_package_series(
+    *,
+    source_root: Path,
+    source_pdf: Path,
+    workspace: Path,
+    domain: str | None = None,
+    profile_file: Path | None = None,
+    outline_path: Path | None = None,
+    series_folder: Path | None = None,
+    probe=None,
+) -> dict[str, Any]:
+    """Package composed per-part workspace media into a fail-closed, hash-verified series bundle."""
+    ws = _validate_workspace_isolation(workspace, source_root)
+    _require(ws.is_dir(), f"Workspace does not exist: {ws}")
+    bundle_target = series_folder if series_folder is not None else ws / "series_bundle"
+    bundle = _validate_workspace_isolation(bundle_target, source_root)
+    _require(
+        not bundle.exists() and not bundle.is_symlink(),
+        f"Refusing to overwrite existing series bundle: {bundle}",
+    )
+    _require(bundle.parent.is_dir(), f"Series bundle parent directory does not exist: {bundle.parent}")
+
+    assessment = assess_series_workspace(
+        source_root=source_root,
+        source_pdf=source_pdf,
+        workspace=ws,
+        domain=domain,
+        profile_file=profile_file,
+        outline_path=outline_path,
+    )
+    _require(
+        not assessment["stale_stages"],
+        "STALE_UPSTREAM_CHANGED: cannot package series with stale stages: "
+        + ", ".join(assessment["stale_stages"]),
+    )
+    _require(
+        assessment["stages"].get("lesson_plan") == "COMPLETED",
+        f"Missing verified lesson_plan.json in workspace: {ws}",
+    )
+
+    if outline_path is not None:
+        _, scan, profile, _outline, plan, state = _load_verified_plan(
+            source_root=source_root,
+            source_pdf=source_pdf,
+            workspace=ws,
+            outline_path=outline_path,
+            domain=domain,
+            profile_file=profile_file,
+        )
+    else:
+        profile = load_profile(domain, profile_file=profile_file)
+        scan = scan_pdf(source_pdf, source_root=source_root)
+        plan = _read_json(ws / "lesson_plan.json")
+        _require(
+            plan.get("source_sha256") == scan["source_sha256"],
+            "STALE_UPSTREAM_CHANGED: lesson_plan.json source_sha256 does not match source.pdf",
+        )
+        _require(
+            plan.get("profile") == _profile_dict(profile),
+            "STALE_UPSTREAM_CHANGED: lesson_plan.json profile does not match selected profile",
+        )
+        state = _load_or_init_state(ws, source_sha256=scan["source_sha256"], profile=profile)
+
+    plan_sha = canonical_sha256(plan)
+    parts = plan.get("parts")
+    _require(isinstance(parts, list) and bool(parts), "Lesson plan has no parts to package")
+
+    staged_parts: list[dict[str, Any]] = []
+    for idx, part in enumerate(parts, 1):
+        expected_pid = f"part_{idx:02d}"
+        pid = part.get("part_id")
+        _require(
+            pid == expected_pid,
+            f"Lesson plan parts must be contiguous and ordered (expected {expected_pid}, got {pid!r})",
+        )
+        pdir = ws / "parts" / pid
+        preview_mp4 = pdir / f"{pid}_preview.mp4"
+        narration_wav = pdir / "narration.wav"
+        timeline_file = pdir / "narration_timeline.json"
+        geom_file = pdir / "element_geometry.json"
+        video_receipt_file = pdir / "highlight_video_receipt.json"
+        clean_pdf = pdir / "clean_slides.pdf"
+        clean_receipt_file = pdir / "clean_pdf_receipt.json"
+        for req in (
+            preview_mp4, narration_wav, timeline_file, geom_file,
+            video_receipt_file, clean_pdf, clean_receipt_file,
+        ):
+            _require(req.is_file() and not req.is_symlink(), f"Missing composed artifact for {pid}: {req}")
+
+        timeline = _read_json(timeline_file)
+        geometry = _read_json(geom_file)
+        video_receipt = _read_json(video_receipt_file)
+        clean_receipt = _read_json(clean_receipt_file)
+
+        mp4_sha = _sha256_file(preview_mp4)
+        wav_sha = _sha256_file(narration_wav)
+        clean_sha = _sha256_file(clean_pdf)
+        _require(video_receipt.get("mp4_sha256") == mp4_sha, f"{pid} MP4 does not match highlight_video_receipt.json")
+        _require(timeline.get("audio_sha256") == wav_sha, f"{pid} WAV does not match narration_timeline.json")
+        _require(clean_receipt.get("clean_pdf_sha256") == clean_sha, f"{pid} clean PDF does not match clean_pdf_receipt.json")
+
+        board_sha = timeline.get("storyboard_sha256")
+        _require(
+            isinstance(board_sha, str) and geometry.get("storyboard_sha256") == board_sha,
+            f"{pid} element_geometry.json and narration_timeline.json disagree on storyboard_sha256",
+        )
+        _require(
+            timeline.get("slide_pdf_sha256") == geometry.get("instrumented_pdf_sha256"),
+            f"{pid} narration_timeline.json references a different PDF than element_geometry.json",
+        )
+
+        audit_file = pdir / "storyboard_audit.json"
+        if audit_file.is_file():
+            audit = _read_json(audit_file)
+            _require(
+                audit.get("plan_sha256") == plan_sha and audit.get("storyboard_sha256") == board_sha,
+                f"STALE_UPSTREAM_CHANGED: {pid} storyboard_audit.json does not match composed storyboard",
+            )
+
+        tts_manifest_file = pdir / "tts_job" / "tts_job_manifest.json"
+        if tts_manifest_file.is_file():
+            tts_manifest = _read_json(tts_manifest_file)
+            _require(
+                tts_manifest.get("storyboard_sha256") == board_sha,
+                f"STALE_UPSTREAM_CHANGED: {pid} tts_job_manifest.json does not match composed storyboard",
+            )
+
+        raw_events = timeline.get("events")
+        _require(isinstance(raw_events, list) and bool(raw_events), f"{pid} narration_timeline.json has no events")
+        contract_events = []
+        for ev in raw_events:
+            eids = ev.get("element_ids")
+            _require(
+                isinstance(eids, list) and bool(eids) and all(isinstance(x, str) and x.strip() for x in eids),
+                f"{pid} timeline event missing valid element_ids",
+            )
+            contract_events.append({
+                "slide_id": ev["slide_id"],
+                "target_id": ",".join(eids),
+                "start_ms": ev["start_ms"],
+                "end_ms": ev["end_ms"],
+            })
+
+        staged_parts.append({
+            "part_id": pid,
+            "preview_mp4": preview_mp4,
+            "narration_wav": narration_wav,
+            "mp4_sha": mp4_sha,
+            "wav_sha": wav_sha,
+            "duration_ms": timeline["duration_ms"],
+            "duration_s": video_receipt["duration_s"],
+            "encoded_transition_qa": video_receipt["encoded_transition_qa"],
+            "events": contract_events,
+        })
+
+    bundle.mkdir()
+    try:
+        copied_source = bundle / "source.pdf"
+        shutil.copy2(source_pdf, copied_source)
+        _require(
+            _sha256_file(copied_source) == scan["source_sha256"],
+            "source.pdf changed while packaging series bundle",
+        )
+
+        part_refs: list[dict[str, str]] = []
+        for item in staged_parts:
+            pid = item["part_id"]
+            part_dir = bundle / pid
+            part_dir.mkdir()
+            dst_mp4 = part_dir / f"{pid}.mp4"
+            dst_wav = part_dir / "narration.wav"
+            shutil.copy2(item["preview_mp4"], dst_mp4)
+            shutil.copy2(item["narration_wav"], dst_wav)
+            _require(_sha256_file(dst_mp4) == item["mp4_sha"], f"{pid} MP4 changed while copying")
+            _require(_sha256_file(dst_wav) == item["wav_sha"], f"{pid} WAV changed while copying")
+
+            cues = {
+                "status": "approved_audio_timed_visual_cues",
+                "audio_sha256": item["wav_sha"],
+                "events": item["events"],
+            }
+            alignment = {
+                "status": "verified_final_audio_alignment",
+                "audio_sha256": item["wav_sha"],
+                "duration_ms": item["duration_ms"],
+                "events": item["events"],
+            }
+            cues_path = part_dir / "visual_cues.json"
+            align_path = part_dir / "narration_alignment.json"
+            _write_json_new(cues_path, cues)
+            _write_json_new(align_path, alignment)
+
+            part_receipt = {
+                "schema_version": SCHEMA_VERSION,
+                "part_id": pid,
+                "status": "accepted_synchronized_part",
+                "renderer": "audio_timed_highlight_renderer",
+                "unverified": False,
+                "mp4_sha256": item["mp4_sha"],
+                "audio_sha256": item["wav_sha"],
+                "visual_cues_sha256": _sha256_file(cues_path),
+                "alignment_sha256": _sha256_file(align_path),
+                "duration_s": item["duration_s"],
+                "encoded_transition_qa": item["encoded_transition_qa"],
+            }
+            receipt_path = part_dir / "part_receipt.json"
+            _write_json_new(receipt_path, part_receipt)
+            part_refs.append({
+                "part_id": pid,
+                "receipt_sha256": _sha256_file(receipt_path),
+            })
+
+        completion = {
+            "schema_version": SCHEMA_VERSION,
+            "status": "accepted_synchronized_series",
+            "source_sha256": scan["source_sha256"],
+            "parts": part_refs,
+        }
+        _write_json_new(bundle / "lecture_completion.json", completion)
+
+        verification = verify_series(bundle, probe=probe)
+    except Exception:
+        shutil.rmtree(bundle, ignore_errors=True)
+        raise
+
+    state["series_bundle"] = str(bundle)
+    state["human_academic_review_verified"] = False
+    state["student_published"] = False
+    _write_state(ws, state)
+
+    return {
+        "status": "SERIES_BUNDLE_PACKAGED_TECHNICAL_ONLY",
+        "workspace": str(ws),
+        "series_folder": str(bundle),
+        "source_sha256": scan["source_sha256"],
+        "plan_sha256": plan_sha,
+        "part_count": len(part_refs),
+        "verification": verification,
+        "human_academic_review_verified": False,
+        "student_published": False,
+    }
+
+
 def run_verify_series(*, series_folder: Path, probe=None) -> dict[str, Any]:
     """Run strict fail-closed technical media verification over a finalized series bundle."""
     return verify_series(series_folder, probe=probe)
@@ -817,13 +1079,14 @@ def main(argv: list[str] | None = None) -> int:
             "stage-tts",
             "accept-wavs",
             "compose-part",
+            "package-series",
             "verify-series",
         ),
     )
     parser.add_argument("--source-root", type=Path)
     parser.add_argument("--source-pdf", type=Path)
     parser.add_argument("--workspace", type=Path)
-    parser.add_argument("--series-folder", type=Path, help="Series directory for verify-series")
+    parser.add_argument("--series-folder", type=Path, help="Series directory for package-series or verify-series")
     parser.add_argument("--domain", help="Built-in domain or declared ID of --profile-file")
     parser.add_argument("--profile-file", type=Path)
     parser.add_argument("--outline", type=Path, help="Reviewed concept outline JSON")
@@ -844,7 +1107,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.action != "verify-series":
             _require(args.workspace is not None, f"{args.action} requires --workspace")
 
-        if args.action in ("status", "plan", "prepare-parts", "recover-candidate", "inspect-part", "stage-tts"):
+        if args.action in (
+            "status",
+            "plan",
+            "prepare-parts",
+            "recover-candidate",
+            "inspect-part",
+            "stage-tts",
+            "package-series",
+        ):
             _require(args.source_root is not None and args.source_pdf is not None,
                      f"{args.action} requires --source-root and --source-pdf")
             _require(bool(args.domain) or args.profile_file is not None,
@@ -951,6 +1222,16 @@ def main(argv: list[str] | None = None) -> int:
                 wav_manifest_path=args.manifest,
                 audio_root=args.audio_root,
                 scale=args.scale,
+            )
+        elif args.action == "package-series":
+            result = run_package_series(
+                source_root=args.source_root,
+                source_pdf=args.source_pdf,
+                workspace=args.workspace,
+                domain=args.domain,
+                profile_file=args.profile_file,
+                outline_path=args.outline,
+                series_folder=args.series_folder,
             )
         else:
             folder = args.series_folder or args.workspace

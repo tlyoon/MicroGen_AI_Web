@@ -26,6 +26,7 @@ from selenium_pipeline.series_orchestrator import (
     run_accept_wavs,
     run_compose_part,
     run_inspect_part,
+    run_package_series,
     run_plan_stage,
     run_prepare_parts,
     run_recover_candidate,
@@ -714,6 +715,283 @@ class UnifiedSeriesOrchestratorTests(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
         self.assertIn("Series orchestrator blocked:", proc.stderr)
+
+    def _complete_part_pipeline(self, *, outline_path: Path, part_id: str, domain: str = "mathematics") -> None:
+        draft_board = json.loads(
+            (self.workspace / "parts" / part_id / "storyboard_draft.json").read_text(encoding="utf-8")
+        )
+        authored = copy.deepcopy(draft_board)
+        for seg in authored["narration_segments"]:
+            if "REVIEW REQUIRED" in seg["spoken_text"]:
+                seg["spoken_text"] = (
+                    f"Explain {part_id} clearly using exact definitions from the source."
+                )
+        authored_path = self.root / f"{part_id}_authored_complete.json"
+        authored_path.write_text(json.dumps(authored, indent=2), encoding="utf-8")
+        run_inspect_part(
+            source_root=self.source_root,
+            source_pdf=self.source_pdf,
+            workspace=self.workspace,
+            outline_path=outline_path,
+            part_id=part_id,
+            storyboard_path=authored_path,
+            domain=domain,
+        )
+        receipt_path = self.root / f"{part_id}_review_receipt.json"
+        receipt_path.write_text(
+            json.dumps({
+                "status": "approved",
+                "storyboard_sha256": canonical_sha256(authored),
+                "reviewed_by": "Independent Reviewer",
+                "review_note": f"Offline technical approval for {part_id} packaging test.",
+            }),
+            encoding="utf-8",
+        )
+        staged = run_stage_tts(
+            source_root=self.source_root,
+            source_pdf=self.source_pdf,
+            workspace=self.workspace,
+            outline_path=outline_path,
+            part_id=part_id,
+            storyboard_path=authored_path,
+            review_receipt_path=receipt_path,
+            domain=domain,
+        )
+        tts_dir = Path(staged["tts_job_dir"])
+        slides_meta = []
+        for idx, seg in enumerate(authored["narration_segments"], 1):
+            _write_wav(tts_dir / f"slide{idx}.wav", duration_s=0.45, freq_hz=210.0 + idx * 10.0)
+            slides_meta.append({
+                "slide": idx,
+                "source_text": seg["spoken_text"],
+                "tts_text": seg["spoken_text"],
+                "provider": "gemini",
+                "model": "gemini-3.8-flash-lite-tts",
+                "voice": "Kore",
+            })
+        (tts_dir / "tts_input_manifest.json").write_text(
+            json.dumps({"slides": slides_meta}, indent=2), encoding="utf-8",
+        )
+        run_accept_wavs(workspace=self.workspace, part_id=part_id, pause_after_ms=80)
+        inst_pdf = self.root / f"{part_id}_inst.pdf"
+        _make_instrumented_pdf_for_storyboard(inst_pdf, authored)
+        run_compose_part(
+            workspace=self.workspace,
+            part_id=part_id,
+            storyboard_path=authored_path,
+            instrumented_pdf=inst_pdf,
+            scale=1.5,
+        )
+
+    def test_stage_tts_reports_offending_segment_and_risk_kind(self):
+        outline_path, authored, _authored_path = self._prepare_authored_part_01()
+        risky = copy.deepcopy(authored)
+        risky["narration_segments"][1]["spoken_text"] = (
+            "Compute force equal to eta times A times speed divided by thickness."
+        )
+        risky_path = self.root / "part_01_risky.json"
+        risky_path.write_text(json.dumps(risky, indent=2), encoding="utf-8")
+        receipt_path = self.root / "part_01_risky_receipt.json"
+        receipt_path.write_text(
+            json.dumps({
+                "status": "approved",
+                "storyboard_sha256": canonical_sha256(risky),
+                "reviewed_by": "Independent Reviewer",
+                "review_note": "Testing blocking technical-pronunciation risk diagnostics.",
+            }),
+            encoding="utf-8",
+        )
+        with self.assertRaises(SeriesBridgeError) as ctx:
+            run_stage_tts(
+                source_root=self.source_root,
+                source_pdf=self.source_pdf,
+                workspace=self.workspace,
+                outline_path=outline_path,
+                part_id="part_01",
+                storyboard_path=risky_path,
+                review_receipt_path=receipt_path,
+                domain="mathematics",
+            )
+        msg = str(ctx.exception)
+        self.assertIn("Speech script has blocking technical-pronunciation risks", msg)
+        self.assertIn(risky["narration_segments"][1]["segment_id"], msg)
+        self.assertIn("ambiguous_capital_a", msg)
+        self.assertFalse((self.workspace / "parts" / "part_01" / "tts_job").exists())
+
+    def test_status_detects_storyboard_audit_and_tts_drift(self):
+        outline_path, authored_v1, v1_path = self._prepare_authored_part_01()
+        run_inspect_part(
+            source_root=self.source_root,
+            source_pdf=self.source_pdf,
+            workspace=self.workspace,
+            outline_path=outline_path,
+            part_id="part_01",
+            storyboard_path=v1_path,
+            domain="mathematics",
+        )
+        authored_v2 = copy.deepcopy(authored_v1)
+        authored_v2["narration_segments"][1]["spoken_text"] = (
+            "Revised mathematical narration for version two after pronunciation review."
+        )
+        v2_path = self.root / "part_01_authored_v2.json"
+        v2_path.write_text(json.dumps(authored_v2, indent=2), encoding="utf-8")
+        v2_receipt = self.root / "part_01_v2_receipt.json"
+        v2_receipt.write_text(
+            json.dumps({
+                "status": "approved",
+                "storyboard_sha256": canonical_sha256(authored_v2),
+                "reviewed_by": "Independent Reviewer",
+                "review_note": "Revised storyboard v2 for drift detection fault injection.",
+            }),
+            encoding="utf-8",
+        )
+        run_stage_tts(
+            source_root=self.source_root,
+            source_pdf=self.source_pdf,
+            workspace=self.workspace,
+            outline_path=outline_path,
+            part_id="part_01",
+            storyboard_path=v2_path,
+            review_receipt_path=v2_receipt,
+            domain="mathematics",
+        )
+
+        status = assess_series_workspace(
+            source_root=self.source_root,
+            source_pdf=self.source_pdf,
+            workspace=self.workspace,
+            domain="mathematics",
+            outline_path=outline_path,
+        )
+        self.assertEqual(status["parts"]["part_01"]["storyboard_audit"], "STALE_UPSTREAM_CHANGED")
+        self.assertIn("part_01.storyboard_audit", status["stale_stages"])
+        self.assertEqual(status["next_action"], "REBUILD_IN_FRESH_WORKSPACE_UPSTREAM_CHANGED")
+
+        with self.assertRaisesRegex(SeriesOrchestratorError, "STALE_UPSTREAM_CHANGED"):
+            run_package_series(
+                source_root=self.source_root,
+                source_pdf=self.source_pdf,
+                workspace=self.workspace,
+                domain="mathematics",
+                outline_path=outline_path,
+            )
+
+    def test_package_series_end_to_end_multipart_and_fault_injections(self):
+        draft_res = run_plan_stage(
+            source_root=self.source_root,
+            source_pdf=self.source_pdf,
+            workspace=self.workspace,
+            domain="mathematics",
+        )
+        outline_path = self._build_approved_outline(
+            draft_res["source_sha256"], domain="mathematics", per_concept_s=220,
+        )
+        run_plan_stage(
+            source_root=self.source_root,
+            source_pdf=self.source_pdf,
+            workspace=self.workspace,
+            domain="mathematics",
+            outline_path=outline_path,
+        )
+        run_prepare_parts(
+            source_root=self.source_root,
+            source_pdf=self.source_pdf,
+            workspace=self.workspace,
+            outline_path=outline_path,
+            domain="mathematics",
+        )
+        self._complete_part_pipeline(outline_path=outline_path, part_id="part_01")
+
+        # Fault injection 1: packaging before part_02 is composed must fail closed with no partial bundle
+        with self.assertRaisesRegex(SeriesOrchestratorError, "Missing composed artifact for part_02"):
+            run_package_series(
+                source_root=self.source_root,
+                source_pdf=self.source_pdf,
+                workspace=self.workspace,
+                domain="mathematics",
+                outline_path=outline_path,
+            )
+        self.assertFalse((self.workspace / "series_bundle").exists())
+
+        # Fault injection 2: refusing series_folder inside source_root
+        with self.assertRaisesRegex(SeriesOrchestratorError, "isolated outside source_root"):
+            run_package_series(
+                source_root=self.source_root,
+                source_pdf=self.source_pdf,
+                workspace=self.workspace,
+                domain="mathematics",
+                outline_path=outline_path,
+                series_folder=self.source_root / "2" / "2.2" / "unsafe_bundle",
+            )
+
+        # Complete part_02, then package via CLI
+        self._complete_part_pipeline(outline_path=outline_path, part_id="part_02")
+        proc_pkg = subprocess.run(
+            [
+                sys.executable, "-m", "selenium_pipeline", "series", "package-series",
+                "--source-root", str(self.source_root),
+                "--source-pdf", str(self.source_pdf),
+                "--workspace", str(self.workspace),
+                "--domain", "mathematics",
+                "--outline", str(outline_path),
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(proc_pkg.returncode, 0, proc_pkg.stdout + proc_pkg.stderr)
+        packaged = json.loads(proc_pkg.stdout)
+        self.assertEqual(packaged["status"], "SERIES_BUNDLE_PACKAGED_TECHNICAL_ONLY")
+        self.assertEqual(packaged["part_count"], 2)
+        self.assertFalse(packaged["human_academic_review_verified"])
+        self.assertFalse(packaged["student_published"])
+        self.assertEqual(packaged["verification"]["status"], "accepted_synchronized_series")
+        bundle_dir = Path(packaged["series_folder"])
+        self.assertEqual(bundle_dir, (self.workspace / "series_bundle").resolve())
+
+        # Independent verify-series CLI succeeds on the packaged bundle
+        proc_ver = subprocess.run(
+            [
+                sys.executable, "-m", "selenium_pipeline", "series", "verify-series",
+                "--series-folder", str(bundle_dir),
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(proc_ver.returncode, 0, proc_ver.stdout + proc_ver.stderr)
+        verified = json.loads(proc_ver.stdout)
+        self.assertEqual(verified["status"], "accepted_synchronized_series")
+        self.assertEqual([p["part_id"] for p in verified["parts"]], ["part_01", "part_02"])
+        self.assertFalse(verified["human_academic_approval_verified"])
+        self.assertFalse(verified["student_publication_permitted"])
+
+        # Fault injection 3: refusing overwrite on second package-series call
+        with self.assertRaisesRegex(SeriesOrchestratorError, "Refusing to overwrite existing series bundle"):
+            run_package_series(
+                source_root=self.source_root,
+                source_pdf=self.source_pdf,
+                workspace=self.workspace,
+                domain="mathematics",
+                outline_path=outline_path,
+            )
+
+        # Fault injection 4: tampering with composed MP4 blocks packaging into a fresh bundle path
+        with (self.workspace / "parts" / "part_01" / "part_01_preview.mp4").open("ab") as handle:
+            handle.write(b"\x00")
+        fresh_bundle = self.root / "series_bundle_after_tamper"
+        with self.assertRaisesRegex(SeriesOrchestratorError, "MP4 does not match highlight_video_receipt.json"):
+            run_package_series(
+                source_root=self.source_root,
+                source_pdf=self.source_pdf,
+                workspace=self.workspace,
+                domain="mathematics",
+                outline_path=outline_path,
+                series_folder=fresh_bundle,
+            )
+        self.assertFalse(fresh_bundle.exists())
 
 
 if __name__ == "__main__":
