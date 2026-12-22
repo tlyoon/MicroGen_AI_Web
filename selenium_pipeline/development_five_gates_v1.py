@@ -34,6 +34,19 @@ def live_main(repo,main_provider=None):
     else:head=main_provider()
     require(_sha(head),"MAIN_SHA_NOT_VERIFIED")
     return head
+def _crlf_only_checkout_match(repo,main_sha,local,remote):
+    """Allow pure LF->CRLF Windows checkout conversion only on a clean exact-HEAD checkout."""
+    if not (b"\r\n" in local and b"\r" not in remote
+            and b"\r" not in local.replace(b"\r\n",b"")
+            and not local.startswith(b"\xef\xbb\xbf")
+            and local.replace(b"\r\n",b"\n")==remote):
+        return False
+    try:
+        return (git(repo,"rev-parse","HEAD")==main_sha
+                and not git(repo,"--no-optional-locks","status",
+                            "--porcelain=v1","--untracked-files=all"))
+    except ContinuityHold:
+        return False
 def compare_contract(repo,main_sha,read_blob=None):
     """Check local contract bytes against current protected-main blobs."""
     load_contract(repo)
@@ -45,7 +58,9 @@ def compare_contract(repo,main_sha,read_blob=None):
     for name in CONTRACT_PATHS:
         remote=read_blob(name)
         require(type(remote) is bytes and len(remote)>40,"LATEST_CONTRACT_MISSING_"+name)
-        require((Path(repo)/name).read_bytes()==remote,"STALE_CONTRACT_"+name)
+        local=(Path(repo)/name).read_bytes()
+        require(local==remote or _crlf_only_checkout_match(repo,main_sha,local,remote),
+                "STALE_CONTRACT_"+name)
         hashes[name]=hashlib.sha256(remote).hexdigest()
     return {"status":"LATEST_CONTRACT_VERIFIED","main_sha":main_sha,"hashes":hashes}
 def pr_disposition(pr,main_sha,ci=None):
