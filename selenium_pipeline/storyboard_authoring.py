@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from .domains import DomainProfile, render_stage_guidance
+from .hybrid_mode_contract import render_hybrid_prompt_contract_guidance
 from .storyboard_gate import StoryboardError, canonical_sha256
 
 
@@ -129,6 +130,7 @@ def build_authoring_brief(plan: dict, outline: dict, part_id: str,
         + render_stage_guidance(profile, "narration") + "\n"
         + render_stage_guidance(profile, "highlighting") + "\n"
         + render_stage_guidance(profile, "quality_review"),
+        render_hybrid_prompt_contract_guidance(),
         "MANDATORY SOURCE SCOPE. Teach only the reviewed included concepts. "
         "Do not import exercises from excluded pages as new lecture exposition; "
         "do not teach prior-section material even when it is printed on an "

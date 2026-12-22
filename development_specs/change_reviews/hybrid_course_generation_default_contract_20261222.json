@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "kind": "new_capability",
+  "summary": "Set Hybrid Mode (Blueprint v1/v2 series + gen_slides_prompt_v23/gen_script_prompt_v10 pedagogical and standalone lecture-voice rules) as the default course generation contract.",
+  "independent_test": "tests/test_hybrid_mode_contract_v1.py",
+  "why_not_blocker_repair": "Owner-authorized architectural policy establishing Hybrid Mode as the binding default for all subsequent course content generation rather than repairing a runtime failure blocker."
+}
