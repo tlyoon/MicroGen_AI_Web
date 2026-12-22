@@ -99,5 +99,29 @@ class TallGraphLegibilityTests(unittest.TestCase):
         code=TALL.replace(r"\includegraphics",r"% \includegraphics")
         self.assertEqual(audit_wide_figure_legibility(code,self.root),[])
 
+    def test_ultra_tall_vertical_composite_rejected_even_at_large_height_cap(self):
+        # Real Serway 11.5 Figure 11.12 vertical 3-panel strip (584x2176, aspect 0.268):
+        # even at 0.72\textheight it renders as a ~0.139-width unreadable vertical ribbon.
+        Image.new("RGB",(584,2176),"white").save(self.root/"fig_11_12_complete.png")
+        code=TALL.replace("Figure 8.3.png","fig_11_12_complete.png").replace(
+            r"height=0.23\textheight",r"height=0.72\textheight")
+        issues=audit_wide_figure_legibility(code,self.root)
+        self.assertEqual(len(issues),1)
+        self.assertEqual(issues[0]["reason"],"tall_figure_squeezed_by_height")
+        self.assertEqual(issues[0]["image"],"fig_11_12_complete.png")
+        self.assertEqual(issues[0]["image_pixels"],[584,2176])
+        self.assertLessEqual(issues[0]["estimated_frame_width_fraction"],0.18)
+
+    def test_split_readable_panels_and_narrow_tall_icon_allowed(self):
+        Image.new("RGB",(584,726),"white").save(self.root/"fig_11_12a.png")
+        panel_code=TALL.replace("Figure 8.3.png","fig_11_12a.png").replace(
+            r"height=0.23\textheight",r"height=0.76\textheight")
+        self.assertEqual(audit_wide_figure_legibility(panel_code,self.root),[])
+
+        Image.new("RGB",(50,1000),"white").save(self.root/"thin_icon.png")
+        icon_code=TALL.replace("Figure 8.3.png","thin_icon.png").replace(
+            r"height=0.23\textheight",r"height=0.72\textheight")
+        self.assertEqual(audit_wide_figure_legibility(icon_code,self.root),[])
+
 if __name__=="__main__":
     unittest.main()

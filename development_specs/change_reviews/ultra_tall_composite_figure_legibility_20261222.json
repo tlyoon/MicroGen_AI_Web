@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "kind": "new_capability",
+  "summary": "Extend selenium_pipeline/figure_legibility.py _compressed_tall_figure so ultra-tall vertical multi-panel composite strips (aspect <= 0.35, height >= 900 px) whose height-bounded estimated frame width is <= 0.18 are flagged even when height_fraction > 0.30, while preserving all existing portrait and icon tolerances.",
+  "independent_test": "tests/test_tall_figure_legibility.py",
+  "why_not_blocker_repair": "This extends the proactive tall-figure legibility preflight to cover ultra-tall vertical composite strips discovered during Serway 11.5 figure testing; it does not alter recovery handlers or repair an automated engineering blocker.",
+  "protected_merge_required": true,
+  "paid_api_authorized": false,
+  "student_publication_authorized": false
+}
