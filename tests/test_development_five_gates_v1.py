@@ -433,14 +433,19 @@ class WindowsContractCrlfCompatibilityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             head, blobs = self._init_contract_repo(root)
-            # Simulate core.autocrlf=true checkout where Windows worktree has CRLF while Git index is clean
+            # Simulate a genuine core.autocrlf=true Windows checkout (LF blob in Git, CRLF on disk, clean index)
             self._git(root, "config", "core.autocrlf", "true")
+            self._git(root, "config", "core.eol", "crlf")
             agents_path = root / "AGENTS.md"
-            doc_path = root / "docs/MicroGen_Universal_Verified_Code_Integration_and_Continuation_Contract_20261204.md"
+            doc_rel = "docs/MicroGen_Universal_Verified_Code_Integration_and_Continuation_Contract_20261204.md"
+            doc_path = root / doc_rel
             crlf_agents = blobs["AGENTS.md"].replace(b"\n", b"\r\n")
-            crlf_doc = blobs["docs/MicroGen_Universal_Verified_Code_Integration_and_Continuation_Contract_20261204.md"].replace(b"\n", b"\r\n")
-            agents_path.write_bytes(crlf_agents)
-            doc_path.write_bytes(crlf_doc)
+            crlf_doc = blobs[doc_rel].replace(b"\n", b"\r\n")
+            agents_path.unlink()
+            doc_path.unlink()
+            self._git(root, "checkout", "--", "AGENTS.md", doc_rel)
+            self.assertEqual(agents_path.read_bytes(), crlf_agents)
+            self.assertEqual(doc_path.read_bytes(), crlf_doc)
             self.assertEqual(self._git(root, "status", "--porcelain=v1", "--untracked-files=all"), "")
 
             with patch.object(gate, "load_contract"):
