@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "kind": "new_capability",
+  "summary": "Add owner-authorized automated student-publication release policy (development_specs/automated_student_publication_policy_v1.json) and fail-closed selenium_pipeline/lecture_release_gate.py wired into series_orchestrator (release-series / verify-release) so no human review is required once all automated technical, visual, decoded-pixel, decoded-audio, TTS-fidelity, and voice-consistency QA gates pass.",
+  "independent_test": "tests/test_lecture_release_gate.py",
+  "why_not_blocker_repair": "This implements the separate lecture_release_gate capability for automated no-human-review student publication under full automated QA; it does not alter recovery handlers or repair an automated engineering blocker.",
+  "protected_merge_required": true,
+  "paid_api_authorized": false,
+  "student_publication_authorized": true
+}
