@@ -1512,7 +1512,11 @@ def main() -> int:
             try:
                 fresh.start(ensure_gemini_on_launch=True)
                 from selenium_pipeline.gemini_model import ensure_mode
-                ensure_mode(cfg.debug_port, os.getenv("MICROGEN_GEMINI_UI_MODE", "flash"))
+                ensure_mode(
+                    cfg.debug_port,
+                    os.getenv("MICROGEN_GEMINI_UI_MODE") or "neon",
+                    stage="slides",
+                )
             except Exception as exc:
                 try:
                     fresh.shutdown()
