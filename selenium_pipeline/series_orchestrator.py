@@ -16,6 +16,7 @@ from typing import Any
 
 from .beamer_anchor_contract import verify_tex_anchor_coverage
 from .domains import DomainProfile, ProfileError, load_profile
+from .gemini_response_recovery import read_quarantined_response
 from .highlight_video_preview import HighlightVideoError, compose_highlight_preview
 from .pdf_element_geometry import (
     ElementGeometryError,
@@ -25,7 +26,14 @@ from .pdf_element_geometry import (
 from .planning.draft_outline import draft_page_outline
 from .planning.lesson_planner import LessonPlanError, plan_series, validate_outline
 from .planning.source_scan import SourceScanError, scan_pdf
-from .series_bridge import SeriesBridgeError, prepare_authoring_bundle
+from .production_video_contract import VideoContractError, verify_series
+from .series_bridge import (
+    SeriesBridgeError,
+    accept_legacy_tts_batch,
+    prepare_authoring_bundle,
+    stage_tts_job,
+)
+from .series_gemini import request_storyboard_candidate
 from .speech_segment_timing import build_segment_timeline
 from .storyboard_authoring import build_authoring_brief, draft_storyboard
 from .storyboard_gate import StoryboardError, canonical_sha256, inspect_storyboard
@@ -229,6 +237,14 @@ def assess_series_workspace(
                 else:
                     pstate["authoring_bundle"] = "COMPLETED"
 
+            candidate_path = pdir / "storyboard_candidate.json"
+            if not candidate_path.is_file():
+                pstate["storyboard_candidate"] = "STALE_UPSTREAM_CHANGED" if plan_stale else "PENDING"
+            else:
+                pstate["storyboard_candidate"] = "STALE_UPSTREAM_CHANGED" if plan_stale else "COMPLETED"
+                if plan_stale:
+                    stale_stages.append(f"{pid}.storyboard_candidate")
+
             audit_path = pdir / "storyboard_audit.json"
             if not audit_path.is_file():
                 pstate["storyboard_audit"] = "STALE_UPSTREAM_CHANGED" if plan_stale else "PENDING"
@@ -239,6 +255,22 @@ def assess_series_workspace(
                     stale_stages.append(f"{pid}.storyboard_audit")
                 else:
                     pstate["storyboard_audit"] = "COMPLETED"
+
+            tts_manifest_path = pdir / "tts_job" / "tts_job_manifest.json"
+            if not tts_manifest_path.is_file():
+                pstate["tts_job"] = "STALE_UPSTREAM_CHANGED" if plan_stale else "PENDING"
+            else:
+                pstate["tts_job"] = "STALE_UPSTREAM_CHANGED" if plan_stale else "COMPLETED"
+                if plan_stale:
+                    stale_stages.append(f"{pid}.tts_job")
+
+            wav_manifest_path = pdir / "wav_manifest.json"
+            if not wav_manifest_path.is_file():
+                pstate["wav_manifest"] = "STALE_UPSTREAM_CHANGED" if plan_stale else "PENDING"
+            else:
+                pstate["wav_manifest"] = "STALE_UPSTREAM_CHANGED" if plan_stale else "COMPLETED"
+                if plan_stale:
+                    stale_stages.append(f"{pid}.wav_manifest")
 
             preview_mp4 = pdir / f"{pid}_preview.mp4"
             video_receipt = pdir / "highlight_video_receipt.json"
@@ -259,6 +291,11 @@ def assess_series_workspace(
         next_action = "RUN_PREPARE_PARTS"
     elif any(ps["storyboard_audit"] != "COMPLETED" for ps in parts_status.values()):
         next_action = "AUTHOR_AND_INSPECT_PART_STORYBOARDS"
+    elif any(
+        ps["highlight_video"] != "COMPLETED" and ps["wav_manifest"] != "COMPLETED"
+        for ps in parts_status.values()
+    ):
+        next_action = "STAGE_AND_ACCEPT_PART_TTS"
     elif any(ps["highlight_video"] != "COMPLETED" for ps in parts_status.values()):
         next_action = "COMPOSE_PART_HIGHLIGHT_VIDEOS"
     else:
@@ -514,14 +551,164 @@ def run_inspect_part(
     }
 
 
+def run_recover_candidate(
+    *,
+    source_root: Path,
+    source_pdf: Path,
+    workspace: Path,
+    outline_path: Path,
+    part_id: str,
+    quarantine_file: Path,
+    domain: str | None = None,
+    profile_file: Path | None = None,
+) -> dict[str, Any]:
+    """Recover a structurally validated storyboard candidate offline from a quarantine artifact."""
+    _validate_part_id(part_id)
+    ws, _scan, profile, outline, plan, state = _load_verified_plan(
+        source_root=source_root,
+        source_pdf=source_pdf,
+        workspace=workspace,
+        outline_path=outline_path,
+        domain=domain,
+        profile_file=profile_file,
+    )
+    pdir = ws / "parts" / part_id
+    authoring_folder = pdir / "authoring_bundle"
+    _require(authoring_folder.is_dir(), f"Missing prepared authoring bundle: {authoring_folder}")
+    candidate_path = pdir / "storyboard_candidate.json"
+    _require(
+        not candidate_path.exists() and not candidate_path.is_symlink(),
+        f"Refusing to overwrite existing storyboard candidate: {candidate_path}",
+    )
+    raw = read_quarantined_response(quarantine_file)
+    candidate_receipt = request_storyboard_candidate(
+        source_root=source_root,
+        source_pdf=source_pdf,
+        outline=outline,
+        plan=plan,
+        domain=profile.id,
+        part_id=part_id,
+        authoring_folder=authoring_folder,
+        candidate_path=candidate_path,
+        profile_file=profile_file,
+        transport=lambda _instruction, _files: raw,
+    )
+    state.setdefault("parts", {}).setdefault(part_id, {})["storyboard_candidate"] = "COMPLETED"
+    _write_state(ws, state)
+    return {
+        "status": "CANDIDATE_RECOVERED_REVIEW_REQUIRED",
+        "workspace": str(ws),
+        "part_id": part_id,
+        "candidate_path": str(candidate_path),
+        "candidate_receipt": candidate_receipt,
+        "human_academic_review_verified": False,
+        "student_published": False,
+    }
+
+
+def run_stage_tts(
+    *,
+    source_root: Path,
+    source_pdf: Path,
+    workspace: Path,
+    outline_path: Path,
+    part_id: str,
+    storyboard_path: Path,
+    review_receipt_path: Path,
+    domain: str | None = None,
+    profile_file: Path | None = None,
+) -> dict[str, Any]:
+    """Stage a reviewed storyboard into a self-contained, no-overwrite TTS work directory."""
+    _validate_part_id(part_id)
+    ws, _scan, profile, outline, plan, state = _load_verified_plan(
+        source_root=source_root,
+        source_pdf=source_pdf,
+        workspace=workspace,
+        outline_path=outline_path,
+        domain=domain,
+        profile_file=profile_file,
+    )
+    storyboard = _read_json(storyboard_path)
+    review_receipt = _read_json(review_receipt_path)
+    pdir = ws / "parts" / part_id
+    pdir.mkdir(parents=True, exist_ok=True)
+    destination = pdir / "tts_job"
+    meta = stage_tts_job(
+        source_root=source_root,
+        source_pdf=source_pdf,
+        outline=outline,
+        plan=plan,
+        storyboard=storyboard,
+        review_receipt=review_receipt,
+        domain=profile.id,
+        part_id=part_id,
+        destination=destination,
+        profile_file=profile_file,
+    )
+    state.setdefault("parts", {}).setdefault(part_id, {})["tts_job"] = "COMPLETED"
+    _write_state(ws, state)
+    return {
+        "status": "TTS_JOB_STAGED_NOT_SYNTHESIZED",
+        "workspace": str(ws),
+        "part_id": part_id,
+        "tts_job_dir": str(destination),
+        "tts_manifest": meta,
+        "human_academic_review_verified": False,
+        "student_published": False,
+    }
+
+
+def run_accept_wavs(
+    *,
+    workspace: Path,
+    part_id: str,
+    storyboard_path: Path | None = None,
+    tts_folder: Path | None = None,
+    pause_after_ms: int = 150,
+) -> dict[str, Any]:
+    """Validate and adapt generated PCM WAV outputs into a segment manifest JSON."""
+    _validate_part_id(part_id)
+    ws = workspace.expanduser().resolve()
+    _require(ws.is_dir(), f"Workspace does not exist: {ws}")
+    pdir = ws / "parts" / part_id
+    tts_dir = tts_folder.expanduser().resolve() if tts_folder is not None else pdir / "tts_job"
+    _require(tts_dir.is_dir(), f"TTS job directory does not exist: {tts_dir}")
+    board_path = (
+        storyboard_path.expanduser().resolve()
+        if storyboard_path is not None
+        else tts_dir / "storyboard.json"
+    )
+    storyboard = _read_json(board_path)
+    _require(storyboard.get("part_id") == part_id, f"Storyboard part_id does not match {part_id}")
+    wav_manifest = accept_legacy_tts_batch(tts_dir, storyboard, pause_after_ms=pause_after_ms)
+    pdir.mkdir(parents=True, exist_ok=True)
+    wav_manifest_path = pdir / "wav_manifest.json"
+    _write_json_new(wav_manifest_path, wav_manifest)
+    state_path = ws / STATE_FILENAME
+    if state_path.is_file():
+        state = _read_json(state_path)
+        state.setdefault("parts", {}).setdefault(part_id, {})["wav_manifest"] = "COMPLETED"
+        _write_state(ws, state)
+    return {
+        "status": "WAV_MANIFEST_ACCEPTED_ACOUSTIC_QA_PENDING",
+        "workspace": str(ws),
+        "part_id": part_id,
+        "wav_manifest_path": str(wav_manifest_path),
+        "segment_count": len(wav_manifest),
+        "wav_manifest": wav_manifest,
+        "human_academic_review_verified": False,
+        "student_published": False,
+    }
+
+
 def run_compose_part(
     *,
     workspace: Path,
     part_id: str,
     storyboard_path: Path,
     instrumented_pdf: Path,
-    wav_manifest_path: Path,
-    audio_root: Path,
+    wav_manifest_path: Path | None = None,
+    audio_root: Path | None = None,
     scale: float = 2.0,
 ) -> dict[str, Any]:
     """Run geometry extraction, PDF link stripping, WAV timing, and highlight MP4 composition."""
@@ -530,10 +717,21 @@ def run_compose_part(
     _require(ws.is_dir(), f"Workspace does not exist: {ws}")
     storyboard = _read_json(storyboard_path)
     _require(storyboard.get("part_id") == part_id, f"Storyboard part_id does not match {part_id}")
-    wav_manifest = _read_json(wav_manifest_path, allow_list=True)
 
     pdir = ws / "parts" / part_id
     pdir.mkdir(parents=True, exist_ok=True)
+
+    resolved_manifest = (
+        wav_manifest_path.expanduser().resolve()
+        if wav_manifest_path is not None
+        else pdir / "wav_manifest.json"
+    )
+    resolved_audio_root = (
+        audio_root.expanduser().resolve()
+        if audio_root is not None
+        else pdir / "tts_job"
+    )
+    wav_manifest = _read_json(resolved_manifest, allow_list=True)
 
     geom_file = pdir / "element_geometry.json"
     clean_pdf = pdir / "clean_slides.pdf"
@@ -559,7 +757,7 @@ def run_compose_part(
     _write_json_new(clean_receipt_file, clean_receipt)
 
     timeline, timeline_receipt = build_segment_timeline(
-        storyboard, geometry, wav_manifest, audio_root=audio_root, output_wav=combined_wav,
+        storyboard, geometry, wav_manifest, audio_root=resolved_audio_root, output_wav=combined_wav,
     )
     _write_json_new(timeline_file, timeline)
     _write_json_new(timeline_receipt_file, timeline_receipt)
@@ -599,31 +797,54 @@ def run_compose_part(
     }
 
 
+def run_verify_series(*, series_folder: Path, probe=None) -> dict[str, Any]:
+    """Run strict fail-closed technical media verification over a finalized series bundle."""
+    return verify_series(series_folder, probe=probe)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Unified Blueprint v1/v2 multidisciplinary multipart series orchestrator",
     )
     parser.add_argument(
         "action",
-        choices=("status", "plan", "prepare-parts", "inspect-part", "compose-part"),
+        choices=(
+            "status",
+            "plan",
+            "prepare-parts",
+            "recover-candidate",
+            "inspect-part",
+            "stage-tts",
+            "accept-wavs",
+            "compose-part",
+            "verify-series",
+        ),
     )
     parser.add_argument("--source-root", type=Path)
     parser.add_argument("--source-pdf", type=Path)
-    parser.add_argument("--workspace", type=Path, required=True)
+    parser.add_argument("--workspace", type=Path)
+    parser.add_argument("--series-folder", type=Path, help="Series directory for verify-series")
     parser.add_argument("--domain", help="Built-in domain or declared ID of --profile-file")
     parser.add_argument("--profile-file", type=Path)
     parser.add_argument("--outline", type=Path, help="Reviewed concept outline JSON")
     parser.add_argument("--part", help="Part ID, e.g. part_01")
+    parser.add_argument("--quarantine-file", type=Path, help="Local .raw.txt quarantine file")
     parser.add_argument("--storyboard", type=Path, help="Authored storyboard JSON")
+    parser.add_argument("--review-receipt", type=Path, help="Explicit storyboard reviewer receipt JSON")
+    parser.add_argument("--tts-folder", type=Path, help="TTS job directory (defaults to workspace/parts/<part>/tts_job)")
+    parser.add_argument("--pause-after-ms", type=int, default=150, help="Inter-segment silence in milliseconds")
     parser.add_argument("--latex", type=Path, help="Optional Beamer .tex file with \\MGElement anchors")
     parser.add_argument("--pdf", type=Path, help="Instrumented Beamer PDF for compose-part")
-    parser.add_argument("--manifest", type=Path, help="Ordered speech WAV manifest JSON")
-    parser.add_argument("--audio-root", type=Path, help="Directory containing segment WAV files")
+    parser.add_argument("--manifest", type=Path, help="Ordered speech WAV manifest JSON (defaults to workspace/parts/<part>/wav_manifest.json)")
+    parser.add_argument("--audio-root", type=Path, help="Directory containing segment WAV files (defaults to workspace/parts/<part>/tts_job)")
     parser.add_argument("--scale", type=float, default=2.0)
     args = parser.parse_args(argv)
 
     try:
-        if args.action in ("status", "plan", "prepare-parts", "inspect-part"):
+        if args.action != "verify-series":
+            _require(args.workspace is not None, f"{args.action} requires --workspace")
+
+        if args.action in ("status", "plan", "prepare-parts", "recover-candidate", "inspect-part", "stage-tts"):
             _require(args.source_root is not None and args.source_pdf is not None,
                      f"{args.action} requires --source-root and --source-pdf")
             _require(bool(args.domain) or args.profile_file is not None,
@@ -658,6 +879,21 @@ def main(argv: list[str] | None = None) -> int:
                 profile_file=args.profile_file,
                 part_id=args.part,
             )
+        elif args.action == "recover-candidate":
+            _require(
+                args.outline is not None and args.part is not None and args.quarantine_file is not None,
+                "recover-candidate requires --outline, --part, and --quarantine-file",
+            )
+            result = run_recover_candidate(
+                source_root=args.source_root,
+                source_pdf=args.source_pdf,
+                workspace=args.workspace,
+                outline_path=args.outline,
+                part_id=args.part,
+                quarantine_file=args.quarantine_file,
+                domain=args.domain,
+                profile_file=args.profile_file,
+            )
         elif args.action == "inspect-part":
             _require(
                 args.outline is not None and args.part is not None and args.storyboard is not None,
@@ -674,10 +910,38 @@ def main(argv: list[str] | None = None) -> int:
                 profile_file=args.profile_file,
                 latex_path=args.latex,
             )
-        else:
+        elif args.action == "stage-tts":
             _require(
-                all(x is not None for x in (args.part, args.storyboard, args.pdf, args.manifest, args.audio_root)),
-                "compose-part requires --part, --storyboard, --pdf, --manifest, and --audio-root",
+                args.outline is not None
+                and args.part is not None
+                and args.storyboard is not None
+                and args.review_receipt is not None,
+                "stage-tts requires --outline, --part, --storyboard, and --review-receipt",
+            )
+            result = run_stage_tts(
+                source_root=args.source_root,
+                source_pdf=args.source_pdf,
+                workspace=args.workspace,
+                outline_path=args.outline,
+                part_id=args.part,
+                storyboard_path=args.storyboard,
+                review_receipt_path=args.review_receipt,
+                domain=args.domain,
+                profile_file=args.profile_file,
+            )
+        elif args.action == "accept-wavs":
+            _require(args.part is not None, "accept-wavs requires --part")
+            result = run_accept_wavs(
+                workspace=args.workspace,
+                part_id=args.part,
+                storyboard_path=args.storyboard,
+                tts_folder=args.tts_folder,
+                pause_after_ms=args.pause_after_ms,
+            )
+        elif args.action == "compose-part":
+            _require(
+                all(x is not None for x in (args.part, args.storyboard, args.pdf)),
+                "compose-part requires --part, --storyboard, and --pdf",
             )
             result = run_compose_part(
                 workspace=args.workspace,
@@ -688,11 +952,16 @@ def main(argv: list[str] | None = None) -> int:
                 audio_root=args.audio_root,
                 scale=args.scale,
             )
+        else:
+            folder = args.series_folder or args.workspace
+            _require(folder is not None, "verify-series requires --series-folder or --workspace")
+            result = run_verify_series(series_folder=folder)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     except (
         SeriesOrchestratorError,
         SeriesBridgeError,
+        VideoContractError,
         LessonPlanError,
         SourceScanError,
         ProfileError,

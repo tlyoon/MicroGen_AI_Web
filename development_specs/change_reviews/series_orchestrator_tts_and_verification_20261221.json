@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "kind": "new_capability",
+  "summary": "Extend selenium_pipeline/series_orchestrator.py with offline recover-candidate, stage-tts, accept-wavs, verify-series, and automatic default staged-TTS inputs for compose-part, tracking candidate/TTS/WAV status per part with fail-closed validation.",
+  "independent_test": "tests/test_series_orchestrator.py",
+  "why_not_blocker_repair": "This extends the newly added Blueprint v1/v2 series orchestrator capability to cover offline candidate intake, TTS staging/acceptance, and series verification; it does not alter recovery handlers or repair a blocker.",
+  "protected_merge_required": true,
+  "paid_api_authorized": false,
+  "student_publication_authorized": false
+}
