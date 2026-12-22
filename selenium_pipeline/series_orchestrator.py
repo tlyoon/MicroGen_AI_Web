@@ -19,6 +19,10 @@ from .beamer_anchor_contract import verify_tex_anchor_coverage
 from .domains import DomainProfile, ProfileError, load_profile
 from .gemini_response_recovery import read_quarantined_response
 from .highlight_video_preview import HighlightVideoError, compose_highlight_preview
+from .hybrid_mode_contract import (
+    DEFAULT_COURSE_GENERATION_MODE,
+    EXPECTED_POLICY_ID as HYBRID_POLICY_ID,
+)
 from .lecture_release_gate import (
     ReleaseGateError,
     evaluate_automated_student_release,
@@ -327,6 +331,8 @@ def assess_series_workspace(
 
     return {
         "schema_version": SCHEMA_VERSION,
+        "default_generation_mode": DEFAULT_COURSE_GENERATION_MODE,
+        "hybrid_policy_id": HYBRID_POLICY_ID,
         "workspace": str(ws),
         "source_sha256": current_source_sha,
         "page_count": scan["page_count"],
@@ -398,6 +404,8 @@ def run_plan_stage(
     _write_state(ws, state)
     return {
         "status": "LESSON_PLAN_READY",
+        "default_generation_mode": DEFAULT_COURSE_GENERATION_MODE,
+        "hybrid_policy_id": HYBRID_POLICY_ID,
         "workspace": str(ws),
         "source_sha256": scan["source_sha256"],
         "profile": _profile_dict(profile),

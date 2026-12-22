@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "policy_id": "MICROGEN_HYBRID_COURSE_GENERATION_DEFAULT_V1",
+  "owner_authorized_date": "2026-12-22",
+  "default_generation_mode": "hybrid",
+  "scope": "all_subsequent_course_content_generation",
+  "architecture": {
+    "orchestrator": "blueprint_v1_v2_series",
+    "highlight_contract": "beamer_mgelement_hyperlink_anchors",
+    "release_policy_id": "MICROGEN_AUTOMATED_STUDENT_PUBLICATION_NO_HUMAN_REVIEW_V1"
+  },
+  "prompt_contracts": {
+    "slides_prompt": "selenium_pipeline/vendor_template_v2/gen_slides_prompt_v23.txt",
+    "narration_prompt": "selenium_pipeline/vendor_template_v2/gen_script_prompt_v10.txt"
+  },
+  "mandatory_slide_rules": {
+    "max_main_concepts_per_frame": 2,
+    "preserve_all_source_figures_and_panels": true,
+    "require_bounded_box_keepaspectratio_figures": true,
+    "forbid_iffileexists_figure_hiding": true,
+    "require_ascii_only_latex": true,
+    "require_worked_examples_with_units_and_checks": true,
+    "require_summary_and_review_questions": true,
+    "forbid_source_referential_phrasing": true
+  },
+  "mandatory_narration_rules": {
+    "require_standalone_lecture_voice": true,
+    "forbid_source_referential_phrasing": true,
+    "require_plain_english_math_verbalization": true,
+    "require_cause_and_effect_explanations": true,
+    "require_zero_blocking_tts_risks": true,
+    "min_tts_fidelity_percent": 99.0,
+    "min_voice_similarity_percent": 95.0
+  }
+}

@@ -15,6 +15,11 @@ import sys
 import wave
 
 from .domains import load_profile
+from .hybrid_mode_contract import (
+    DEFAULT_COURSE_GENERATION_MODE,
+    audit_standalone_lecture_voice,
+    load_hybrid_mode_policy,
+)
 from .planning.source_scan import scan_pdf
 from .planning.lesson_planner import validate_outline
 from .storyboard_authoring import build_authoring_brief
@@ -118,8 +123,16 @@ def prepare_authoring_bundle(
             "content or source figure panels.\n"
             "This brief is only a generation instruction, NOT authorization "
             "to publish the resulting slides/video.\n\n"+brief,encoding="utf-8")
+        hybrid_policy = load_hybrid_mode_policy()
+        resolved_prompts = hybrid_policy["resolved_prompts"]
         result={
             "status":"prepared_not_generated",
+            "generation_mode":DEFAULT_COURSE_GENERATION_MODE,
+            "hybrid_policy_id":hybrid_policy["policy_id"],
+            "slide_prompt_source":resolved_prompts["slides_prompt_path"],
+            "slide_prompt_sha256":resolved_prompts["slides_prompt_sha256"],
+            "narration_prompt_source":resolved_prompts["narration_prompt_path"],
+            "narration_prompt_sha256":resolved_prompts["narration_prompt_sha256"],
             "source_sha256":scan["source_sha256"],
             "domain":profile.id,"profile_version":profile.profile_version,
             "part_id":part_id,"plan_sha256":canonical_sha256(plan),
@@ -202,6 +215,16 @@ def stage_tts_job(
     if not destination.parent.is_dir():
         raise SeriesBridgeError("TTS staging parent missing")
     script=make_tts_script(storyboard)
+    voice_violations=[]
+    for seg in storyboard["narration_segments"]:
+        for hit in audit_standalone_lecture_voice(seg.get("spoken_text","")):
+            voice_violations.append(f"{seg['segment_id']} [{hit['kind']}] {hit['matched']!r}")
+    if voice_violations:
+        extra=f" (+{len(voice_violations)-5} more)" if len(voice_violations)>5 else ""
+        raise SeriesBridgeError(
+            "Speech script violates Hybrid Default standalone lecture voice contract: "
+            + "; ".join(voice_violations[:5]) + extra
+        )
     from .vendor_template_v2.script_tts_risk import analyze_script_text
     report=analyze_script_text(script)
     blocking=[r for r in report["findings"] if r.get("severity")=="blocking"]
