@@ -19,6 +19,11 @@ from .beamer_anchor_contract import verify_tex_anchor_coverage
 from .domains import DomainProfile, ProfileError, load_profile
 from .gemini_response_recovery import read_quarantined_response
 from .highlight_video_preview import HighlightVideoError, compose_highlight_preview
+from .lecture_release_gate import (
+    ReleaseGateError,
+    evaluate_automated_student_release,
+    verify_student_release_receipt,
+)
 from .pdf_element_geometry import (
     ElementGeometryError,
     extract_element_geometry,
@@ -1064,6 +1069,39 @@ def run_verify_series(*, series_folder: Path, probe=None) -> dict[str, Any]:
     return verify_series(series_folder, probe=probe)
 
 
+def run_release_series(
+    *,
+    source_root: Path,
+    source_pdf: Path,
+    workspace: Path,
+    series_folder: Path | None = None,
+    domain: str | None = None,
+    profile_file: Path | None = None,
+    outline_path: Path | None = None,
+    policy_path: Path | None = None,
+    scale: float = 2.0,
+    probe=None,
+) -> dict[str, Any]:
+    """Evaluate all automated QA gates and issue a no-human-review student release receipt."""
+    return evaluate_automated_student_release(
+        source_root=source_root,
+        source_pdf=source_pdf,
+        workspace=workspace,
+        series_folder=series_folder,
+        domain=domain,
+        profile_file=profile_file,
+        outline_path=outline_path,
+        policy_path=policy_path,
+        scale=scale,
+        probe=probe,
+    )
+
+
+def run_verify_release(*, series_folder: Path, probe=None) -> dict[str, Any]:
+    """Re-verify an existing automated student_release_receipt.json against actual media."""
+    return verify_student_release_receipt(series_folder, probe=probe)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Unified Blueprint v1/v2 multidisciplinary multipart series orchestrator",
@@ -1081,14 +1119,17 @@ def main(argv: list[str] | None = None) -> int:
             "compose-part",
             "package-series",
             "verify-series",
+            "release-series",
+            "verify-release",
         ),
     )
     parser.add_argument("--source-root", type=Path)
     parser.add_argument("--source-pdf", type=Path)
     parser.add_argument("--workspace", type=Path)
-    parser.add_argument("--series-folder", type=Path, help="Series directory for package-series or verify-series")
+    parser.add_argument("--series-folder", type=Path, help="Series directory for package-series, verify-series, release-series, or verify-release")
     parser.add_argument("--domain", help="Built-in domain or declared ID of --profile-file")
     parser.add_argument("--profile-file", type=Path)
+    parser.add_argument("--policy-file", type=Path, help="Automated student release policy JSON")
     parser.add_argument("--outline", type=Path, help="Reviewed concept outline JSON")
     parser.add_argument("--part", help="Part ID, e.g. part_01")
     parser.add_argument("--quarantine-file", type=Path, help="Local .raw.txt quarantine file")
@@ -1104,7 +1145,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        if args.action != "verify-series":
+        if args.action not in ("verify-series", "verify-release"):
             _require(args.workspace is not None, f"{args.action} requires --workspace")
 
         if args.action in (
@@ -1115,6 +1156,7 @@ def main(argv: list[str] | None = None) -> int:
             "inspect-part",
             "stage-tts",
             "package-series",
+            "release-series",
         ):
             _require(args.source_root is not None and args.source_pdf is not None,
                      f"{args.action} requires --source-root and --source-pdf")
@@ -1233,6 +1275,22 @@ def main(argv: list[str] | None = None) -> int:
                 outline_path=args.outline,
                 series_folder=args.series_folder,
             )
+        elif args.action == "release-series":
+            result = run_release_series(
+                source_root=args.source_root,
+                source_pdf=args.source_pdf,
+                workspace=args.workspace,
+                series_folder=args.series_folder,
+                domain=args.domain,
+                profile_file=args.profile_file,
+                outline_path=args.outline,
+                policy_path=args.policy_file,
+                scale=args.scale,
+            )
+        elif args.action == "verify-release":
+            folder = args.series_folder or args.workspace
+            _require(folder is not None, "verify-release requires --series-folder or --workspace")
+            result = run_verify_release(series_folder=folder)
         else:
             folder = args.series_folder or args.workspace
             _require(folder is not None, "verify-series requires --series-folder or --workspace")
@@ -1243,6 +1301,7 @@ def main(argv: list[str] | None = None) -> int:
         SeriesOrchestratorError,
         SeriesBridgeError,
         VideoContractError,
+        ReleaseGateError,
         LessonPlanError,
         SourceScanError,
         ProfileError,

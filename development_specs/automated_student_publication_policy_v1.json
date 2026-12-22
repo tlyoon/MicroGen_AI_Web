@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "policy_id": "MICROGEN_AUTOMATED_STUDENT_PUBLICATION_NO_HUMAN_REVIEW_V1",
+  "owner_authorized_date": "2026-12-22",
+  "scope": "all_slides_and_videos_via_lecture_release_gate",
+  "human_review_required": false,
+  "automated_gates": {
+    "require_zero_stale_workspace_stages": true,
+    "require_series_media_contract": true,
+    "require_pdf_raster_clearance": true,
+    "require_figure_legibility": true,
+    "require_latex_anchor_coverage": true,
+    "require_decoded_highlight_pixel_qa": true,
+    "require_decoded_audio_temporal_qa": true,
+    "min_audio_window_correlation": 0.78,
+    "max_audio_global_shift_samples": 1920,
+    "require_tts_fidelity_qa": true,
+    "min_tts_fidelity_percent": 99.0,
+    "max_tts_review_slides": 0,
+    "require_voice_consistency_qa_min_segments": 3,
+    "min_voice_similarity_percent": 95.0
+  }
+}
