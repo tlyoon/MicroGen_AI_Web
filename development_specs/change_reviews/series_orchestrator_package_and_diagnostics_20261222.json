@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "kind": "new_capability",
+  "summary": "Add fail-closed package-series CLI action to selenium_pipeline/series_orchestrator.py, detect storyboard-audit vs TTS/timeline drift in series status, and include offending segment/finding diagnostics when stage_tts_job blocks on technical-pronunciation risks.",
+  "independent_test": "tests/test_series_orchestrator.py",
+  "why_not_blocker_repair": "This extends the unified Blueprint v1/v2 series orchestrator with series packaging, drift visibility, and actionable TTS risk diagnostics; it does not alter recovery handlers or repair an automated engineering blocker.",
+  "protected_merge_required": true,
+  "paid_api_authorized": false,
+  "student_publication_authorized": false
+}

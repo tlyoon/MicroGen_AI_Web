@@ -204,8 +204,24 @@ def stage_tts_job(
     script=make_tts_script(storyboard)
     from .vendor_template_v2.script_tts_risk import analyze_script_text
     report=analyze_script_text(script)
-    if any(r["severity"]=="blocking" for r in report["findings"]):
-        raise SeriesBridgeError("Speech script has blocking technical-pronunciation risks")
+    blocking=[r for r in report["findings"] if r.get("severity")=="blocking"]
+    if blocking:
+        segments=storyboard["narration_segments"]
+        details=[]
+        for item in blocking[:5]:
+            slide_no=item.get("slide")
+            seg_label=(segments[slide_no-1]["segment_id"]
+                       if isinstance(slide_no,int) and 1<=slide_no<=len(segments)
+                       else f"slide {slide_no}")
+            details.append(
+                f"{seg_label} [{item.get('kind','unknown')}] {item.get('text','')!r}: "
+                f"{item.get('message','')}"
+            )
+        extra=f" (+{len(blocking)-5} more)" if len(blocking)>5 else ""
+        raise SeriesBridgeError(
+            "Speech script has blocking technical-pronunciation risks: "
+            + "; ".join(details) + extra
+        )
     destination.mkdir()
     try:
         (destination/"script.txt").write_text(script,encoding="utf-8")
