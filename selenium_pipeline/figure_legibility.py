@@ -27,6 +27,10 @@ DEFAULT_TALL_ASPECT_LIMIT = 0.75
 DEFAULT_MIN_TALL_HEIGHT_PX = 360
 DEFAULT_MIN_TALL_WIDTH_PX = 160
 DEFAULT_SMALL_HEIGHT_FRACTION = 0.30
+# Ultra-tall vertical multi-panel strips (e.g. Serway 11.5 Fig 11.12, 584x2176)
+# become unreadably narrow ribbons even at large height caps (0.72\textheight).
+DEFAULT_ULTRA_TALL_ASPECT_LIMIT = 0.35
+DEFAULT_MIN_ULTRA_TALL_HEIGHT_PX = 900
 DEFAULT_MIN_READABLE_FRAME_WIDTH = 0.18
 # Standard Beamer slide has about 0.72 units of text height per text width.
 # This is only a preflight estimate; full slide visual inspection still matters.
@@ -103,7 +107,13 @@ def _compressed_tall_figure(
     if not match:
         return None
     height_fraction = float(match.group(1))
-    if not (0 < height_fraction <= DEFAULT_SMALL_HEIGHT_FRACTION):
+    if not (0 < height_fraction <= 1.0):
+        return None
+    ultra_tall = (
+        aspect <= DEFAULT_ULTRA_TALL_ASPECT_LIMIT
+        and height_px >= DEFAULT_MIN_ULTRA_TALL_HEIGHT_PX
+    )
+    if not ultra_tall and height_fraction > DEFAULT_SMALL_HEIGHT_FRACTION:
         return None
     estimated_width = aspect * height_fraction * BEAMER_TEXT_HEIGHT_TO_WIDTH
     if estimated_width > DEFAULT_MIN_READABLE_FRAME_WIDTH:
