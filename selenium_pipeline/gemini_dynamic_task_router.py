@@ -70,14 +70,18 @@ def _scope(scope):
     return scope
 
 def read_task_default(stage,*,scope="primary",path=None):
-    task_policy(stage)
+    policy=task_policy(stage)
     slot=stage+"@"+_scope(scope)
     obj=_read_defaults(path or _defaults_path())["task_defaults"].get(slot)
     if not isinstance(obj,dict):
         return None
     if (obj.get("schema_version")!=1
             or obj.get("family") not in MODEL_TIERS
+            or MODEL_TIERS[obj["family"]]<policy["minimum_tier"]
             or obj.get("thinking_level") not in (*LEVELS,"not_required")
+            or (obj["thinking_level"] in LEVELS
+                and LEVELS.index(obj["thinking_level"])<
+                    LEVELS.index(policy["minimum_thinking"]))
             or obj.get("status")!="EXACT_UI_MODEL_AND_TASK_THINKING_VERIFIED"
             or obj.get("source_approval") is not False
             or obj.get("provider_send") is not False):

@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "kind": "new_capability",
+  "summary": "Default Selenium slides and narration stages to Neon High (4 Neon + High Thinking) with automatic stale medium-cache invalidation.",
+  "independent_test": "tests/test_selenium_neon_high_default_20261222.py",
+  "why_not_blocker_repair": "Owner-requested model policy update to default Selenium slides and narration generation to Neon High rather than repairing a runtime failure blocker."
+}

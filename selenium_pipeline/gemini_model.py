@@ -689,7 +689,7 @@ def select_owned_gemini_with_recovery(
         from .gemini_dynamic_task_router import (
             STAGES,find_dynamic_replacement,DynamicGeminiRouteError)
         new_ui_families=set(offered)-{"flash","flash-lite","pro"}
-        if active in STAGES and new_ui_families:
+        if active in STAGES and (new_ui_families or mode not in {"flash","flash-lite","pro"}):
             rows=[{"family":f,"label":opt.label,"disabled":bool(opt.disabled)}
                   for f,opt in _visible_model_options(driver)]
             # The currently selected model is sometimes OMITTED from the

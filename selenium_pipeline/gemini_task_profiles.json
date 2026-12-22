@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "2026-11-20",
+  "version": "2026-12-22",
   "profiles": {
     "figures": {
       "preferred": [
@@ -36,24 +36,24 @@
         "carbon"
       ],
       "minimum_tier": 2,
-      "preferred_thinking": "medium",
-      "minimum_thinking": "medium",
+      "preferred_thinking": "high",
+      "minimum_thinking": "high",
       "thinking_required": true,
       "allow_integrated_thinking": false,
       "allow_auto": false
     },
     "narration": {
       "preferred": [
-        "hydrogen",
         "neon",
+        "hydrogen",
         "flash",
         "pro",
         "argon",
         "carbon"
       ],
       "minimum_tier": 2,
-      "preferred_thinking": "medium",
-      "minimum_thinking": "medium",
+      "preferred_thinking": "high",
+      "minimum_thinking": "high",
       "thinking_required": true,
       "allow_integrated_thinking": false,
       "allow_auto": false

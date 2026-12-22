@@ -54,8 +54,42 @@ DEFAULT_SLIDE_MODEL = ACTIVE_LLM_MODEL
 DEFAULT_NARRATION_MODEL = ACTIVE_LLM_MODEL
 DEFAULT_PRO = "gemini-3.1-pro-preview"  # Explicit benchmark only, never default.
 DEFAULT_BROWSER_UI_MODE = os.getenv("MICROGEN_GEMINI_UI_MODE", "flash").strip().lower()
-if DEFAULT_BROWSER_UI_MODE not in {"flash", "pro", "hydrogen", "hydrogen-thinking"}:
-    raise ValueError("MICROGEN_GEMINI_UI_MODE must be a supported, UI-verified model family: flash, pro, hydrogen or hydrogen-thinking")
+if DEFAULT_BROWSER_UI_MODE not in {
+    "flash", "pro", "hydrogen", "hydrogen-thinking", "neon", "argon", "carbon"
+}:
+    raise ValueError(
+        "MICROGEN_GEMINI_UI_MODE must be a supported, UI-verified model family: "
+        "flash, pro, hydrogen, hydrogen-thinking, neon, argon or carbon"
+    )
+
+SELENIUM_STAGE_DEFAULT_UI_MODES = {
+    "slides": "neon",
+    "narration": "neon",
+}
+
+
+def selenium_stage_browser_ui_mode(
+    stage: str | None,
+    *,
+    requested_mode: str = DEFAULT_BROWSER_UI_MODE,
+    communication_mode: str | None = None,
+) -> str:
+    """Resolve the Selenium browser model family for a pipeline stage.
+
+    When running in Selenium mode without an explicit non-default override,
+    both ``slides`` and ``narration`` default to ``neon`` (paired with High
+    Thinking in ``gemini_task_profiles.json``).
+    """
+    mode = (requested_mode or DEFAULT_BROWSER_UI_MODE).strip().lower()
+    comm = (
+        communication_mode
+        if communication_mode is not None
+        else os.getenv("MICROGEN_COMMUNICATION_MODE", "selenium")
+    ).strip().lower()
+    active = (stage or "").strip().lower()
+    if comm == "selenium" and mode == "flash" and active in SELENIUM_STAGE_DEFAULT_UI_MODES:
+        return SELENIUM_STAGE_DEFAULT_UI_MODES[active]
+    return mode
 
 STAGES = ("figures", "slides", "narration", "script_qa", "tts", "tts_qa", "video")
 CHROME_STAGES = {"figures", "slides", "narration"}
@@ -707,8 +741,11 @@ def _execute_unlocked(s: Settings) -> Path:
         s.chrome_port = actual_port
         from .gemini_model import ensure_mode
         os.environ["MICROGEN_ACTIVE_GENERATION_STAGE"] = first_browser_stage
+        first_ui_mode = selenium_stage_browser_ui_mode(
+            first_browser_stage, requested_mode=DEFAULT_BROWSER_UI_MODE)
+        os.environ["MICROGEN_GEMINI_UI_MODE"] = first_ui_mode
         picked = ensure_mode(
-            s.chrome_port, DEFAULT_BROWSER_UI_MODE, stage=first_browser_stage)
+            s.chrome_port, first_ui_mode, stage=first_browser_stage)
         print(f"[microgen] verified Gemini mode for {first_browser_stage}: {picked}")
     prepare(source, folder)
     # A complete Selenium narration saved before a later lint/transport failure
@@ -882,9 +919,12 @@ def _execute_unlocked(s: Settings) -> Path:
             if _needs_browser(stage) and not (stage == "figures" and v3_figures_only):
                 from .gemini_model import ensure_mode
                 os.environ["MICROGEN_ACTIVE_GENERATION_STAGE"] = stage
-                picked=ensure_mode(s.chrome_port,DEFAULT_BROWSER_UI_MODE,stage=stage)
+                stage_ui_mode = selenium_stage_browser_ui_mode(
+                    stage, requested_mode=DEFAULT_BROWSER_UI_MODE)
+                os.environ["MICROGEN_GEMINI_UI_MODE"] = stage_ui_mode
+                picked=ensure_mode(s.chrome_port,stage_ui_mode,stage=stage)
                 env["MICROGEN_GEMINI_UI_MODE"]=os.getenv(
-                    "MICROGEN_GEMINI_UI_MODE",DEFAULT_BROWSER_UI_MODE)
+                    "MICROGEN_GEMINI_UI_MODE",stage_ui_mode)
                 env["MICROGEN_LLM_MODEL"]=os.getenv(
                     "MICROGEN_LLM_MODEL",ACTIVE_LLM_MODEL)
                 # ensure_mode may select a verified *new* stage-specific
