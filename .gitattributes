@@ -2,6 +2,8 @@
 selenium_pipeline/vendor_template_v2/** -whitespace
 
 # Original source-pinned catalog/tests must never undergo Windows CRLF conversion.
+AGENTS.md -text
+docs/MicroGen_Universal_Verified_Code_Integration_and_Continuation_Contract_20261204.md -text
 development_specs/* -text
 development_specs/specs/*.py -text
 development_specs/yoga6_dev/** -text

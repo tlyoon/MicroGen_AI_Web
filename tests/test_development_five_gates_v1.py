@@ -390,3 +390,96 @@ class LocalRemoteSelectionTests(unittest.TestCase):
             with patch.object(gate,"load_contract"):
                 with self.assertRaisesRegex(gate.ContinuityHold,"MAIN_SHA_NOT_VERIFIED"):
                     gate.live_main(root,main_provider=lambda:"not-a-sha")
+
+
+class WindowsContractCrlfCompatibilityTests(unittest.TestCase):
+    @staticmethod
+    def _git(repo, *args):
+        return subprocess.run(
+            ["git", "-C", str(repo), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    def _init_contract_repo(self, root):
+        self._git(root, "init")
+        self._git(root, "config", "user.name", "MicroGen Test")
+        self._git(root, "config", "user.email", "test@example.invalid")
+        self._git(root, "config", "core.autocrlf", "false")
+        blobs = {}
+        for name in gate.CONTRACT_PATHS:
+            p = root / name
+            p.parent.mkdir(parents=True, exist_ok=True)
+            data = (
+                f"# Universal contract {name}\n"
+                f"line two verified bytes for {name} 1234567890\n"
+            ).encode("utf-8")
+            p.write_bytes(data)
+            blobs[name] = data
+        self._git(root, "add", ".")
+        self._git(root, "commit", "-m", "Add canonical LF contract files")
+        head = self._git(root, "rev-parse", "HEAD")
+        return head, blobs
+
+    def test_clean_exact_head_crlf_checkout_verifies_canonical_blob_and_rejects_tamper(self):
+        attrs = (ROOT / ".gitattributes").read_text(encoding="utf-8")
+        self.assertIn("AGENTS.md -text", attrs)
+        self.assertIn(
+            "docs/MicroGen_Universal_Verified_Code_Integration_and_Continuation_Contract_20261204.md -text",
+            attrs,
+        )
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            head, blobs = self._init_contract_repo(root)
+            # Simulate a genuine core.autocrlf=true Windows checkout (LF blob in Git, CRLF on disk, clean index)
+            self._git(root, "config", "core.autocrlf", "true")
+            self._git(root, "config", "core.eol", "crlf")
+            agents_path = root / "AGENTS.md"
+            doc_rel = "docs/MicroGen_Universal_Verified_Code_Integration_and_Continuation_Contract_20261204.md"
+            doc_path = root / doc_rel
+            crlf_agents = blobs["AGENTS.md"].replace(b"\n", b"\r\n")
+            crlf_doc = blobs[doc_rel].replace(b"\n", b"\r\n")
+            agents_path.unlink()
+            doc_path.unlink()
+            self._git(root, "checkout", "--", "AGENTS.md", doc_rel)
+            self.assertEqual(agents_path.read_bytes(), crlf_agents)
+            self.assertEqual(doc_path.read_bytes(), crlf_doc)
+            self.assertEqual(self._git(root, "status", "--porcelain=v1", "--untracked-files=all"), "")
+
+            with patch.object(gate, "load_contract"):
+                proof = gate.compare_contract(root, head)
+                self.assertEqual(proof["status"], "LATEST_CONTRACT_VERIFIED")
+                # Must preserve canonical LF Git blob digest and never rewrite the worktree file
+                import hashlib
+                self.assertEqual(proof["hashes"]["AGENTS.md"], hashlib.sha256(blobs["AGENTS.md"]).hexdigest())
+                self.assertEqual(agents_path.read_bytes(), crlf_agents)
+
+                # Negative 1: wrong HEAD must fail closed
+                with self.assertRaisesRegex(gate.ContinuityHold, "STALE_CONTRACT_AGENTS.md"):
+                    gate.compare_contract(root, A, read_blob=lambda n: blobs[n])
+
+                # Negative 2: untracked file (dirty worktree) must fail closed
+                stray = root / "untracked.tmp"
+                stray.write_text("dirty", encoding="utf-8")
+                try:
+                    with self.assertRaisesRegex(gate.ContinuityHold, "STALE_CONTRACT_AGENTS.md"):
+                        gate.compare_contract(root, head)
+                finally:
+                    stray.unlink()
+
+                # Negative 3: UTF-8 BOM must fail closed
+                agents_path.write_bytes(b"\xef\xbb\xbf" + crlf_agents)
+                with self.assertRaisesRegex(gate.ContinuityHold, "STALE_CONTRACT_AGENTS.md"):
+                    gate.compare_contract(root, head)
+
+                # Negative 4: stray lone CR must fail closed
+                agents_path.write_bytes(crlf_agents.replace(b"line two", b"line\rtwo"))
+                with self.assertRaisesRegex(gate.ContinuityHold, "STALE_CONTRACT_AGENTS.md"):
+                    gate.compare_contract(root, head)
+
+                # Negative 5: modified text must fail closed
+                agents_path.write_bytes(crlf_agents + b"tampered\r\n")
+                with self.assertRaisesRegex(gate.ContinuityHold, "STALE_CONTRACT_AGENTS.md"):
+                    gate.compare_contract(root, head)

@@ -3390,6 +3390,20 @@
       "environment": "Windows child inherits tick kill-on-close Job despite nonblocking handle detach. Real native nested-job fixture proves guardian survives short tick/job exit while retaining the author's enclosing containment.",
       "retry_policy": "Intent before start; query-only duplicate handle, actual process binding and guardian-outside-tick proof before resume. Unknown start never replays. Unsafe enclosing job: exact owner-composition hold, no Scheduler/ACL/credential/model change.",
       "enabled": true
+    },
+    {
+      "id": "FIVE_GATES_WINDOWS_CRLF_CONTRACT_CHECKOUT_20261222",
+      "match_type": "global_checkpoint_handoff",
+      "signature": "STALE_CONTRACT_AGENTS_MD_WINDOWS_CRLF_CHECKOUT",
+      "mechanism": "ALLOW_CLEAN_EXACT_HEAD_PURE_CRLF_CONTRACT_CHECKOUT_AND_PIN_GITATTRIBUTES",
+      "classification": "WINDOWS_AUTOCRLF_CONTRACT_BYTES_FALSE_STALE_HOLD",
+      "handler": "NORMAL_V71_PROJECT_WIDE_OBSERVABLE_SUPERVISOR",
+      "preconditions": "Clean git status, exact HEAD matching protected main SHA, pure LF-to-CRLF difference only (no BOM, no stray CR, no content change), and -text pins in .gitattributes.",
+      "verification_test": "tests/test_development_five_gates_v1.py::WindowsContractCrlfCompatibilityTests::test_clean_exact_head_crlf_checkout_verifies_canonical_blob_and_rejects_tamper",
+      "last_verified_date": "2026-12-22",
+      "environment": "Windows clean checkout with core.autocrlf=true on main 5105aca/a080084 where development_session_bootstrap_v2 raised STALE_CONTRACT_AGENTS.md.",
+      "retry_policy": "Hash canonical Git blob; never rewrite worktree; fail closed on dirty tree, untracked files, wrong HEAD, BOM, stray CR, or any modified byte.",
+      "enabled": true
     }
   ]
 }

@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Pin AGENTS.md and the universal contract doc as -text in .gitattributes and allow clean exact-HEAD pure LF-to-CRLF Windows checkouts in development_five_gates_v1.compare_contract without mutating worktree files or weakening content, BOM, mixed-EOL, HEAD, or clean-tree checks.",
+  "independent_test": "tests/test_development_five_gates_v1.py",
+  "protected_merge_required": true,
+  "paid_api_authorized": false,
+  "student_publication_authorized": false
+}
