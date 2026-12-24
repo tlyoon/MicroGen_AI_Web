@@ -44,7 +44,41 @@ def _expected(storyboard: dict) -> dict[str, int]:
     return expected
 
 
-def extract_element_geometry(pdf_path: str | Path, storyboard: dict) -> dict:
+def project_subregion_rect(
+    parent_rect_pt: list[float] | tuple[float, float, float, float],
+    norm_box: list[float] | tuple[float, float, float, float],
+) -> list[float]:
+    """Project a normalized [x0, y0, x1, y1] subregion box into a parent PDF rectangle.
+
+    Coordinates are top-down normalized fractions within the parent element's
+    rendered PDF bounding box (0 <= x0 < x1 <= 1, 0 <= y0 < y1 <= 1).
+    """
+    if not (isinstance(parent_rect_pt, (list, tuple)) and len(parent_rect_pt) == 4):
+        raise ElementGeometryError("Invalid parent rectangle for subregion projection")
+    if not (isinstance(norm_box, (list, tuple)) and len(norm_box) == 4):
+        raise ElementGeometryError("Subregion normalized box must have 4 coordinates [x0, y0, x1, y1]")
+    px0, py0, px1, py1 = (float(v) for v in parent_rect_pt)
+    nx0, ny0, nx1, ny1 = (float(v) for v in norm_box)
+    if not all(math.isfinite(v) for v in (px0, py0, px1, py1, nx0, ny0, nx1, ny1)):
+        raise ElementGeometryError("Non-finite coordinates in subregion projection")
+    if not (0.0 <= nx0 < nx1 <= 1.0 and 0.0 <= ny0 < ny1 <= 1.0):
+        raise ElementGeometryError("Subregion normalized coordinates must satisfy 0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1")
+    pw, ph = px1 - px0, py1 - py0
+    if pw <= 0 or ph <= 0:
+        raise ElementGeometryError("Parent rectangle has non-positive dimensions")
+    rx0, ry0 = px0 + nx0 * pw, py0 + ny0 * ph
+    rx1, ry1 = px0 + nx1 * pw, py0 + ny1 * ph
+    if (rx1 - rx0) < 1.0 or (ry1 - ry0) < 1.0:
+        raise ElementGeometryError("Projected subregion rectangle is smaller than 1 pt")
+    return [round(rx0, 3), round(ry0, 3), round(rx1, 3), round(ry1, 3)]
+
+
+def extract_element_geometry(
+    pdf_path: str | Path,
+    storyboard: dict,
+    *,
+    subregions: dict[str, dict] | None = None,
+) -> dict:
     r"""Extract one verified rendered region for each stable semantic element ID.
 
     Beamer must define \MGElement{id}{TeX} with a hidden URI hyperlink.
@@ -142,6 +176,37 @@ def extract_element_geometry(pdf_path: str | Path, storyboard: dict) -> dict:
                                   round(r.x1/rect.width, 7),
                                   round(r.y1/rect.height, 7)],
                 }
+    if subregions:
+        if not isinstance(subregions, dict):
+            raise ElementGeometryError("subregions must be a mapping of element_id -> subregion spec")
+        page_dims = {p["page_index"]: (p["width_pt"], p["height_pt"]) for p in page_sizes}
+        for sub_id, spec in subregions.items():
+            if sub_id not in expected:
+                raise ElementGeometryError(f"Unknown subregion element_id not in storyboard: {sub_id}")
+            if sub_id in actual:
+                raise ElementGeometryError(f"Subregion {sub_id} duplicates an existing PDF link marker")
+            if not isinstance(spec, dict):
+                raise ElementGeometryError(f"Invalid subregion spec for {sub_id}")
+            parent_id = spec.get("parent_element_id")
+            if not isinstance(parent_id, str) or parent_id not in actual:
+                raise ElementGeometryError(f"Subregion {sub_id} references missing parent element: {parent_id!r}")
+            parent = actual[parent_id]
+            if parent["page_index"] != expected[sub_id]:
+                raise ElementGeometryError(f"Subregion {sub_id} parent is on a different slide page")
+            sub_rect = project_subregion_rect(parent["rect_pt"], spec.get("rect_norm_in_parent"))
+            pw, ph = page_dims[parent["page_index"]]
+            actual[sub_id] = {
+                "element_id": sub_id,
+                "slide_id": parent["slide_id"],
+                "page_index": parent["page_index"],
+                "rect_pt": sub_rect,
+                "rect_norm": [
+                    round(sub_rect[0] / pw, 7),
+                    round(sub_rect[1] / ph, 7),
+                    round(sub_rect[2] / pw, 7),
+                    round(sub_rect[3] / ph, 7),
+                ],
+            }
     missing = sorted(set(expected).difference(actual))
     if missing:
         raise ElementGeometryError(f"Missing PDF element markers: {missing}")
@@ -196,7 +261,19 @@ def strip_instrumentation_links(pdf_path: str | Path, destination: str | Path,
                 new = rebuilt.new_page(width=page.rect.width, height=page.rect.height)
                 new.show_pdf_page(new.rect, original, index)
             if total != len(geometry["elements"]):
-                raise ElementGeometryError("Measured anchor count changed before cleaning")
+                els = geometry["elements"]
+                contained = 0
+                for i, child in enumerate(els):
+                    cx0, cy0, cx1, cy1 = child["rect_pt"]
+                    if any(
+                        j != i and p["page_index"] == child["page_index"]
+                        and p["rect_pt"][0] <= cx0 and p["rect_pt"][1] <= cy0
+                        and p["rect_pt"][2] >= cx1 and p["rect_pt"][3] >= cy1
+                        for j, p in enumerate(els)
+                    ):
+                        contained += 1
+                if not (total > 0 and total <= len(els) and len(els) - total <= contained):
+                    raise ElementGeometryError("Measured anchor count changed before cleaning")
             rebuilt.save(tmp, garbage=4, deflate=True)
 
         with pymupdf.open(src) as original, pymupdf.open(tmp) as clean:

@@ -51,7 +51,7 @@ DEFAULT_HYBRID_POLICY_PATH = (
 _EXPECTED_HYBRID_ONLY_OVERRIDES = {
     "item_1_beamer_preamble_and_aspect_ratio": "hybrid_only_16_9_mgelement_preamble",
     "item_2_output_container_format": "hybrid_only_storyboard_json_and_mgelement_beamer_tex",
-    "item_5_narration_granularity": "hybrid_only_1_to_3_mgelement_segments_per_slide",
+    "item_5_narration_granularity": "hybrid_only_atomic_mgelement_segments_per_slide",
     "item_6_figure_wrapper_syntax": "hybrid_only_mgelement_includegraphics_no_floating_figure",
 }
 
@@ -167,6 +167,26 @@ def load_hybrid_mode_policy(
     _require(
         isinstance(overrides, dict) and overrides == _EXPECTED_HYBRID_ONLY_OVERRIDES,
         "Hybrid policy hybrid_only_overrides must enforce Hybrid-only rules for items 1, 2, 5, and 6",
+    )
+
+    hp = raw.get("highlight_precision_policy")
+    _require(isinstance(hp, dict), "Hybrid policy missing highlight_precision_policy")
+    _require(
+        type(hp.get("target_segments_per_content_slide_min")) is int
+        and type(hp.get("target_segments_per_content_slide_max")) is int
+        and 2 <= hp["target_segments_per_content_slide_min"] <= hp["target_segments_per_content_slide_max"] <= 12
+        and type(hp.get("max_recommended_segment_duration_s")) in (int, float)
+        and 5 <= hp["max_recommended_segment_duration_s"] <= 40
+        and type(hp.get("min_vertical_gap_between_stacked_elements_pt")) in (int, float)
+        and hp["min_vertical_gap_between_stacked_elements_pt"] >= 4.0
+        and type(hp.get("same_slide_inter_segment_pause_ms")) is int
+        and 0 <= hp["same_slide_inter_segment_pause_ms"] <= 50
+        and type(hp.get("slide_transition_pause_ms")) is int
+        and 80 <= hp["slide_transition_pause_ms"] <= 500
+        and type(hp.get("max_seek_keyframe_interval_s")) in (int, float)
+        and 0.5 <= hp["max_seek_keyframe_interval_s"] <= 5.0
+        and hp.get("support_figure_subregion_spotlights") is True,
+        "Hybrid policy highlight_precision_policy bounds are invalid",
     )
 
     prompts = raw.get("prompt_contracts")
@@ -331,6 +351,7 @@ def render_reconciled_slides_prompt_rules(
         "  \\definecolor{lightblue}{RGB}{173,216,230}",
         "  \\setbeamercolor{frametitle}{bg=lightblue, fg=black}",
         "  \\setbeamertemplate{footline}{}",
+        "  \\setbeamertemplate{navigation symbols}{}",
         "  \\usepackage{amsmath}",
         "  \\usepackage{amssymb}",
         "  \\usepackage{amsfonts}",
@@ -339,9 +360,19 @@ def render_reconciled_slides_prompt_rules(
         "  \\usepackage{hyperref}",
         "  \\hypersetup{pdfborder={0 0 0}, hidelinks}",
         "  \\newcommand{\\MGElement}[2]{\\href{microgen-element:#1}{#2}}",
+        "  \\newsavebox{\\MGFigBox}",
+        "  \\makeatletter",
+        "  \\newcommand{\\MGFigureWithRegions}[2]{\\savebox{\\MGFigBox}{#1}\\setlength{\\unitlength}{1pt}%"
+        "\\begin{picture}(\\strip@pt\\wd\\MGFigBox,\\strip@pt\\ht\\MGFigBox)\\put(0,0){\\usebox{\\MGFigBox}}#2\\end{picture}}",
+        "  \\newcommand{\\MGSubRegion}[5]{\\put(\\strip@pt\\dimexpr#2\\wd\\MGFigBox\\relax,\\strip@pt\\dimexpr#3\\ht\\MGFigBox\\relax)%"
+        "{\\href{microgen-element:#1}{\\rule{0pt}{\\dimexpr#5\\ht\\MGFigBox\\relax}\\hspace*{\\dimexpr#4\\wd\\MGFigBox\\relax}}}}",
+        "  \\makeatother",
         "- Every visible semantic element in the approved storyboard MUST be wrapped in its exact",
-        "  unique \\MGElement{stable.element.id}{...} hyperlink anchor so downstream highlight",
+        "  unique \\MGElement{stable.element.id}{...} (or \\MGSubRegion{stable.element.id}{x}{y}{w}{h}",
+        "  inside \\MGFigureWithRegions for multi-panel figures and tables) so downstream highlight",
         "  geometry and student PDF scrubbing work deterministically.",
+        "- Leave at least 0.6em (~6 pt) vertical spacing (e.g. \\vspace{0.6em}) between stacked",
+        "  \\MGElement minipages so amber highlight outlines never collide with adjacent headings.",
     ])
 
     hybrid_item_6 = "\n".join([
@@ -354,6 +385,9 @@ def render_reconciled_slides_prompt_rules(
         "  \\begin{center}",
         "  \\MGElement{stable.element.id}{\\includegraphics[CHOSEN_OPTION,keepaspectratio]{figures/filename.png}}",
         "  \\end{center}",
+        "- For composite figures or multi-geometry tables (such as Table 10.2) where the narrator",
+        "  walks through distinct panels or rows in sequence, use \\MGFigureWithRegions{...}{\\MGSubRegion{...}...}",
+        "  so each panel/sub-diagram receives its own spotlight box as it is explained.",
         "- Choose CHOSEN_OPTION from the v23 bounded-box sizing heuristics below; never omit",
         "  keepaspectratio, never use raw scale=..., and never use unconstrained width-only or",
         "  height-only sizing.",
@@ -443,13 +477,19 @@ def render_reconciled_narration_prompt_rules(
         )
 
     hybrid_items_2_5_and_length = "\n".join([
-        "HYBRID-ONLY ITEMS 2 & 5 + VIDEO LENGTH BUDGET (~10 MINUTES MAX):",
+        "HYBRID-ONLY ITEMS 2 & 5 + ATOMIC HIGHLIGHT GRANULARITY + VIDEO LENGTH BUDGET (~10 MINUTES MAX):",
         "- Follow Hybrid Mode ONLY for output container format and narration granularity",
         "  (do NOT use Selenium v10's raw '**Slide N [.. sec]:' text format or 1-block-per-slide lock).",
         "- Author narration inside storyboard JSON narration_segments[], where each segment maps",
-        "  to one slide_id and one or more visible \\MGElement element_ids on that slide.",
-        "- Use 1-3 focused \\MGElement-linked narration segments per content slide (ordered strictly",
-        "  by slide) so synchronized golden-box highlights track the spoken explanation.",
+        "  to one slide_id and one or more visible \\MGElement or \\MGSubRegion element_ids on that slide.",
+        "- ATOMIC STEP-LEVEL HIGHLIGHTING (PRECISE READER GUIDANCE): use 2-6 focused \\MGElement-linked",
+        "  narration segments per content/outline/summary/review slide (typically 8-25 seconds and 1-2",
+        "  spoken sentences per segment; use 1 segment only on the Part 1 Title Slide).",
+        "- Wrap each individual bullet, each numbered derivation equation, each review question, and",
+        "  each distinct panel/row of a multi-part figure or table (via \\MGSubRegion) as its own",
+        "  anchored element so the amber highlight steps precisely down the slide with the voice.",
+        "- Do NOT wrap a full 4-bullet list or multi-equation derivation in one static 40-60 second",
+        "  block when it can be stepped cleanly element by element.",
         "- Downstream stage-tts deterministically converts storyboard narration_segments[] into",
         "  script.txt for TTS synthesis; never write raw '**Slide N:' headers inside spoken_text.",
         f"- Maximum video duration per part is approximately 10 minutes ({max_dur} seconds hard",
@@ -515,7 +555,7 @@ def render_hybrid_prompt_contract_guidance(
         "- Binding Hybrid-only overrides (do NOT apply conflicting Selenium rules for these 4 items):",
         "  * Item 1: 16:9 Beamer preamble with hyperref + \\MGElement{stable.element.id}{...}.",
         "  * Item 2: Hybrid container pipeline (JSON storyboard -> ASCII .tex -> deterministic script.txt).",
-        "  * Item 5: 1-3 focused \\MGElement-linked narration segments per content slide.",
+        "  * Item 5: atomic step-level \\MGElement / \\MGSubRegion narration segments (2-6 per content slide, ~8-25s each).",
         "  * Item 6: \\MGElement{element_id}{\\includegraphics[width=...,height=...,keepaspectratio]{figures/...}} "
         "(never floating \\begin{figure} and never \\IfFileExists).",
         "- Standalone physics lecture voice is mandatory: NEVER refer to 'the textbook', "
@@ -565,3 +605,73 @@ def audit_natural_lecture_transitions(text: str) -> list[dict[str, str]]:
                 "matched": match.group(0),
             })
     return findings
+
+
+def audit_highlight_granularity(
+    storyboard: dict[str, Any],
+    geometry: dict[str, Any] | None = None,
+    *,
+    max_segment_duration_s: float = 30.0,
+    max_box_area_fraction: float = 0.40,
+) -> dict[str, Any]:
+    """Measure highlight visual-guidance precision across slides and segments.
+
+    Flags coarse segments that keep a large static highlight box frozen for too
+    long (e.g. an entire multi-bullet slide wrapped as one 45-second element).
+    """
+    slides = storyboard.get("slides") or []
+    segments = storyboard.get("narration_segments") or []
+    _require(isinstance(slides, list) and bool(slides), "Storyboard missing slides")
+    _require(isinstance(segments, list) and bool(segments), "Storyboard missing narration_segments")
+
+    by_slide: dict[str, list[dict[str, Any]]] = {}
+    for seg in segments:
+        by_slide.setdefault(seg["slide_id"], []).append(seg)
+
+    geo_by_id: dict[str, dict[str, Any]] = {}
+    if isinstance(geometry, dict):
+        for el in geometry.get("elements") or []:
+            if isinstance(el, dict) and "element_id" in el:
+                geo_by_id[el["element_id"]] = el
+
+    single_element_content_slides: list[str] = []
+    coarse_segments: list[dict[str, Any]] = []
+    content_seg_counts: list[int] = []
+
+    for idx, slide in enumerate(slides):
+        sid = slide["slide_id"]
+        slide_segs = by_slide.get(sid, [])
+        is_title_slide = idx == 0 and "continuation" not in str(slide.get("title", "")).lower()
+        if not is_title_slide:
+            content_seg_counts.append(len(slide_segs))
+            if len(slide_segs) == 1:
+                dur = float(slide_segs[0].get("estimated_duration_s", 0.0))
+                if dur > max_segment_duration_s:
+                    single_element_content_slides.append(sid)
+
+        for seg in slide_segs:
+            dur = float(seg.get("estimated_duration_s", 0.0))
+            area_frac = 0.0
+            for eid in seg.get("element_ids") or []:
+                info = geo_by_id.get(eid)
+                if info and isinstance(info.get("rect_norm"), list) and len(info["rect_norm"]) == 4:
+                    x0, y0, x1, y1 = info["rect_norm"]
+                    area_frac += max(0.0, (x1 - x0) * (y1 - y0))
+            if dur > max_segment_duration_s or (geo_by_id and area_frac > max_box_area_fraction and dur > 20.0):
+                coarse_segments.append({
+                    "segment_id": seg["segment_id"],
+                    "slide_id": sid,
+                    "estimated_duration_s": round(dur, 2),
+                    "area_fraction": round(area_frac, 4),
+                })
+
+    avg_content_segs = (
+        round(sum(content_seg_counts) / len(content_seg_counts), 2)
+        if content_seg_counts else 0.0
+    )
+    return {
+        "status": "PRECISE_ATOMIC_HIGHLIGHTING" if not coarse_segments and not single_element_content_slides else "COARSE_HIGHLIGHT_ADVISORY",
+        "avg_segments_per_content_slide": avg_content_segs,
+        "single_element_content_slides": single_element_content_slides,
+        "coarse_segments": coarse_segments,
+    }

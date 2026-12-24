@@ -23,8 +23,40 @@ from .pdf_element_geometry import URI_PREFIX
 from .storyboard_gate import canonical_sha256
 
 
+MAX_SEEK_KEYFRAME_INTERVAL_S = 2.0
+
+
 class HighlightVideoError(ValueError):
     """Highlight media does not match validated upstream inputs."""
+
+
+def _expand_seekable_intervals(
+    intervals: list[dict], *, max_interval_s: float = MAX_SEEK_KEYFRAME_INTERVAL_S,
+) -> list[dict]:
+    """Subdivide long static intervals into <= max_interval_s slices for instant seeking.
+
+    Preserves exact transition timestamps (sum of slices equals exact interval duration)
+    so WAV-derived highlight boundaries stay millisecond-accurate while players seeking
+    to arbitrary timestamps never snap to a distant unhighlighted pause frame.
+    """
+    if not (math.isfinite(max_interval_s) and 0.25 <= max_interval_s <= 10.0):
+        raise HighlightVideoError("Invalid max_seek_keyframe_interval_s")
+    expanded: list[dict] = []
+    for row in intervals:
+        total = float(row["duration_s"])
+        if total <= max_interval_s:
+            expanded.append(row)
+            continue
+        chunks = math.ceil(total / max_interval_s)
+        base_dur = round(total / chunks, 6)
+        consumed = 0.0
+        for idx in range(chunks):
+            dur = round(total - consumed, 6) if idx == chunks - 1 else base_dur
+            if dur <= 0:
+                continue
+            consumed += dur
+            expanded.append({**row, "duration_s": dur})
+    return expanded
 
 
 def sha256_file(path: Path) -> str:
@@ -121,6 +153,7 @@ def compose_highlight_preview(
     geometry: dict, timeline: dict, wav_file: str | Path,
     workspace: str | Path, output_mp4: str | Path, scale: float=2.0,
     encoder: str | None=None,
+    max_seek_keyframe_interval_s: float=MAX_SEEK_KEYFRAME_INTERVAL_S,
 ) -> dict:
     """Create a static-slide VFR MP4 with highlight switches at WAV frame times.
 
@@ -193,20 +226,27 @@ def compose_highlight_preview(
         durations.append({"file":bases[events[-1]["slide_id"]],
                           "duration_s":(audio_ms-cursor)/1000,
                           "slide_id":events[-1]["slide_id"],"highlight":False})
+    seekable_slices=_expand_seekable_intervals(
+        durations, max_interval_s=max_seek_keyframe_interval_s,
+    )
     manifest=work/"frames.ffconcat"
     # All filenames are internally generated ASCII safe paths.
     with manifest.open("x",encoding="ascii",newline="\n") as f:
         f.write("ffconcat version 1.0\n")
-        for event in durations:
+        for event in seekable_slices:
             f.write(f"file '{event['file']}'\n")
             f.write(f"duration {event['duration_s']:.6f}\n")
-        f.write(f"file '{durations[-1]['file']}'\n")
+        f.write(f"file '{seekable_slices[-1]['file']}'\n")
     tmp=work/"encoded_candidate.mp4"
     exe=encoder or ffmpeg_path()
     cmd=[exe,"-hide_banner","-loglevel","error",
          "-f","concat","-safe","0","-i",str(manifest),
          "-i",str(wav),"-map","0:v:0","-map","1:a:0",
          "-c:v","libx264","-preset","veryfast","-crf","22",
+         # Force every <=2s static slice and highlight transition frame to be an
+         # IDR keyframe so scrubbing in browsers, Google Drive, VLC, and FFmpeg
+         # always lands on the active highlight instead of a distant pause frame.
+         "-g","1","-keyint_min","1",
          # Beamer page point dimensions are often fractional: rendering at
          # valid scales can yield odd pixel width/height (e.g. 681x383).
          # H.264 yuv420p requires both dimensions divisible by two. Pad by
@@ -233,6 +273,7 @@ def compose_highlight_preview(
         "audio_duration_s":round(wav_length,6),
         "highlight_segments":len(events),
         "encoded_transition_qa":transition_qa,
+        "max_seek_keyframe_interval_s":max_seek_keyframe_interval_s,
         "base_and_highlight_intervals":durations,
         "unverified":["actual_tts_word_fidelity","domain_scientific_correctness",
                       "all_composite_figure_panels","final_production_lecture_acceptance"],

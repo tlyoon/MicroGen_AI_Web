@@ -50,9 +50,12 @@ def test_default_hybrid_policy_loads_and_pins_prompts_length_and_overrides():
     assert policy["hybrid_only_overrides"] == {
         "item_1_beamer_preamble_and_aspect_ratio": "hybrid_only_16_9_mgelement_preamble",
         "item_2_output_container_format": "hybrid_only_storyboard_json_and_mgelement_beamer_tex",
-        "item_5_narration_granularity": "hybrid_only_1_to_3_mgelement_segments_per_slide",
+        "item_5_narration_granularity": "hybrid_only_atomic_mgelement_segments_per_slide",
         "item_6_figure_wrapper_syntax": "hybrid_only_mgelement_includegraphics_no_floating_figure",
     }
+    assert policy["highlight_precision_policy"]["max_seek_keyframe_interval_s"] == 2.0
+    assert policy["highlight_precision_policy"]["same_slide_inter_segment_pause_ms"] == 0
+    assert policy["highlight_precision_policy"]["support_figure_subregion_spotlights"] is True
     resolved = policy["resolved_prompts"]
     assert resolved["slides_prompt_path"].endswith("gen_slides_prompt_v23.txt")
     assert resolved["narration_prompt_path"].endswith("gen_script_prompt_v10.txt")
@@ -104,7 +107,8 @@ def test_rendered_hybrid_guidance_merges_v23_and_v10_while_enforcing_hybrid_only
     # Hybrid-only Items 1, 2, 5, 6 MUST be present
     assert r"\documentclass[aspectratio=169,10.5pt]{beamer}" in guidance_p1
     assert r"\MGElement{stable.element.id}" in guidance_p1
-    assert "1-3 focused" in guidance_p1
+    assert r"\MGSubRegion" in guidance_p1
+    assert "2-6 focused" in guidance_p1
     assert "NEVER use \\begin{figure}...\\end{figure}" in guidance_p1
 
     # Reconciled Selenium v23 & v10 pedagogy/figure/speech sections MUST be merged in

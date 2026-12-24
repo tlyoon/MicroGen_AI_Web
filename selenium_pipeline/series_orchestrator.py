@@ -697,6 +697,7 @@ def run_accept_wavs(
     storyboard_path: Path | None = None,
     tts_folder: Path | None = None,
     pause_after_ms: int = 150,
+    same_slide_pause_ms: int = 0,
 ) -> dict[str, Any]:
     """Validate and adapt generated PCM WAV outputs into a segment manifest JSON."""
     _validate_part_id(part_id)
@@ -712,7 +713,12 @@ def run_accept_wavs(
     )
     storyboard = _read_json(board_path)
     _require(storyboard.get("part_id") == part_id, f"Storyboard part_id does not match {part_id}")
-    wav_manifest = accept_legacy_tts_batch(tts_dir, storyboard, pause_after_ms=pause_after_ms)
+    wav_manifest = accept_legacy_tts_batch(
+        tts_dir,
+        storyboard,
+        pause_after_ms=pause_after_ms,
+        same_slide_pause_ms=same_slide_pause_ms,
+    )
     pdir.mkdir(parents=True, exist_ok=True)
     wav_manifest_path = pdir / "wav_manifest.json"
     _write_json_new(wav_manifest_path, wav_manifest)
@@ -1144,7 +1150,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--storyboard", type=Path, help="Authored storyboard JSON")
     parser.add_argument("--review-receipt", type=Path, help="Explicit storyboard reviewer receipt JSON")
     parser.add_argument("--tts-folder", type=Path, help="TTS job directory (defaults to workspace/parts/<part>/tts_job)")
-    parser.add_argument("--pause-after-ms", type=int, default=150, help="Inter-segment silence in milliseconds")
+    parser.add_argument("--pause-after-ms", type=int, default=150, help="Slide-transition silence in milliseconds")
+    parser.add_argument("--same-slide-pause-ms", type=int, default=0, help="Same-slide inter-segment silence in milliseconds (0 avoids highlight blink-off)")
     parser.add_argument("--latex", type=Path, help="Optional Beamer .tex file with \\MGElement anchors")
     parser.add_argument("--pdf", type=Path, help="Instrumented Beamer PDF for compose-part")
     parser.add_argument("--manifest", type=Path, help="Ordered speech WAV manifest JSON (defaults to workspace/parts/<part>/wav_manifest.json)")
@@ -1258,6 +1265,7 @@ def main(argv: list[str] | None = None) -> int:
                 storyboard_path=args.storyboard,
                 tts_folder=args.tts_folder,
                 pause_after_ms=args.pause_after_ms,
+                same_slide_pause_ms=args.same_slide_pause_ms,
             )
         elif args.action == "compose-part":
             _require(

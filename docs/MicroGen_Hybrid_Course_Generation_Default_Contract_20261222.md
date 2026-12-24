@@ -25,11 +25,17 @@ For the following four areas where legacy Selenium prompts (`v23`/`v10`) conflic
    - Storyboard authoring outputs one raw JSON object conforming to `schemas/storyboard.schema.json` (`slides[]` + `narration_segments[]`).
    - Slide authoring outputs raw ASCII Beamer `.tex` with unique `\MGElement{stable.element.id}{...}` anchors.
    - `script.txt` (`**Slide N [.. sec]:`) is generated deterministically from `storyboard.json` at `stage-tts` via `make_tts_script()`.
-3. **Item 5 — Narration Granularity (Hybrid Only):**
-   - Author `1–3` focused `\MGElement`-linked narration segments per content slide (ordered by slide) so synchronized golden-box visual highlighting tracks each spoken explanation, rather than Selenium `v10`'s single monolithic block per slide.
-4. **Item 6 — Figure Wrapper Syntax (Hybrid Only):**
+3. **Item 5 — Atomic Step-Level Narration Granularity (Hybrid Only):**
+   - Author atomic step-level `\MGElement` / `\MGSubRegion` narration segments (`2–6` focused segments per multi-step content/outline/summary/review slide, typically `8–25 s` and `1–2` sentences each; `1` segment only on Title Slide) so synchronized amber boxes step precisely bullet-by-bullet and equation-by-equation rather than holding static for 40–60 s.
+4. **Item 6 — Figure Wrapper & Sub-Region Spotlight Syntax (Hybrid Only):**
    - Wrap every included figure as `\MGElement{stable.element.id}{\includegraphics[width=...,height=...,keepaspectratio]{figures/...}}` inside `\begin{center}...\end{center}` or a `\column{...}` block of `\begin{columns}...\end{columns}`.
+   - For multi-panel figures or multi-geometry tables (e.g., Table 10.2), use `\MGFigureWithRegions{...}{\MGSubRegion{id}{x}{y}{w}{h}...}` (or `pdf_element_geometry.extract_element_geometry(..., subregions=...)`) to spotlight each sub-diagram/row individually as it is narrated.
    - Never use floating `\begin{figure}...\end{figure}` and never hide missing figures with `\IfFileExists`.
+
+### Precise Synchronized Highlighting & Seekable Video Playback
+
+- **Seekable IDR keyframes (`<= 2.0 s`):** `highlight_video_preview.compose_highlight_preview()` subdivides static intervals longer than `2.0 s` into `<= 2.0 s` IDR keyframes (`-g 1`) while keeping exact WAV-derived highlight transition boundaries, ensuring accurate instant scrubbing in Google Drive, browsers, VLC, and FFmpeg without snapping to unhighlighted pause frames.
+- **Smooth same-slide transitions & neighbor-aware border clearance:** `accept_legacy_tts_batch()` defaults to `same_slide_pause_ms = 0` between consecutive elements on the same slide (eliminating the `150 ms` blink-off flash) while keeping `pause_after_ms = 150` on slide-to-slide transitions; `highlight_frames.emphasize_source_rectangles()` clamps outer highlight borders against adjacent stacked elements so amber outlines never collide with neighboring headings.
 
 ### Reconciled Merged Rules (Selenium `v23` + `v10` Merged into Hybrid)
 

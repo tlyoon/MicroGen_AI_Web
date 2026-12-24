@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "kind": "new_capability",
+  "summary": "Upgrade synchronized video highlighting precision across four areas: atomic step-level granularity contract and audit, seekable <=2s IDR keyframe MP4 encoding, zero same-slide highlight blink-off with neighbor-aware border clamping, and figure/table sub-region spotlighting via MGSubRegion and geometry projection.",
+  "independent_test": "tests/test_precise_synced_highlighting_v2.py",
+  "why_not_blocker_repair": "Owner-authorized pedagogical and video-rendering capability upgrade improving reader visual-guidance precision and scrubbing fidelity rather than repairing a runtime failure blocker."
+}

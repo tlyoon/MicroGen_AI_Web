@@ -284,15 +284,27 @@ def stage_tts_job(
         raise
 
 
-def accept_legacy_tts_batch(tts_dir: Path,storyboard: dict,
-                            *,pause_after_ms: int=150) -> list[dict]:
+def accept_legacy_tts_batch(
+    tts_dir: Path,
+    storyboard: dict,
+    *,
+    pause_after_ms: int = 150,
+    same_slide_pause_ms: int = 0,
+) -> list[dict]:
     """Adapt REAL MicroGen tts.py outputs to the Phase 3B WAV alignment engine.
+
+    Uses ``same_slide_pause_ms`` (default 0 ms) between consecutive narration
+    segments on the same slide so synchronized highlights step smoothly without
+    a 150 ms unhighlighted blink-off flash, while preserving ``pause_after_ms``
+    (default 150 ms) between different slides.
 
     Fail closed on wrong text, unequal provenance, partial WAVs and mismatched
     provider/model/voice. Acoustics and speech content still need QA.
     """
-    if not 0<=pause_after_ms<=1500:
+    if not 0 <= pause_after_ms <= 1500:
         raise SeriesBridgeError("Invalid between-segment silence")
+    if not 0 <= same_slide_pause_ms <= 1500:
+        raise SeriesBridgeError("Invalid same-slide inter-segment silence")
     saved=read_json(tts_dir/"tts_input_manifest.json")
     expected=storyboard["narration_segments"]
     items=saved.get("slides",[])
@@ -317,12 +329,17 @@ def accept_legacy_tts_batch(tts_dir: Path,storyboard: dict,
                     raise SeriesBridgeError(f"Invalid PCM WAV for segment {i}")
         except (OSError,wave.Error) as exc:
             raise SeriesBridgeError(f"Unreadable PCM WAV for segment {i}") from exc
+        if i < len(expected):
+            same_slide = expected[i]["slide_id"] == seg["slide_id"]
+            gap_ms = same_slide_pause_ms if same_slide else pause_after_ms
+        else:
+            gap_ms = 0
         manifest.append({
             "segment_id":seg["segment_id"],
             "filename":path.name,
             "speech_sha256":_sha(seg["spoken_text"].encode("utf-8")),
             "voice_id":":".join(identity),
-            "pause_after_ms":pause_after_ms if i<len(expected) else 0,
+            "pause_after_ms":gap_ms,
         })
     if len(actual_voices)!=1:
         raise SeriesBridgeError(

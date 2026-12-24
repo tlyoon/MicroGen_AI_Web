@@ -23,8 +23,18 @@
   "hybrid_only_overrides": {
     "item_1_beamer_preamble_and_aspect_ratio": "hybrid_only_16_9_mgelement_preamble",
     "item_2_output_container_format": "hybrid_only_storyboard_json_and_mgelement_beamer_tex",
-    "item_5_narration_granularity": "hybrid_only_1_to_3_mgelement_segments_per_slide",
+    "item_5_narration_granularity": "hybrid_only_atomic_mgelement_segments_per_slide",
     "item_6_figure_wrapper_syntax": "hybrid_only_mgelement_includegraphics_no_floating_figure"
+  },
+  "highlight_precision_policy": {
+    "target_segments_per_content_slide_min": 2,
+    "target_segments_per_content_slide_max": 6,
+    "max_recommended_segment_duration_s": 25,
+    "min_vertical_gap_between_stacked_elements_pt": 6.0,
+    "same_slide_inter_segment_pause_ms": 0,
+    "slide_transition_pause_ms": 150,
+    "max_seek_keyframe_interval_s": 2.0,
+    "support_figure_subregion_spotlights": true
   },
   "part_structure_policy": {
     "part_1_slide_1": "selenium_v23_title_page_with_v10_clean_title_only_narration",

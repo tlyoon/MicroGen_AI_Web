@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from .storyboard_gate import StoryboardError
 
-_ANCHOR = re.compile(r"\\MGElement\s*\{\s*([A-Za-z][A-Za-z0-9_.-]{0,95})\s*\}")
+_ANCHOR = re.compile(r"\\(?:MGElement|MGSubRegion)\s*\{\s*([A-Za-z][A-Za-z0-9_.-]{0,95})\s*\}")
 
 
 def collect_tex_anchor_ids(latex: str) -> list[str]:
