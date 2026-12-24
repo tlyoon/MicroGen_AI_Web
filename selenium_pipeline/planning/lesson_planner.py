@@ -202,15 +202,31 @@ def plan_series(outline: dict, scan: dict, profile: DomainProfile, *,
         else:
             label = group[0]["title"] if len(group) == 1 else (
                 group[0]["title"] + " — " + group[-1]["title"])
-        intro = f"{outline['title']}, Part {i} of {n}: {label}."
-        if i > 1:
-            intro += f" Previously: {parts[-1]['title']}. Today: {label}."
+        if i == 1:
+            # Part 1 Slide 1 follows Selenium v10 clean title-only narration
+            # (never mechanically reciting concept headers).
+            intro = f"{outline['title']}, Part 1 of {n}."
+        elif i < n:
+            intro = (
+                f"Welcome back to {outline['title']}, Part {i} of {n}. "
+                f"Having established the earlier foundations in Part {i-1} of {n}, "
+                "we now carry those ideas forward."
+            )
+        else:
+            intro = (
+                f"Welcome back to {outline['title']}, Part {i} of {n}. "
+                f"Building directly on our work in Part {i-1} of {n}, "
+                "we now bring this topic to completion."
+            )
         if i < n:
-            next_group = concepts[groups[i][0]:groups[i][1]]
-            outro = (f"Part {i} of {n} concludes with {group[-1]['title']}. "
-                     f"Next, Part {i+1} of {n}: {next_group[0]['title']}.")
+            outro = (
+                f"That wraps up Part {i} of {n} of {outline['title']}; "
+                f"in Part {i+1} of {n}, we will build directly on these ideas."
+            )
         else:
             outro = f"This completes {outline['title']}, Part {i} of {n}."
+        opening_slides = 2 if i == 1 else 1
+        closing_slides = 2 if i == n else 1
         parts.append({
             "part_id": f"part_{i:02d}", "index": i, "part_count": n,
             "title": label, "concept_ids": ids, "source_pages": pages,
@@ -222,7 +238,9 @@ def plan_series(outline: dict, scan: dict, profile: DomainProfile, *,
                 f"boundary policy: {group[-1]['boundary_after']}. "
                 "All concepts stay intact."
             ),
-            "planned_slide_count": sum(c["planned_slides"] for c in group) + 2,
+            "planned_slide_count": (
+                sum(c["planned_slides"] for c in group) + opening_slides + closing_slides
+            ),
         })
     ids = [c["concept_id"] for c in concepts]
     return {

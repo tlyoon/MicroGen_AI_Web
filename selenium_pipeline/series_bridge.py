@@ -17,6 +17,7 @@ import wave
 from .domains import load_profile
 from .hybrid_mode_contract import (
     DEFAULT_COURSE_GENERATION_MODE,
+    audit_natural_lecture_transitions,
     audit_standalone_lecture_voice,
     load_hybrid_mode_policy,
 )
@@ -110,25 +111,33 @@ def prepare_authoring_bundle(
             raise SeriesBridgeError("Source changed while copying authoring reference")
         (output_dir/"storyboard_authoring_brief.txt").write_text(
             brief,encoding="utf-8")
+        hybrid_policy = load_hybrid_mode_policy()
+        resolved_prompts = hybrid_policy["resolved_prompts"]
+        max_dur = int(hybrid_policy["video_length_policy"]["max_video_duration_s"])
         (output_dir/"part_slides_instruction.txt").write_text(
+            "HYBRID DEFAULT SLIDE GENERATION INSTRUCTION (ASCII Beamer .tex with \\MGElement anchors)\n"
             "Use source.pdf only for verified content supporting these reviewed "
             f"concepts: {', '.join(part['concept_ids'])}.\n"
             f"Subchapter: {plan['title']}.\n"
             f"Part {part['index']} of {part['part_count']}.\n"
-            f"Planned slide count (including intro/outro): {part['planned_slide_count']}.\n"
+            f"Planned slide count (including opening/closing): {part['planned_slide_count']}.\n"
+            f"Maximum video duration budget: ~10 minutes ({max_dur} seconds).\n"
+            "HYBRID-ONLY ITEMS 1, 2, 5, 6 ARE BINDING: emit a 16:9 Beamer document "
+            "(\\documentclass[aspectratio=169,10.5pt]{beamer}) with hyperref and one unique "
+            "\\MGElement{stable.element.id}{actual visual} hyperlink anchor for every visible "
+            "semantic element; wrap every figure in "
+            "\\MGElement{element_id}{\\includegraphics[width=...,height=...,keepaspectratio]{figures/...}} "
+            "inside \\begin{center} or \\begin{columns} (NEVER floating \\begin{figure} and NEVER \\IfFileExists).\n"
             "Use a joint, explicitly reviewed storyboard for figure selection, "
-            "semantic visual IDs and speech segments. Render one unique "
-            "\\MGElement{stable.element.id}{actual visual} hyperlink anchor "
-            "for every visible semantic element. Do not fabricate scientific "
+            "semantic visual IDs and speech segments. Do not fabricate scientific "
             "content or source figure panels.\n"
             "This brief is only a generation instruction, NOT authorization "
             "to publish the resulting slides/video.\n\n"+brief,encoding="utf-8")
-        hybrid_policy = load_hybrid_mode_policy()
-        resolved_prompts = hybrid_policy["resolved_prompts"]
         result={
             "status":"prepared_not_generated",
             "generation_mode":DEFAULT_COURSE_GENERATION_MODE,
             "hybrid_policy_id":hybrid_policy["policy_id"],
+            "max_video_duration_s":max_dur,
             "slide_prompt_source":resolved_prompts["slides_prompt_path"],
             "slide_prompt_sha256":resolved_prompts["slides_prompt_sha256"],
             "narration_prompt_source":resolved_prompts["narration_prompt_path"],
@@ -216,14 +225,24 @@ def stage_tts_job(
         raise SeriesBridgeError("TTS staging parent missing")
     script=make_tts_script(storyboard)
     voice_violations=[]
+    parrot_violations=[]
     for seg in storyboard["narration_segments"]:
         for hit in audit_standalone_lecture_voice(seg.get("spoken_text","")):
             voice_violations.append(f"{seg['segment_id']} [{hit['kind']}] {hit['matched']!r}")
+        for hit in audit_natural_lecture_transitions(seg.get("spoken_text","")):
+            parrot_violations.append(f"{seg['segment_id']} [{hit['kind']}] {hit['matched']!r}")
     if voice_violations:
         extra=f" (+{len(voice_violations)-5} more)" if len(voice_violations)>5 else ""
         raise SeriesBridgeError(
             "Speech script violates Hybrid Default standalone lecture voice contract: "
             + "; ".join(voice_violations[:5]) + extra
+        )
+    if parrot_violations:
+        extra=f" (+{len(parrot_violations)-5} more)" if len(parrot_violations)>5 else ""
+        raise SeriesBridgeError(
+            "Speech script violates Hybrid Default natural lecture transition contract "
+            "(mechanical header parroting forbidden): "
+            + "; ".join(parrot_violations[:5]) + extra
         )
     from .vendor_template_v2.script_tts_risk import analyze_script_text
     report=analyze_script_text(script)

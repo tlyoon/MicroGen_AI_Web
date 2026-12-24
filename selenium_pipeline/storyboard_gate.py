@@ -13,6 +13,10 @@ from pathlib import Path
 from typing import Any
 
 from .domains import DomainProfile
+from .hybrid_mode_contract import (
+    DEFAULT_MAX_VIDEO_DURATION_S,
+    audit_natural_lecture_transitions,
+)
 from .planning.lesson_planner import LessonPlanError, validate_outline
 
 _TOKEN = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,95}$")
@@ -141,6 +145,9 @@ def inspect_storyboard(
            "Storyboard omits one or more required concepts")
     _check("Part " + str(part["index"]) + " of " + str(part["part_count"])
            in slides[0]["title"], "Missing Part i of N first-slide heading")
+    if part["index"] == 1:
+        _check(len(slides) >= 2 and "outline" in slides[1]["title"].lower(),
+               "Part 1 Slide 2 must be the Outline slide")
     _check("Part " + str(part["index"]) + " of " + str(part["part_count"])
            in slides[-1]["title"], "Missing Part i of N closing-slide heading")
 
@@ -163,6 +170,10 @@ def inspect_storyboard(
         _check(isinstance(st, str) and len(st.strip()) >= 12
                and not any(p in st.upper() for p in _PLACEHOLDERS),
                f"Segment {seg['segment_id']} contains missing or placeholder speech")
+        parrot_hits = audit_natural_lecture_transitions(st)
+        _check(not parrot_hits,
+               f"Segment {seg['segment_id']} uses forbidden mechanical header-parroting: "
+               f"{parrot_hits[0]['kind'] if parrot_hits else ''}")
         duration = seg["estimated_duration_s"]
         _check(type(duration) in (float, int) and math.isfinite(duration)
                and 0 < duration <= 300, "Each speech segment must have a realistic finite time")
@@ -172,12 +183,40 @@ def inspect_storyboard(
     _check(segs[0]["slide_id"] == slide_ids[0]
            and segs[-1]["slide_id"] == slide_ids[-1],
            "Narration must cover series introduction and conclusion slides")
-    _check(part["continuity_intro"].strip() in segs[0]["spoken_text"],
-           "Intro narration does not contain approved Part i/N continuity")
-    _check(part["continuity_outro"].strip() in segs[-1]["spoken_text"],
-           "Outro narration does not contain approved Part i/N continuity")
+    part_label = f"Part {part['index']} of {part['part_count']}"
+    intro_text = segs[0]["spoken_text"]
+    outro_text = segs[-1]["spoken_text"]
+    _check(
+        part["continuity_intro"].strip() in intro_text
+        or part_label in intro_text
+        or (part["part_count"] == 1 and outline["title"].strip() in intro_text),
+        "Intro narration does not establish approved Part i of N identity",
+    )
+    if part["index"] < part["part_count"]:
+        next_part_label = f"Part {part['index'] + 1}"
+        _check(
+            part["continuity_outro"].strip() in outro_text
+            or next_part_label in outro_text
+            or "next part" in outro_text.lower(),
+            "Outro narration does not smoothly transition toward the next part",
+        )
+    else:
+        _check(
+            part["continuity_outro"].strip() in outro_text
+            or part_label in outro_text
+            or any(
+                cue in outro_text.lower()
+                for cue in (
+                    "completes", "concludes", "wraps up",
+                    "review question", "summary", "brings us to the end",
+                )
+            ),
+            "Outro narration does not provide a clear lecture closing",
+        )
     _check(speech_seconds <= part["estimated_duration_s"]["max"],
            "Narration estimates exceed approved planned part budget")
+    _check(speech_seconds <= DEFAULT_MAX_VIDEO_DURATION_S,
+           f"Narration estimates exceed {DEFAULT_MAX_VIDEO_DURATION_S}s (~10 min) hybrid maximum")
     return {
         "status": "structural_pass_semantic_review_required",
         "part_id": part["part_id"],

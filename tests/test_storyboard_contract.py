@@ -82,9 +82,11 @@ class StoryboardContractTests(unittest.TestCase):
 
     def test_valid_structural_storyboard_never_claims_semantic_certification(self):
         result = self.accept()
-        self.assertEqual(result["slide_count"], 8)
-        self.assertEqual(result["element_count"], 8)
-        self.assertEqual(result["segment_count"], 8)
+        # Part 1 of 1: Title + Outline + 3 concepts * 2 slides + Summary + Review Questions = 10
+        self.assertEqual(result["slide_count"], 10)
+        self.assertEqual(result["element_count"], 10)
+        self.assertEqual(result["segment_count"], 10)
+        self.assertEqual(self.board["slides"][1]["title"], "Outline")
         self.assertTrue(result["source_revalidated"])
         self.assertEqual(result["status"], "structural_pass_semantic_review_required")
         self.assertIn("tts_timing", result["unverified"])
@@ -123,8 +125,8 @@ class StoryboardContractTests(unittest.TestCase):
 
     def test_no_missing_concept_allowed(self):
         changed = copy.deepcopy(self.board)
-        changed["slides"][3]["elements"][0]["source_concept_ids"] = ["concept1"]
         changed["slides"][4]["elements"][0]["source_concept_ids"] = ["concept1"]
+        changed["slides"][5]["elements"][0]["source_concept_ids"] = ["concept1"]
         with self.assertRaisesRegex(StoryboardError, "source concept/page"):
             self.accept(changed)
 
