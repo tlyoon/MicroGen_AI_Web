@@ -208,20 +208,20 @@ def _part_structure_guidance(*, part_index: int, part_count: int) -> str:
     ]
     if part_index == 1:
         lines.extend([
-            "- Slide 1 (Title Slide — per Selenium v23 + v10): render the Beamer title slide "
+            "- Slide 1 (Title Slide -- per Selenium v23 + v10): render the Beamer title slide "
             "(\\begin{frame}\\titlepage\\end{frame} with a unique \\MGElement anchor on the title block). "
             "Slide 1 narration MUST be clean title-only speech (e.g., the exact subchapter title"
             + (f", Part 1 of {part_count}" if part_count > 1 else ", Part 1 of 1")
             + "). Do NOT recite concept headers mechanically, and do NOT add invented course codes, "
             "lecturer names, or filler greetings.",
-            "- Slide 2 (Outline Slide — per Selenium v23): render \\begin{frame}{Outline} with "
+            "- Slide 2 (Outline Slide -- per Selenium v23): render \\begin{frame}{Outline} with "
             "\\textbf{Key Topics Covered:} and a concise itemized roadmap of the concepts taught. "
             "Narrate Slide 2 like a skilled instructor introducing the flow and big picture of the "
-            "lecture in natural connected prose — NEVER parrot raw slide headers as a robotic list.",
+            "lecture in natural connected prose -- NEVER parrot raw slide headers as a robotic list.",
         ])
     else:
         lines.extend([
-            f"- Slide 1 (Seamless Continuation Opening — per Hybrid continuity): Part {part_index} of "
+            f"- Slide 1 (Seamless Continuation Opening -- per Hybrid continuity): Part {part_index} of "
             f"{part_count} continues seamlessly from Part {part_index - 1} of {part_count}. "
             "Do NOT restart with a redundant Title Slide + Outline Slide. Open directly with a "
             f"concise Part {part_index} of {part_count} continuation frame and a natural 1-2 sentence "
@@ -322,7 +322,7 @@ def render_reconciled_slides_prompt_rules(
         )
 
     hybrid_item_1 = "\n".join([
-        "HYBRID-ONLY ITEM 1 — BEAMER PREAMBLE, 16:9 ASPECT RATIO, AND \\MGElement ANCHORS:",
+        "HYBRID-ONLY ITEM 1 -- BEAMER PREAMBLE, 16:9 ASPECT RATIO, AND \\MGElement ANCHORS:",
         "- Follow Hybrid Mode ONLY (do NOT use the legacy Selenium 4:3/no-hyperref preamble).",
         "- Required Beamer preamble:",
         "  \\documentclass[aspectratio=169,10.5pt]{beamer}",
@@ -345,7 +345,7 @@ def render_reconciled_slides_prompt_rules(
     ])
 
     hybrid_item_6 = "\n".join([
-        "HYBRID-ONLY ITEM 6 — FIGURE WRAPPER SYNTAX (NO FLOATING figure ENVIRONMENT):",
+        "HYBRID-ONLY ITEM 6 -- FIGURE WRAPPER SYNTAX (NO FLOATING figure ENVIRONMENT):",
         "- Follow Hybrid Mode ONLY for figure LaTeX wrapper syntax.",
         "- NEVER use \\begin{figure}...\\end{figure} (floating floats break \\MGElement anchor boxes)",
         "  and NEVER use \\IfFileExists or comments to hide a missing figure.",
@@ -419,12 +419,18 @@ def render_reconciled_narration_prompt_rules(
         label="gen_script_prompt_v10.txt",
     )
     # Remove the single legacy reference to "timing bracket in the slide header"
-    # so Item 2 remains 100% Hybrid-only without Selenium container bleed-through.
+    # so Item 2 remains 100% Hybrid-only without Selenium container bleed-through,
+    # and keep rendered prompt text ASCII-safe on default Windows codepages.
     citation_and_tts = re.sub(
         r"- Do not include any square-bracketed metadata anywhere in the narration.*?\*\*Slide 3 \[45 sec\]:\s*",
         "- Do not include any square-bracketed metadata anywhere in spoken_text.\n",
         citation_and_tts,
         flags=re.DOTALL,
+    )
+    citation_and_tts = (
+        citation_and_tts
+        .replace("x\u2081, x\u00b2, ", "Unicode subscript/superscript notation, ")
+        .replace("\u2014", "--")
     )
     if part_index > 1:
         citation_and_tts = citation_and_tts.replace(
@@ -457,10 +463,10 @@ def render_reconciled_narration_prompt_rules(
         "- NEVER mechanically read out slide or concept headers as a list on opening or closing slides.",
         "- FORBIDDEN mechanical templates (will fail closed in storyboard_gate and stage-tts):",
         "  * 'Part 1 of 2 concludes with <Raw Header>. Next, Part 2 of 2: <Raw Header>.'",
-        "  * 'Previously: <Header A — Header B>. Today: <Header C — Header D>.'",
-        "  * '<Subchapter>, Part 1 of 2: <Header A> — <Header B>.'",
+        "  * 'Previously: <Header A -- Header B>. Today: <Header C -- Header D>.'",
+        "  * '<Subchapter>, Part 1 of 2: <Header A> -- <Header B>.'",
         "- Part 1 Slide 1 (Title Slide): speak ONLY the clean lecture title (with Part 1 of N",
-        "  continuity) — no robotic list of topic headings.",
+        "  continuity) -- no robotic list of topic headings.",
         "- Part 1 Slide 2 (Outline Slide): introduce the roadmap naturally in conversational lecture",
         "  prose explaining how the topics connect, rather than parroting bullet titles verbatim.",
         "- Part i closing when i < N: synthesize the key physical insight just established and",

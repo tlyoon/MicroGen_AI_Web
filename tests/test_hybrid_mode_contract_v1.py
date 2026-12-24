@@ -95,6 +95,7 @@ def test_hybrid_policy_fails_closed_on_tampered_mode_length_overrides_or_missing
 def test_rendered_hybrid_guidance_merges_v23_and_v10_while_enforcing_hybrid_only_items_1_2_5_6():
     guidance_p1 = hmc.render_hybrid_prompt_contract_guidance(part_index=1, part_count=2)
     assert "DEFAULT COURSE GENERATION MODE: hybrid" in guidance_p1
+    assert guidance_p1.isascii(), "Rendered hybrid brief must remain ASCII-safe on Windows codepages"
     assert hmc.EXPECTED_POLICY_ID in guidance_p1
     assert "gen_slides_prompt_v23.txt" in guidance_p1
     assert "gen_script_prompt_v10.txt" in guidance_p1
