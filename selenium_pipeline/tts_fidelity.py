@@ -1,8 +1,15 @@
-"""Post-TTS audio fidelity QA using Gemini native audio understanding.
+"""Post-TTS audio fidelity QA with two-tier local Whisper + Gemini 3.8 Flash.
 
-No Whisper dependency is used. Gemini listens to each WAV, returns an
-audio-derived transcript and pronunciation observations, and MicroGen computes
-normalized word-level edit distance against the exact script locally.
+Default mode ('two_tier', policy MICROGEN_TWO_TIER_TTS_QA_V1):
+  - Tier 1 runs local WAV DSP checks + local Whisper ASR (when installed) +
+    script pronunciation-risk detection at zero API cost.
+  - Tier 2 (gemini-3.8-flash with thinking_level='low') audits every flagged,
+    imperfect, or DSP-anomalous clip, PLUS a 5-10% (default 7.5%, min 1)
+    random statistical spot-check of Tier-1-clean clips.
+  - If any random spot-check clip fails Tier 2, all remaining Tier-1-only
+    clips in that batch are automatically escalated to Tier 2.
+  - If no local Whisper backend is installed, every clip safely escalates to
+    Tier 2 (gemini-3.8-flash).
 """
 from __future__ import annotations
 
@@ -293,14 +300,39 @@ def _risk_checks_text(script: str) -> str:
     )
 
 
+def _build_gemini_qa_config(types_module: Any, *, model: str, thinking_level: str) -> Any:
+    """Build GenerateContentConfig with low thinking on Gemini 3.8 Flash."""
+    base_cfg: dict[str, Any] = {
+        "temperature": 0,
+        "response_mime_type": "application/json",
+    }
+    if "3.8-flash" not in str(model or "").lower():
+        return base_cfg
+    gen_cfg_cls = getattr(types_module, "GenerateContentConfig", None)
+    thinking_cfg_cls = getattr(types_module, "ThinkingConfig", None)
+    if gen_cfg_cls is None or thinking_cfg_cls is None:
+        return base_cfg
+    try:
+        return gen_cfg_cls(
+            temperature=0,
+            response_mime_type="application/json",
+            thinking_config=thinking_cfg_cls(thinking_level=thinking_level),
+        )
+    except (TypeError, ValueError):
+        return base_cfg
+
+
 def _inspect_audio_direct(
     wav_path: Path,
     script: str,
     *,
     model: str = DEFAULT_MODEL,
+    thinking_level: str | None = None,
 ) -> dict[str, Any]:
     from .paid_api_policy import require_paid_gemini_api, tts_qa_explicitly_approved
     require_paid_gemini_api("tts_qa", qa_approved=tts_qa_explicitly_approved(), model=model)
+    from .tts_two_tier_qa import configured_tier2_thinking_level
+    resolved_thinking = configured_tier2_thinking_level(thinking_level)
     from google import genai
     from google.genai import types
     from gemini_keys import call_with_client_failover
@@ -328,7 +360,7 @@ def _inspect_audio_direct(
                 prompt,
                 types.Part.from_bytes(data=audio, mime_type="audio/wav"),
             ],
-            config={"temperature": 0, "response_mime_type": "application/json"},
+            config=_build_gemini_qa_config(types, model=model, thinking_level=resolved_thinking),
         )
 
     response = call_with_client_failover(
@@ -402,9 +434,12 @@ def inspect_audio(
     script: str,
     *,
     model: str = DEFAULT_MODEL,
+    thinking_level: str | None = None,
 ) -> dict[str, Any]:
     from .paid_api_policy import require_paid_gemini_api, tts_qa_explicitly_approved
     require_paid_gemini_api("tts_qa", qa_approved=tts_qa_explicitly_approved(), model=model)
+    from .tts_two_tier_qa import configured_tier2_thinking_level
+    resolved_thinking = configured_tier2_thinking_level(thinking_level)
     attempts = max(1, int(os.environ.get("MICROGEN_TTS_QA_HARD_ATTEMPTS", "2")))
     timeout_seconds = _qa_hard_timeout_seconds(wav_path)
     last_error: Exception | None = None
@@ -419,6 +454,7 @@ def inspect_audio(
                         "wav_path": str(wav_path),
                         "script": script,
                         "model": model,
+                        "thinking_level": resolved_thinking,
                         "output_path": str(output_path),
                     },
                     ensure_ascii=False,
@@ -540,8 +576,12 @@ def evaluate_slide(
     *,
     model: str = DEFAULT_MODEL,
     threshold: float = DEFAULT_THRESHOLD,
+    thinking_level: str | None = None,
 ) -> dict[str, Any]:
-    payload = inspect_audio(wav_path, script, model=model)
+    if thinking_level is not None:
+        payload = inspect_audio(wav_path, script, model=model, thinking_level=thinking_level)
+    else:
+        payload = inspect_audio(wav_path, script, model=model)
     transcript = str(payload.get("transcript", "")).strip()
     if not transcript:
         raise RuntimeError(f"slide{number}: TTS QA returned an empty transcript")
@@ -615,10 +655,27 @@ def _rescore_result(result: dict[str, Any], threshold: float) -> dict[str, Any]:
     return result
 
 
-def _cache_key(wav_path: Path, script: str, model: str, threshold: float) -> str:
+def _wav_sha256(wav_path: Path) -> str:
+    digest = hashlib.sha256()
+    with wav_path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _cache_key(
+    wav_path: Path,
+    script: str,
+    model: str,
+    threshold: float,
+    *,
+    thinking_level: str | None = None,
+) -> str:
     digest = hashlib.sha256()
     digest.update(b"microgen-tts-qa-v1\0")
     digest.update(model.encode("utf-8"))
+    if thinking_level:
+        digest.update(f"\0thinking={thinking_level}".encode("utf-8"))
     digest.update(f"{threshold:.6f}".encode("ascii"))
     digest.update(QA_PROMPT.encode("utf-8"))
     digest.update(script.encode("utf-8"))
@@ -635,6 +692,7 @@ def _evaluate_cached(
     *,
     model: str,
     threshold: float,
+    thinking_level: str | None = None,
 ) -> dict[str, Any]:
     wav_path = folder / f"slide{number}.wav"
     if not wav_path.is_file():
@@ -642,13 +700,14 @@ def _evaluate_cached(
     cache_dir = folder / ".tts_qa_cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
     cache_path = cache_dir / f"slide{number}.json"
-    key = _cache_key(wav_path, script, model, threshold)
+    key = _cache_key(wav_path, script, model, threshold, thinking_level=thinking_level)
+    legacy_key = _cache_key(wav_path, script, model, threshold)
     if cache_path.is_file():
         try:
             cached = json.loads(cache_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             cached = {}
-        if cached.get("_cache_key") == key and isinstance(cached.get("result"), dict):
+        if cached.get("_cache_key") in (key, legacy_key) and isinstance(cached.get("result"), dict):
             result = _rescore_result(cached["result"], threshold)
             print(f"[tts-qa] reusing cached slide{number} result", flush=True)
             return result
@@ -660,6 +719,7 @@ def _evaluate_cached(
         wav_path,
         model=model,
         threshold=threshold,
+        thinking_level=thinking_level,
     )
     temporary = cache_path.with_suffix(".json.partial")
     temporary.write_text(
@@ -668,6 +728,121 @@ def _evaluate_cached(
     )
     temporary.replace(cache_path)
     return result
+
+
+def _tier1_cache_key(wav_sha: str, script: str, asr_model: str) -> str:
+    digest = hashlib.sha256()
+    digest.update(b"microgen-tts-tier1-v1\0")
+    digest.update(asr_model.encode("utf-8"))
+    digest.update(b"\0")
+    digest.update(wav_sha.encode("ascii"))
+    digest.update(b"\0")
+    digest.update(script.encode("utf-8"))
+    return digest.hexdigest()
+
+
+def _run_tier1_local_check(
+    folder: Path,
+    number: int,
+    script: str,
+    *,
+    wav_sha: str,
+    local_asr_model: str,
+    local_asr_fn=None,
+) -> dict[str, Any]:
+    from .tts_two_tier_qa import audit_wav_dsp, tier1_escalation_reasons, transcribe_local_asr
+    from .vendor_template_v2.script_tts_risk import risk_hints_for_audio
+
+    wav_path = folder / f"slide{number}.wav"
+    dsp_audit = audit_wav_dsp(wav_path, script)
+    risk_findings = risk_hints_for_audio(script)
+
+    asr_result: dict[str, Any] | None = None
+    cache_dir = folder / ".tts_qa_cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cache_path = cache_dir / f"slide{number}.tier1.json"
+    t1_key = _tier1_cache_key(wav_sha, script, local_asr_model)
+    if local_asr_fn is None and cache_path.is_file():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            cached = {}
+        if cached.get("_cache_key") == t1_key and isinstance(cached.get("asr"), dict):
+            asr_result = cached["asr"]
+
+    if asr_result is None:
+        if local_asr_fn is not None:
+            asr_result = local_asr_fn(wav_path)
+        else:
+            asr_result = transcribe_local_asr(wav_path, model_name=local_asr_model)
+            if asr_result.get("available") and not asr_result.get("error"):
+                tmp = cache_path.with_suffix(".json.partial")
+                tmp.write_text(
+                    json.dumps({"_cache_key": t1_key, "asr": asr_result}, ensure_ascii=False),
+                    encoding="utf-8",
+                )
+                tmp.replace(cache_path)
+
+    local_transcript = str(asr_result.get("transcript") or "").strip()
+    local_stats = word_error_stats(script, local_transcript) if local_transcript else None
+    reasons = tier1_escalation_reasons(
+        local_available=bool(asr_result.get("available")),
+        local_error=asr_result.get("error"),
+        local_transcript=local_transcript,
+        local_fidelity_percent=(
+            float(local_stats["fidelity_percent"]) if local_stats is not None else None
+        ),
+        risk_findings=risk_findings,
+        dsp_audit=dsp_audit,
+    )
+    return {
+        "slide": number,
+        "wav_path": wav_path,
+        "script": script,
+        "dsp_audit": dsp_audit,
+        "risk_findings": risk_findings,
+        "asr": asr_result,
+        "local_transcript": local_transcript,
+        "local_stats": local_stats,
+        "escalation_reasons": reasons,
+    }
+
+
+def _build_tier1_pass_slide(entry: dict[str, Any]) -> dict[str, Any]:
+    wav_path: Path = entry["wav_path"]
+    script: str = entry["script"]
+    transcript: str = entry["local_transcript"]
+    stats: dict[str, Any] = entry["local_stats"]
+    dsp_audit: dict[str, Any] = entry["dsp_audit"]
+    asr: dict[str, Any] = entry["asr"]
+    duration = wav_duration_seconds(wav_path)
+    backend = str(asr.get("backend") or "local-asr")
+    asr_model = str(asr.get("model") or "whisper")
+    return {
+        "slide": int(entry["slide"]),
+        "audio_file": wav_path.name,
+        "duration_seconds": round(duration, 3),
+        "heard_words_per_minute": (
+            round(max(1, stats["heard_words"]) * 60.0 / duration, 2)
+            if duration
+            else None
+        ),
+        "ground_truth": script,
+        "transcript": transcript,
+        **stats,
+        "status": "pass",
+        "differences": diff_spans(script, transcript),
+        "pronunciation_issues": [],
+        "critical_token_issues": [],
+        "reviewer_numeric_equivalences": [],
+        "audio_defects": [],
+        "notes": f"Tier-1 local QA passed ({backend}:{asr_model} 100.0% + WAV DSP clean).",
+        "qa_tier": "tier1_local",
+        "qa_verifier": f"{backend}:{asr_model}+dsp",
+        "escalation_reasons": [],
+        "spot_checked": False,
+        "dsp_audit": dsp_audit,
+    }
 
 
 def _ground_truth_items(folder: Path) -> list[tuple[int, str]]:
@@ -714,43 +889,220 @@ def build_report(
     model: str = DEFAULT_MODEL,
     threshold: float = DEFAULT_THRESHOLD,
     workers: int | None = None,
+    qa_mode: str | None = None,
+    spot_check_rate: float | None = None,
+    thinking_level: str | None = None,
+    local_asr_model: str | None = None,
+    local_asr_fn=None,
+    spot_check_salt: str = "",
 ) -> dict[str, Any]:
+    from .tts_two_tier_qa import (
+        POLICY_ID as TWO_TIER_POLICY_ID,
+        QA_MODE_FULL_GEMINI,
+        build_spot_check_seed,
+        configured_local_asr_model,
+        configured_qa_mode,
+        configured_spot_check_rate,
+        configured_tier2_thinking_level,
+        select_spot_check_slides,
+    )
+
     items = _ground_truth_items(folder)
     if workers is None:
         workers = max(1, int(os.environ.get("MICROGEN_TTS_QA_WORKERS", "1")))
     workers = max(1, min(int(workers), len(items) or 1))
 
-    results: list[dict[str, Any]] = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = {
-            pool.submit(
-                _evaluate_cached,
-                folder,
-                number,
-                script,
-                model=model,
-                threshold=threshold,
-            ): number
-            for number, script in items
+    resolved_mode = configured_qa_mode(qa_mode)
+    resolved_thinking = configured_tier2_thinking_level(thinking_level)
+    resolved_rate = configured_spot_check_rate(spot_check_rate)
+    resolved_asr_model = configured_local_asr_model(local_asr_model)
+
+    def _run_tier2_batch(
+        slide_entries: list[tuple[int, str, list[str], bool, dict[str, Any] | None]],
+    ) -> dict[int, dict[str, Any]]:
+        out: dict[int, dict[str, Any]] = {}
+        if not slide_entries:
+            return out
+        batch_workers = max(1, min(workers, len(slide_entries)))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=batch_workers) as pool:
+            futures = {
+                pool.submit(
+                    _evaluate_cached,
+                    folder,
+                    number,
+                    script,
+                    model=model,
+                    threshold=threshold,
+                    thinking_level=resolved_thinking,
+                ): (number, reasons, is_spot, dsp_audit)
+                for number, script, reasons, is_spot, dsp_audit in slide_entries
+            }
+            for future in concurrent.futures.as_completed(futures):
+                number, reasons, is_spot, dsp_audit = futures[future]
+                result = dict(future.result())
+                result["qa_tier"] = "tier2_gemini"
+                result["qa_verifier"] = model
+                result["tier2_thinking_level"] = resolved_thinking
+                result["escalation_reasons"] = list(reasons)
+                result["spot_checked"] = bool(is_spot)
+                if dsp_audit is not None:
+                    result["dsp_audit"] = dsp_audit
+                out[int(number)] = result
+                print(
+                    f"[tts-qa] slide{result['slide']} [tier2:{','.join(reasons)}]: "
+                    f"{result['fidelity_percent']:.3f}% "
+                    f"({result['word_errors']} word errors) -> {result['status']}",
+                    flush=True,
+                )
+        return out
+
+    if resolved_mode == QA_MODE_FULL_GEMINI:
+        tier2_map = _run_tier2_batch(
+            [(number, script, ["full_gemini_mode"], False, None) for number, script in items]
+        )
+        results = [tier2_map[int(n)] for n, _ in items]
+        results.sort(key=lambda item: int(item["slide"]))
+        fidelities = [float(item["fidelity_percent"]) for item in results]
+        review = [item for item in results if item["status"] != "pass"]
+        return {
+            "version": 1,
+            "method": (
+                "Gemini native audio inspection + local normalized word edit "
+                "distance; full_gemini mode"
+            ),
+            "model": model,
+            "threshold_percent": threshold,
+            "summary": {
+                "slides": len(results),
+                "passed": len(results) - len(review),
+                "review": len(review),
+                "mean_fidelity_percent": (
+                    round(sum(fidelities) / len(fidelities), 3) if fidelities else 0.0
+                ),
+                "minimum_fidelity_percent": (
+                    round(min(fidelities), 3) if fidelities else 0.0
+                ),
+                "blocking_failures": len(review),
+                "two_tier_audit": {
+                    "policy_id": TWO_TIER_POLICY_ID,
+                    "qa_mode": QA_MODE_FULL_GEMINI,
+                    "tier2_model": model,
+                    "tier2_thinking_level": resolved_thinking,
+                    "local_asr_model": None,
+                    "spot_check_rate": resolved_rate,
+                    "total_slides": len(results),
+                    "tier1_clean_candidates": 0,
+                    "tier1_local_passed": 0,
+                    "tier2_gemini_checked": len(results),
+                    "spot_checked_clean_clips": 0,
+                    "spot_checked_slides": [],
+                    "spot_check_failures": [],
+                    "spot_check_full_escalation_triggered": False,
+                    "escalation_reason_counts": {"full_gemini_mode": len(results)},
+                    "estimated_api_calls_saved": 0,
+                },
+            },
+            "slides": results,
         }
-        for future in concurrent.futures.as_completed(futures):
-            result = future.result()
-            results.append(result)
+
+    # Two-tier mode: Pass 1 (local WAV DSP + local Whisper + pronunciation risk scan)
+    wav_digests: dict[int, str] = {}
+    for number, _ in items:
+        wav_path = folder / f"slide{number}.wav"
+        if not wav_path.is_file():
+            raise FileNotFoundError(wav_path)
+        wav_digests[int(number)] = _wav_sha256(wav_path)
+
+    tier1_entries: dict[int, dict[str, Any]] = {}
+    for number, script in items:
+        tier1_entries[int(number)] = _run_tier1_local_check(
+            folder,
+            int(number),
+            script,
+            wav_sha=wav_digests[int(number)],
+            local_asr_model=resolved_asr_model,
+            local_asr_fn=local_asr_fn,
+        )
+
+    clean_candidates = sorted(
+        n for n, entry in tier1_entries.items() if not entry["escalation_reasons"]
+    )
+    seed = build_spot_check_seed(items, wav_digests, salt=spot_check_salt)
+    spot_checked_slides = select_spot_check_slides(
+        clean_candidates,
+        rate=resolved_rate,
+        seed_material=seed,
+    )
+    spot_checked_set = set(spot_checked_slides)
+
+    # Pass 2: Tier 2 Gemini 3.8 Flash for mandatory escalations + random spot-checks
+    tier2_queue: list[tuple[int, str, list[str], bool, dict[str, Any] | None]] = []
+    for number, script in items:
+        n = int(number)
+        entry = tier1_entries[n]
+        reasons = list(entry["escalation_reasons"])
+        is_spot = n in spot_checked_set
+        if is_spot:
+            reasons.append("random_spot_check")
+        if reasons:
+            tier2_queue.append((n, script, reasons, is_spot, entry["dsp_audit"]))
+
+    final_by_slide: dict[int, dict[str, Any]] = _run_tier2_batch(tier2_queue)
+
+    # Pass 3: Statistical assurance fail-safe — if ANY random spot-check clip fails Tier 2,
+    # escalate ALL remaining Tier-1-only clean clips in this batch to Tier 2.
+    spot_check_failures = sorted(
+        n for n in spot_checked_slides
+        if n in final_by_slide and final_by_slide[n]["status"] != "pass"
+    )
+    remaining_clean = [n for n in clean_candidates if n not in final_by_slide]
+    full_escalation_triggered = False
+    if spot_check_failures and remaining_clean:
+        full_escalation_triggered = True
+        print(
+            f"[tts-qa] spot-check failure on slides {spot_check_failures}; "
+            f"escalating all {len(remaining_clean)} remaining Tier-1-clean slides to Tier 2",
+            flush=True,
+        )
+        escalated_queue = [
+            (
+                n,
+                tier1_entries[n]["script"],
+                ["spot_check_failure_full_escalation"],
+                False,
+                tier1_entries[n]["dsp_audit"],
+            )
+            for n in remaining_clean
+        ]
+        final_by_slide.update(_run_tier2_batch(escalated_queue))
+    else:
+        for n in remaining_clean:
+            res = _build_tier1_pass_slide(tier1_entries[n])
+            final_by_slide[n] = res
             print(
-                f"[tts-qa] slide{result['slide']}: "
-                f"{result['fidelity_percent']:.3f}% "
-                f"({result['word_errors']} word errors) -> {result['status']}",
+                f"[tts-qa] slide{res['slide']} [tier1_local]: "
+                f"{res['fidelity_percent']:.3f}% (0 word errors) -> pass",
                 flush=True,
             )
 
+    results = [final_by_slide[int(n)] for n, _ in items]
     results.sort(key=lambda item: int(item["slide"]))
     fidelities = [float(item["fidelity_percent"]) for item in results]
     review = [item for item in results if item["status"] != "pass"]
+
+    reason_counts: dict[str, int] = {}
+    for item in results:
+        for reason in item.get("escalation_reasons") or []:
+            reason_counts[reason] = reason_counts.get(reason, 0) + 1
+
+    tier1_local_passed = sum(1 for item in results if item.get("qa_tier") == "tier1_local")
+    tier2_gemini_checked = sum(1 for item in results if item.get("qa_tier") == "tier2_gemini")
+
     return {
         "version": 1,
         "method": (
-            "Gemini native audio inspection + local normalized word edit "
-            "distance; no Whisper"
+            "Two-tier TTS QA: local Whisper + WAV DSP + mandatory risk/defect "
+            "escalation + random Gemini 3.8 Flash spot-check"
         ),
         "model": model,
         "threshold_percent": threshold,
@@ -759,14 +1111,30 @@ def build_report(
             "passed": len(results) - len(review),
             "review": len(review),
             "mean_fidelity_percent": (
-                round(sum(fidelities) / len(fidelities), 3)
-                if fidelities
-                else 0.0
+                round(sum(fidelities) / len(fidelities), 3) if fidelities else 0.0
             ),
             "minimum_fidelity_percent": (
                 round(min(fidelities), 3) if fidelities else 0.0
             ),
             "blocking_failures": len(review),
+            "two_tier_audit": {
+                "policy_id": TWO_TIER_POLICY_ID,
+                "qa_mode": resolved_mode,
+                "tier2_model": model,
+                "tier2_thinking_level": resolved_thinking,
+                "local_asr_model": resolved_asr_model,
+                "spot_check_rate": resolved_rate,
+                "total_slides": len(results),
+                "tier1_clean_candidates": len(clean_candidates),
+                "tier1_local_passed": tier1_local_passed,
+                "tier2_gemini_checked": tier2_gemini_checked,
+                "spot_checked_clean_clips": len(spot_checked_slides),
+                "spot_checked_slides": spot_checked_slides,
+                "spot_check_failures": spot_check_failures,
+                "spot_check_full_escalation_triggered": full_escalation_triggered,
+                "escalation_reason_counts": reason_counts,
+                "estimated_api_calls_saved": tier1_local_passed,
+            },
         },
         "slides": results,
     }
@@ -780,6 +1148,7 @@ def write_report(folder: Path, report: dict[str, Any]) -> tuple[Path, Path]:
     )
 
     summary = report["summary"]
+    two_tier = summary.get("two_tier_audit")
     lines = [
         "# TTS Fidelity Report",
         "",
@@ -789,18 +1158,29 @@ def write_report(folder: Path, report: dict[str, Any]) -> tuple[Path, Path]:
         f"- Mean fidelity: {summary['mean_fidelity_percent']}%",
         f"- Minimum fidelity: {summary['minimum_fidelity_percent']}%",
         f"- Slides passed: {summary['passed']}/{summary['slides']}",
-        "",
-        "| Slide | Fidelity | Word errors | Status | Main differences |",
-        "|---:|---:|---:|---|---|",
     ]
+    if isinstance(two_tier, dict):
+        lines.extend([
+            f"- QA mode: {two_tier.get('qa_mode')} (Tier-2 thinking: {two_tier.get('tier2_thinking_level')})",
+            f"- Tier-1 local passed: {two_tier.get('tier1_local_passed')} | "
+            f"Tier-2 Gemini checked: {two_tier.get('tier2_gemini_checked')} | "
+            f"Random spot-checks: {two_tier.get('spot_checked_clean_clips')} "
+            f"({float(two_tier.get('spot_check_rate', 0.0)) * 100:.1f}%)",
+        ])
+    lines.extend([
+        "",
+        "| Slide | Fidelity | Word errors | Status | Tier | Main differences |",
+        "|---:|---:|---:|---|---|---|",
+    ])
     for item in report["slides"]:
         differences = "; ".join(
             f"{d['type']}: '{d['expected']}' -> '{d['heard']}'"
             for d in item["differences"][:3]
         )
+        tier_label = item.get("qa_tier", "tier2_gemini")
         lines.append(
             f"| {item['slide']} | {item['fidelity_percent']:.3f}% | "
-            f"{item['word_errors']} | {item['status']} | {differences} |"
+            f"{item['word_errors']} | {item['status']} | {tier_label} | {differences} |"
         )
     md_path = folder / "tts_fidelity_report.md"
     md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -820,6 +1200,29 @@ def main(argv: list[str] | None = None) -> int:
         "--workers",
         type=int,
         default=max(1, int(os.environ.get("MICROGEN_TTS_QA_WORKERS", "1"))),
+    )
+    parser.add_argument(
+        "--qa-mode",
+        choices=("two_tier", "full_gemini"),
+        default=None,
+        help="TTS QA mode (default: two_tier via MICROGEN_TTS_QA_MODE).",
+    )
+    parser.add_argument(
+        "--spot-check-rate",
+        type=float,
+        default=None,
+        help="Random Tier-2 spot-check fraction on Tier-1-clean clips (min 0.05; default 0.075).",
+    )
+    parser.add_argument(
+        "--thinking-level",
+        choices=("low", "medium", "high"),
+        default=None,
+        help="Gemini 3.8 Flash thinking level for Tier-2 checks (default: low).",
+    )
+    parser.add_argument(
+        "--local-asr-model",
+        default=None,
+        help="Local Whisper model for Tier-1 screening (default: small.en).",
     )
     parser.add_argument(
         "--strict",
@@ -842,6 +1245,10 @@ def main(argv: list[str] | None = None) -> int:
         model=args.model,
         threshold=args.threshold,
         workers=args.workers,
+        qa_mode=args.qa_mode,
+        spot_check_rate=args.spot_check_rate,
+        thinking_level=args.thinking_level,
+        local_asr_model=args.local_asr_model,
     )
     json_path, md_path = write_report(args.folder, report)
     print(
