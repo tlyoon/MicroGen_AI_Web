@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "kind": "new_capability",
+  "summary": "Implement owner-authorized two-tier TTS fidelity QA (MICROGEN_TWO_TIER_TTS_QA_V1): Tier-1 local Whisper ASR + stdlib WAV DSP checks + script pronunciation-risk screening, mandatory Tier-2 escalation to gemini-3.8-flash (thinking_level='low') for any flagged/imperfect/anomalous clip, 5-10% (default 7.5%, min 1) random Tier-2 statistical spot-checks on clean clips with fail-safe full-part escalation on spot-check failure, and fail-closed verification in lecture_release_gate.",
+  "independent_test": "tests/test_two_tier_tts_qa_v1.py",
+  "why_not_blocker_repair": "Owner-authorized cost-optimization and statistical-assurance capability for TTS fidelity QA rather than a runtime blocker repair."
+}

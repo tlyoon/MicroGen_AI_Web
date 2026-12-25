@@ -22,9 +22,15 @@ def main(argv: list[str] | None = None) -> int:
     os.environ["MICROGEN_ACTIVE_GENERATION_STAGE"] = "tts_qa"
     script = str(request["script"])
     model = str(request["model"])
+    thinking_level = request.get("thinking_level")
     output_path = Path(request["output_path"])
 
-    payload = _inspect_audio_direct(wav_path, script, model=model)
+    payload = _inspect_audio_direct(
+        wav_path,
+        script,
+        model=model,
+        thinking_level=thinking_level,
+    )
     temporary = output_path.with_suffix(".json.partial")
     temporary.write_text(
         json.dumps(payload, ensure_ascii=False),

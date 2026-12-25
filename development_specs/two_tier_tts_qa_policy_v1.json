@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "policy_id": "MICROGEN_TWO_TIER_TTS_QA_V1",
+  "owner_authorized_date": "2026-12-25",
+  "scope": "all_tts_fidelity_qa_for_microgen_ai_web",
+  "default_qa_mode": "two_tier",
+  "tier1_local_screening": {
+    "asr_backends_priority": ["faster-whisper", "openai-whisper"],
+    "default_local_asr_model": "small.en",
+    "require_exact_100_percent_word_fidelity": true,
+    "require_zero_pronunciation_risk_hints": true,
+    "require_wav_dsp_clean": true,
+    "dsp_checks": [
+      "empty_or_too_short_audio",
+      "silent_or_near_silent_audio",
+      "audio_clipping",
+      "unexpected_internal_silence",
+      "possible_tail_truncation",
+      "anomalous_speaking_rate"
+    ],
+    "fallback_when_local_asr_unavailable": "escalate_all_to_tier2_gemini"
+  },
+  "tier2_gemini_audit": {
+    "model": "gemini-3.8-flash",
+    "standing_authorization_policy": "USER_CONFIRMED_MICROGEN_AI_WEB_2026_11_27",
+    "tier2_thinking_level": "low",
+    "mandatory_escalation_triggers": [
+      "local_asr_unavailable",
+      "local_asr_error",
+      "local_transcript_empty",
+      "local_fidelity_below_100",
+      "pronunciation_risk_flagged",
+      "dsp_anomaly"
+    ]
+  },
+  "tier2_thinking_level": "low",
+  "min_spot_check_rate": 0.05,
+  "spot_check_rate": 0.075,
+  "max_spot_check_rate": 0.10,
+  "min_spot_check_clips_when_clean_present": 1,
+  "require_full_part_escalation_on_spot_check_failure": true,
+  "voice_consistency_unchanged": {
+    "model": "gemini-3.8-flash",
+    "min_voice_similarity_percent": 95.0
+  }
+}

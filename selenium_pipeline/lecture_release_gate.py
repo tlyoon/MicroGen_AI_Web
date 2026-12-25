@@ -236,6 +236,66 @@ def _verify_tts_fidelity(
             f"{part_id}: major TTS pronunciation_issues reported at segment {idx}",
         )
 
+    two_tier = summary.get("two_tier_audit")
+    if isinstance(two_tier, dict) and two_tier.get("qa_mode") == "two_tier":
+        from .tts_two_tier_qa import MIN_SPOT_CHECK_RATE, POLICY_ID as TWO_TIER_POLICY_ID
+
+        _require(
+            two_tier.get("policy_id") == TWO_TIER_POLICY_ID,
+            f"{part_id}: unexpected two_tier_audit policy_id: {two_tier.get('policy_id')!r}",
+        )
+        rate = two_tier.get("spot_check_rate")
+        _require(
+            type(rate) in (int, float) and math.isfinite(rate) and MIN_SPOT_CHECK_RATE <= rate <= 1.0,
+            f"{part_id}: invalid two-tier spot_check_rate: {rate!r}",
+        )
+        t1_slides = [r for r in slides if r.get("qa_tier") == "tier1_local"]
+        t2_slides = [r for r in slides if r.get("qa_tier") == "tier2_gemini"]
+        _require(
+            len(t1_slides) + len(t2_slides) == expected_n
+            and two_tier.get("tier1_local_passed") == len(t1_slides)
+            and two_tier.get("tier2_gemini_checked") == len(t2_slides),
+            f"{part_id}: two_tier_audit slide tier counts disagree with per-slide provenance",
+        )
+        for row in t1_slides:
+            _require(
+                float(row.get("fidelity_percent", 0.0)) == 100.0,
+                f"{part_id}: tier1_local pass requires exact 100.0% word fidelity at slide {row.get('slide')}",
+            )
+            _require(
+                not row.get("escalation_reasons"),
+                f"{part_id}: unescalated trigger on tier1_local slide {row.get('slide')}",
+            )
+            dsp = row.get("dsp_audit")
+            _require(
+                isinstance(dsp, dict) and dsp.get("passed") is True,
+                f"{part_id}: tier1_local slide {row.get('slide')} missing clean dsp_audit",
+            )
+        spot_failures = two_tier.get("spot_check_failures")
+        _require(isinstance(spot_failures, list), f"{part_id}: malformed spot_check_failures")
+        if spot_failures:
+            _require(
+                len(t1_slides) == 0 and two_tier.get("spot_check_full_escalation_triggered") is True,
+                f"{part_id}: spot-check failure requires full Tier-2 escalation with 0 tier1_local passes",
+            )
+        actual_spot_checked = [r for r in t2_slides if r.get("spot_checked") is True]
+        reported_spot = two_tier.get("spot_checked_clean_clips")
+        clean_candidates = two_tier.get("tier1_clean_candidates")
+        _require(
+            type(reported_spot) is int
+            and reported_spot == len(actual_spot_checked)
+            and type(clean_candidates) is int
+            and clean_candidates >= len(t1_slides) + reported_spot,
+            f"{part_id}: two_tier_audit spot-check provenance mismatch",
+        )
+        if len(t1_slides) > 0:
+            min_required_spot = max(1, math.ceil(clean_candidates * MIN_SPOT_CHECK_RATE))
+            _require(
+                reported_spot >= min_required_spot,
+                f"{part_id}: insufficient random Gemini spot-checks "
+                f"({reported_spot} < required {min_required_spot} for {clean_candidates} clean clips)",
+            )
+
 
 def _verify_voice_consistency(
     vc_report: dict[str, Any],
