@@ -3418,6 +3418,20 @@
       "environment": "Fresh Windows PC cloning MicroGen_AI_Web and running Launch-MicroGen.ps1 -EnsureOnly against miniconda3 microgen_ai without google-genai.",
       "retry_policy": "Treat ModuleNotFoundError and ValueError from importlib.util.find_spec as a missing package so auto-install via pip install -r requirements-worker.txt proceeds cleanly.",
       "enabled": true
+    },
+    {
+      "id": "ANTIGRAVITY_USAGE_TABLE_SCHTASKS_SHARED_COORD_20261226",
+      "match_type": "codex_quota_resume_recovery",
+      "signature": "AGY_USAGE_NONZERO_REMAINING_FALSE_EXHAUSTED_AND_SCHTASKS_261_LIMIT",
+      "mechanism": "PARSE_AGY_USAGE_TABLE_PERCENTAGES_WRAP_SCHTASKS_AND_AUTODETECT_MY_DRIVE_CLAIMS",
+      "handler": "NORMAL_SOURCE_BOUND_CODEX_QUOTA_RECOVERY",
+      "classification": "CAMPAIGN_SUPERVISOR_FALSE_QUOTA_HOLD_AND_SCHEDULER_LIMIT",
+      "preconditions": "Windows PC running Watch-MicroGenCampaign.ps1 InstallTask/Tick or hybrid_runner fleet-status under G:\\My Drive without MICROGEN_GEMINI_LANE_DIR set and with non-zero agy usage remaining quota.",
+      "verification_test": "tests/test_quota_resilient_finish_and_auto_resume_v1.py::TestAntigravityCampaignSupervisor::test_probe_agy_usage_table_and_shared_drive_coord_and_short_schtasks",
+      "last_verified_date": "2026-12-26",
+      "environment": "zenbook running Watch-MicroGenCampaign.ps1 InstallTask and Tick on Serway_22_27 where agy usage reported 23% weekly and 97% 5h remaining, schtasks /TR exceeded 261 chars, and claims fell back to local C:.",
+      "retry_policy": "Parse Gemini remaining percentages from agy usage table before keyword fallback, invoke short wrapper scripts for schtasks /TR, and resolve <My Drive>/MicroGen_Coordination/subchapter_claims automatically.",
+      "enabled": true
     }
   ]
 }

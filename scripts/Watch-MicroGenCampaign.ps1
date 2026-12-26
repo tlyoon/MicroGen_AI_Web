@@ -68,9 +68,21 @@ switch ($Action) {
             throw "Campaign file not found ($CampaignFile). Provide -SourceRoot to initialize it first."
         }
 
+        $CampaignDir = Split-Path -Parent $CampaignFile
+        if (-not (Test-Path $CampaignDir)) { New-Item -ItemType Directory -Path $CampaignDir -Force | Out-Null }
+
+        # Keep schtasks /TR well below Windows' 261-character limit via tiny wrapper scripts
+        $FinishWrapper = Join-Path $CampaignDir "fw_$Slug.ps1"
+        $SupervisorWrapper = Join-Path $CampaignDir "sup_$Slug.ps1"
+        $EscWatch = $PSCommandPath.Replace("'", "''")
+        $EscCampaignId = $CampaignId.Replace("'", "''")
+        $EscCampaignFile = $CampaignFile.Replace("'", "''")
+        Set-Content -Path $FinishWrapper -Encoding UTF8 -Value "& '$EscWatch' -Action StartFinishWorker -CampaignId '$EscCampaignId'"
+        Set-Content -Path $SupervisorWrapper -Encoding UTF8 -Value "& '$EscWatch' -Action Tick -CampaignId '$EscCampaignId' -CampaignFile '$EscCampaignFile'"
+
         $PsExe = "powershell.exe"
-        $FinishCmd = "`"$PsExe`" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Action StartFinishWorker -CampaignId `"$CampaignId`""
-        $SupervisorCmd = "`"$PsExe`" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Action Tick -CampaignId `"$CampaignId`" -CampaignFile `"$CampaignFile`""
+        $FinishCmd = "`"$PsExe`" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$FinishWrapper`""
+        $SupervisorCmd = "`"$PsExe`" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$SupervisorWrapper`""
 
         & schtasks.exe /Create /F /SC MINUTE /MO $FinishWorkerIntervalMinutes /TN $FinishTaskName /TR $FinishCmd
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -84,6 +96,11 @@ switch ($Action) {
     "UninstallTask" {
         & schtasks.exe /Delete /F /TN $FinishTaskName | Out-Null
         & schtasks.exe /Delete /F /TN $SupervisorTaskName | Out-Null
+        $CampaignDir = Split-Path -Parent $CampaignFile
+        foreach ($w in @("fw_$Slug.ps1", "sup_$Slug.ps1")) {
+            $wp = Join-Path $CampaignDir $w
+            if (Test-Path $wp) { Remove-Item -Path $wp -Force -ErrorAction SilentlyContinue }
+        }
         Write-Host "Removed scheduled tasks: $FinishTaskName, $SupervisorTaskName"
         exit 0
     }

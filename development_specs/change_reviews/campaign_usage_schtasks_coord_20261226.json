@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Fix three multi-PC campaign supervisor blockers discovered on zenbook: (1) parse real tabular agy usage output so non-zero remaining Gemini quota (e.g. 23% weekly / 97% 5h) returns AVAILABLE instead of false EXHAUSTED, (2) generate short PowerShell wrapper scripts in Watch-MicroGenCampaign.ps1 so schtasks /TR stays well below Windows' 261-character limit, and (3) auto-resolve shared <My Drive>/MicroGen_Coordination/subchapter_claims when source_root is under Google Drive My Drive.",
+  "independent_test": "tests/test_quota_resilient_finish_and_auto_resume_v1.py"
+}
