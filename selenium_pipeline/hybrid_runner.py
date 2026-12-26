@@ -275,7 +275,7 @@ def cmd_prepare(
 
     claim_info: dict[str, Any] | None = None
     if acquire_claim:
-        coord = SubchapterClaimCoordinator(coord_dir=coord_dir, settle_s=settle_s)
+        coord = SubchapterClaimCoordinator(coord_dir=coord_dir, source_root=root, settle_s=settle_s)
         lease = coord.claim_subchapter(root, subchapter, allow_same_host_reclaim=True, raise_on_conflict=True)
         assert lease is not None
         claim_info = {
@@ -952,7 +952,7 @@ def cmd_finish(
     plan = json.loads((ws / "lesson_plan.json").read_text(encoding="utf-8"))
     parts = plan["parts"]
 
-    coord = SubchapterClaimCoordinator(coord_dir=coord_dir) if complete_claim else None
+    coord = SubchapterClaimCoordinator(coord_dir=coord_dir, source_root=root) if complete_claim else None
     with contextlib.ExitStack() as stack:
         if coord is not None:
             lease = coord.get_host_claim_lease(root, subchapter)
@@ -1156,12 +1156,12 @@ def main(argv: list[str] | None = None) -> int:
     elif args.action == "fleet-status":
         if not args.source_root:
             ap.error("fleet-status requires --source-root")
-        coord = SubchapterClaimCoordinator(coord_dir=args.coord_dir)
+        coord = SubchapterClaimCoordinator(coord_dir=args.coord_dir, source_root=args.source_root)
         res = coord.fleet_status(args.source_root, chapters=chapters, skip=skip_set)
     elif args.action == "claim-next":
         if not args.source_root:
             ap.error("claim-next requires --source-root")
-        coord = SubchapterClaimCoordinator(coord_dir=args.coord_dir, settle_s=args.settle_seconds)
+        coord = SubchapterClaimCoordinator(coord_dir=args.coord_dir, source_root=args.source_root, settle_s=args.settle_seconds)
         lease = coord.claim_next(args.source_root, chapters=chapters, skip=skip_set)
         res = (
             {"status": "CLAIMED", "claim_path": str(lease.claim_path), "claim": lease.payload}
@@ -1171,7 +1171,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.action == "release-claim":
         if not args.source_root or not args.subchapter:
             ap.error("release-claim requires --source-root and --subchapter")
-        coord = SubchapterClaimCoordinator(coord_dir=args.coord_dir)
+        coord = SubchapterClaimCoordinator(coord_dir=args.coord_dir, source_root=args.source_root)
         count = coord.release_claim(args.source_root, args.subchapter)
         res = {"status": "RELEASED", "subchapter": args.subchapter, "released_count": count}
     elif args.action == "prepare":

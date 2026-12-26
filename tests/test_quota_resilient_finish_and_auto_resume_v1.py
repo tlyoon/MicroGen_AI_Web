@@ -402,6 +402,70 @@ class TestAntigravityCampaignSupervisor(unittest.TestCase):
         self.assertEqual(sup.probe_agy_quota("agy", runner=mk_proc(1, "", "Authentication required"))["status"], "AUTH_REQUIRED")
         self.assertEqual(sup.probe_agy_quota("agy", runner=mk_proc(2, "", "network timeout"))["status"], "PROBE_UNAVAILABLE")
 
+    def test_probe_agy_usage_table_and_shared_drive_coord_and_short_schtasks(self):
+        def mk_proc(rc: int, out: str = "", err: str = ""):
+            return lambda *a, **kw: subprocess.CompletedProcess(a[0], rc, out, err)
+
+        now = datetime(2026, 12, 26, 10, 54, 0, tzinfo=timezone.utc)
+        # Exact real `agy usage` output from zenbook (23% weekly, 97% 5h remaining) MUST be AVAILABLE!
+        real_avail = (
+            "Gemini Models\tWeekly Limit Remaining\t23%\t2026-12-28T13:24:10Z\n"
+            "Gemini Models\tFive Hour Limit Remaining\t97%\t2026-12-26T14:55:09Z\n"
+            "Claude and GPT models\tWeekly Limit Remaining\t100%\t\n"
+            "Claude and GPT models\tFive Hour Limit Remaining\t100%\n"
+        )
+        res_avail = sup.probe_agy_quota("agy", runner=mk_proc(0, real_avail), now=now)
+        self.assertEqual(res_avail["status"], "AVAILABLE")
+        self.assertFalse(sup.parse_quota_halt_info(real_avail, now=now)["is_quota_halt"])
+
+        # Claude/GPT at 0% must NOT block Gemini when Gemini still has remaining quota.
+        claude_zero = (
+            "Gemini Models\tWeekly Limit Remaining\t23%\t2026-12-28T13:24:10Z\n"
+            "Gemini Models\tFive Hour Limit Remaining\t97%\t2026-12-26T14:55:09Z\n"
+            "Claude and GPT models\tWeekly Limit Remaining\t0%\t2026-12-28T13:24:10Z\n"
+        )
+        self.assertEqual(sup.probe_agy_quota("agy", runner=mk_proc(0, claude_zero), now=now)["status"], "AVAILABLE")
+
+        # Gemini 5h at 0% while weekly at 23% MUST halt with scope='5h' and the 5h reset time (+120s buffer).
+        five_h_zero = (
+            "Gemini Models\tWeekly Limit Remaining\t23%\t2026-12-28T13:24:10Z\n"
+            "Gemini Models\tFive Hour Limit Remaining\t0%\t2026-12-26T14:55:09Z\n"
+        )
+        res_5h = sup.probe_agy_quota("agy", runner=mk_proc(0, five_h_zero), now=now)
+        self.assertEqual(res_5h["status"], "EXHAUSTED")
+        self.assertEqual(res_5h["quota_scope"], "5h")
+        self.assertEqual(res_5h["resume_after_utc"], "2026-12-26T14:57:09+00:00")
+
+        # Both 5h and weekly at 0% MUST wait for the later (weekly) reset timestamp.
+        both_zero = (
+            "Gemini Models\tWeekly Limit Remaining\t0%\t2026-12-28T13:24:10Z\n"
+            "Gemini Models\tFive Hour Limit Remaining\t0%\t2026-12-26T14:55:09Z\n"
+        )
+        res_both = sup.probe_agy_quota("agy", runner=mk_proc(0, both_zero), now=now)
+        self.assertEqual(res_both["status"], "EXHAUSTED")
+        self.assertEqual(res_both["quota_scope"], "weekly")
+        self.assertEqual(res_both["resume_after_utc"], "2026-12-28T13:26:10+00:00")
+
+        # Shared Google Drive My Drive auto-detection for multi-PC coordination without .env overrides.
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            my_drive_book = tmp / "My Drive" / "Serway" / "Serway_22_27"
+            my_drive_book.mkdir(parents=True)
+            empty_env = {"LOCALAPPDATA": str(tmp / "local"), "MICROVID_CONFIG_DIR": str(tmp / "mv")}
+            resolved = mpc.default_coordination_dir(empty_env, source_root=my_drive_book)
+            self.assertEqual(resolved, (tmp / "My Drive" / "MicroGen_Coordination" / "subchapter_claims").resolve())
+
+            local_book = tmp / "LocalBooks" / "Serway"
+            local_book.mkdir(parents=True)
+            resolved_local = mpc.default_coordination_dir(empty_env, source_root=local_book)
+            self.assertEqual(resolved_local, (tmp / "mv" / "work" / "claims").resolve())
+
+        # Watch-MicroGenCampaign.ps1 uses short wrapper scripts so schtasks /TR stays well under 261 chars.
+        ps_text = (REPO_ROOT / "scripts" / "Watch-MicroGenCampaign.ps1").read_text(encoding="utf-8")
+        self.assertIn("sup_$Slug.ps1", ps_text)
+        self.assertIn("fw_$Slug.ps1", ps_text)
+        self.assertNotIn('-CampaignFile `"$CampaignFile`""', ps_text)
+
     def test_supervisor_drains_finish_queue_during_quota_wait_and_auto_resumes_after_reset(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)

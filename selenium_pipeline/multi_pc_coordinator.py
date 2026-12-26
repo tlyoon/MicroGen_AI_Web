@@ -87,7 +87,22 @@ def parse_chapter_spec(spec: str | None) -> list[int] | None:
     return ordered
 
 
-def default_coordination_dir(environ: dict[str, str] | None = None) -> Path:
+def _find_shared_drive_root(source_root: Path | None) -> Path | None:
+    """If ``source_root`` lies under a Google Drive ``My Drive`` mount, return that mount root."""
+    if source_root is None:
+        return None
+    resolved = Path(source_root).expanduser().resolve()
+    for ancestor in (resolved, *resolved.parents):
+        if ancestor.name.lower() == "my drive":
+            return ancestor
+    return None
+
+
+def default_coordination_dir(
+    environ: dict[str, str] | None = None,
+    *,
+    source_root: Path | None = None,
+) -> Path:
     """Resolve the shared N-PC subchapter claims directory."""
     env = dict(os.environ if environ is None else environ)
     env_file_settings = read_microvid_env_settings(env)
@@ -105,6 +120,10 @@ def default_coordination_dir(environ: dict[str, str] | None = None) -> Path:
     )
     if lane_dir:
         return Path(lane_dir).expanduser().resolve().parent / "subchapter_claims"
+
+    drive_root = _find_shared_drive_root(source_root)
+    if drive_root is not None:
+        return drive_root / "MicroGen_Coordination" / "subchapter_claims"
 
     return microvid_work_dir(env, create=True) / "claims"
 
@@ -221,6 +240,7 @@ class SubchapterClaimCoordinator:
         self,
         coord_dir: Path | None = None,
         *,
+        source_root: Path | None = None,
         host: str | None = None,
         worker_id: str | None = None,
         lease_ttl_s: float = 1800.0,
@@ -230,7 +250,7 @@ class SubchapterClaimCoordinator:
         self.root = (
             Path(coord_dir).expanduser().resolve()
             if coord_dir is not None
-            else default_coordination_dir(environ)
+            else default_coordination_dir(environ, source_root=source_root)
         )
         self.active_dir = self.root / "active"
         self.completed_dir = self.root / "completed"

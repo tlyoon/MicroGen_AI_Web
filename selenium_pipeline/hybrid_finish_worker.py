@@ -355,7 +355,7 @@ def enqueue_finish_job(
     _atomic_write_json(pending_path, job_payload)
 
     if complete_claim:
-        coord = SubchapterClaimCoordinator(coord_dir=coord_dir)
+        coord = SubchapterClaimCoordinator(coord_dir=coord_dir, source_root=root)
         coord.update_claim_metadata(
             root,
             subchapter,

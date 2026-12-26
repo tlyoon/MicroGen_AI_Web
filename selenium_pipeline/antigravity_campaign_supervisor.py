@@ -167,9 +167,112 @@ def _detect_quota_scope(text: str) -> str:
         return "weekly"
     if "daily" in low or "per-day" in low or "per day" in low:
         return "daily"
-    if re.search(r"\b5[\s-]?hour", low):
+    if re.search(r"\b(?:5|five)[\s-]?hour", low):
         return "5h"
     return "unknown"
+
+
+_USAGE_PCT_RE = re.compile(r"(?<!\d)(\d{1,3}(?:\.\d+)?)\s*%")
+
+
+def _parse_agy_usage_table(
+    text: str,
+    *,
+    now_dt: datetime,
+    safety_buffer_s: int = DEFAULT_RESET_SAFETY_BUFFER_S,
+) -> dict[str, Any] | None:
+    """Parse structured ``agy usage`` remaining/used percentage rows.
+
+    Real ``agy usage`` prints rows such as:
+        Gemini Models\\tWeekly Limit Remaining\\t23%\\t2026-12-28T13:24:10Z
+        Gemini Models\\tFive Hour Limit Remaining\\t97%\\t2026-12-26T14:55:09Z
+    When Gemini rows exist, only Gemini rows gate MAW readiness (Claude/GPT rows
+    are reported for context without blocking Gemini sessions).
+    """
+    rows: list[dict[str, Any]] = []
+    for raw_line in str(text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        low = line.lower()
+        has_remaining = "remaining" in low
+        has_used = bool(re.search(r"\bused\b", low))
+        if not (has_remaining or has_used):
+            continue
+        m_pct = _USAGE_PCT_RE.search(line)
+        if not m_pct:
+            continue
+        pct = float(m_pct.group(1))
+        remaining_pct = pct if has_remaining else max(0.0, 100.0 - pct)
+        scope = _detect_quota_scope(line)
+        reset_dt, reset_src = _extract_reset_datetime(line, now_dt)
+        is_gemini = "gemini" in low
+        is_other_provider = any(tok in low for tok in ("claude", "gpt", "openai", "anthropic")) and not is_gemini
+        rows.append(
+            {
+                "line": line,
+                "scope": scope,
+                "remaining_pct": remaining_pct,
+                "reset_dt": reset_dt,
+                "reset_source": reset_src,
+                "is_gemini": is_gemini,
+                "is_other_provider": is_other_provider,
+            }
+        )
+
+    if not rows:
+        return None
+
+    gemini_rows = [r for r in rows if r["is_gemini"]]
+    relevant = gemini_rows if gemini_rows else [r for r in rows if not r["is_other_provider"]]
+    if not relevant:
+        relevant = rows
+
+    summary = [
+        {
+            "scope": r["scope"],
+            "remaining_pct": r["remaining_pct"],
+            "is_gemini": r["is_gemini"],
+            "reset_utc": _iso_utc(r["reset_dt"]) if r["reset_dt"] is not None else None,
+        }
+        for r in relevant
+    ]
+
+    exhausted = [r for r in relevant if r["remaining_pct"] <= 0.0]
+    if not exhausted:
+        return {
+            "status": "AVAILABLE",
+            "quota_scope": None,
+            "resume_after_utc": None,
+            "reset_source": None,
+            "usage_rows": summary,
+        }
+
+    # Pick the exhausted window that requires waiting the longest (e.g. weekly > 5h if both are 0%).
+    best_row = None
+    best_resume_dt: datetime | None = None
+    best_reset_src: str | None = None
+    for r in exhausted:
+        if r["reset_dt"] is not None:
+            cand_dt = r["reset_dt"] + timedelta(seconds=max(0, int(safety_buffer_s)))
+            cand_src = r["reset_source"]
+        else:
+            cooldown_s = _FALLBACK_COOLDOWN_S.get(r["scope"], _FALLBACK_COOLDOWN_S["unknown"])
+            cand_dt = now_dt + timedelta(seconds=cooldown_s)
+            cand_src = f"fallback_cooldown_{r['scope']}"
+        if best_resume_dt is None or cand_dt > best_resume_dt:
+            best_row = r
+            best_resume_dt = cand_dt
+            best_reset_src = cand_src
+
+    assert best_row is not None and best_resume_dt is not None
+    return {
+        "status": "EXHAUSTED",
+        "quota_scope": best_row["scope"],
+        "resume_after_utc": _iso_utc(best_resume_dt),
+        "reset_source": best_reset_src,
+        "usage_rows": summary,
+    }
 
 
 def _extract_reset_datetime(text: str, now_dt: datetime) -> tuple[datetime | None, str | None]:
@@ -232,7 +335,17 @@ def parse_quota_halt_info(
 ) -> dict[str, Any]:
     """Parse Antigravity quota-halt scope and reset time from CLI/log text."""
     now_dt = _utc_now(now)
-    sample = str(text or "")
+    raw_sample = str(text or "")
+    # Ignore informational usage-table lines that show >0% remaining (e.g. "Weekly Limit Remaining\t23%").
+    filtered_lines: list[str] = []
+    for ln in raw_sample.splitlines():
+        low = ln.lower()
+        if "remaining" in low:
+            m_pct = _USAGE_PCT_RE.search(ln)
+            if m_pct and float(m_pct.group(1)) > 0.0:
+                continue
+        filtered_lines.append(ln)
+    sample = "\n".join(filtered_lines)
     matched = [pat.pattern for pat in _QUOTA_HALT_PATTERNS if pat.search(sample)]
     if not matched:
         return {
@@ -328,6 +441,15 @@ def probe_agy_quota(
             "checked_utc": _iso_utc(now_dt),
             "raw_excerpt": excerpt,
         }
+
+    if proc.returncode == 0:
+        table_result = _parse_agy_usage_table(combined, now_dt=now_dt)
+        if table_result is not None:
+            return {
+                **table_result,
+                "checked_utc": _iso_utc(now_dt),
+                "raw_excerpt": excerpt,
+            }
 
     qinfo = parse_quota_halt_info(combined, now=now_dt)
     if qinfo["is_quota_halt"]:
@@ -849,6 +971,7 @@ def run_supervisor_tick(
         queue_dir = Path(campaign.get("queue_dir") or microvid_finish_queue_dir())
         coord = SubchapterClaimCoordinator(
             coord_dir=coord_dir,
+            source_root=source_root,
             settle_s=float(campaign.get("settle_s", 10.0)),
         )
         _drain_fn = drain_worker_fn or drain_finish_queue
@@ -1135,7 +1258,10 @@ def record_manual_quota_halt(
     campaign["last_decision"] = "HELD_QUOTA_WAIT"
     _save_campaign(cpath, campaign)
 
-    coord = SubchapterClaimCoordinator(coord_dir=Path(campaign["coord_dir"]) if campaign.get("coord_dir") else None)
+    coord = SubchapterClaimCoordinator(
+        coord_dir=Path(campaign["coord_dir"]) if campaign.get("coord_dir") else None,
+        source_root=Path(campaign["source_root"]),
+    )
     queue_dir = Path(campaign.get("queue_dir") or microvid_finish_queue_dir())
     release_flag = (
         bool(campaign.get("release_unauthored_claims_on_quota_halt", False))
