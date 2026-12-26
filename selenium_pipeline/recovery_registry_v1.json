@@ -3404,6 +3404,20 @@
       "environment": "Windows clean checkout with core.autocrlf=true on main 5105aca/a080084 where development_session_bootstrap_v2 raised STALE_CONTRACT_AGENTS.md.",
       "retry_policy": "Hash canonical Git blob; never rewrite worktree; fail closed on dirty tree, untracked files, wrong HEAD, BOM, stray CR, or any modified byte.",
       "enabled": true
+    },
+    {
+      "id": "WINDOWS_BOOTSTRAP_DOTTED_IMPORT_PROBE_20261226",
+      "match_type": "hp_bootstrap_continuation",
+      "signature": "WINDOWS_BOOTSTRAP_FIND_SPEC_DOTTED_PARENT_MODULE_NOT_FOUND",
+      "mechanism": "CATCH_MODULE_NOT_FOUND_AND_VALUE_ERROR_IN_FIND_SPEC_LIBRARY_PROBE",
+      "handler": "NORMAL_HP_FINITE_PREINSTALL_BOOTSTRAP",
+      "classification": "FRESH_PC_DOTTED_PACKAGE_PROBE_CRASH",
+      "preconditions": "Fresh Windows PC running windows_bootstrap --ensure or Launch-MicroGen.ps1 when a dotted required module parent package (e.g. google for google.genai) is not yet installed.",
+      "verification_test": "tests/test_windows_portable_multi_pc_v1.py::WindowsBootstrapAndMicrovidTests::test_check_missing_libraries_real_subprocess_handles_missing_dotted_parent",
+      "last_verified_date": "2026-12-26",
+      "environment": "Fresh Windows PC cloning MicroGen_AI_Web and running Launch-MicroGen.ps1 -EnsureOnly against miniconda3 microgen_ai without google-genai.",
+      "retry_policy": "Treat ModuleNotFoundError and ValueError from importlib.util.find_spec as a missing package so auto-install via pip install -r requirements-worker.txt proceeds cleanly.",
+      "enabled": true
     }
   ]
 }
