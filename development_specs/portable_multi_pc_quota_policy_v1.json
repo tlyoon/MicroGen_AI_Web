@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "policy_id": "MICROGEN_PORTABLE_WINDOWS_MULTI_PC_QUOTA_V1",
+  "owner_authorization_date": "2026-12-26",
+  "supported_platforms": [
+    "win32"
+  ],
+  "linux_ci_required": false,
+  "microvid_home": {
+    "default_env_var": "LOCALAPPDATA",
+    "default_relative_dir": "Microvid",
+    "override_env_var": "MICROVID_CONFIG_DIR",
+    "auth_root": "%LOCALAPPDATA%\\Microvid",
+    "default_work_dir": "%LOCALAPPDATA%\\Microvid\\work",
+    "default_workspaces_dir": "%LOCALAPPDATA%\\Microvid\\work\\workspaces",
+    "default_ledgers_dir": "%LOCALAPPDATA%\\Microvid\\work\\ledgers",
+    "fallback_venv_dir": "%LOCALAPPDATA%\\Microvid\\envs\\microgen_ai"
+  },
+  "python_environment": {
+    "required_env_name": "microgen_ai",
+    "discovery_order": [
+      "MICROGEN_PIPELINE_PYTHON",
+      "active_microgen_ai_env",
+      "standard_windows_conda_and_microvid_venv_scan",
+      "conda_or_mamba_registry_query"
+    ],
+    "creation_order": [
+      "conda_or_mamba_python_3_11",
+      "microvid_local_venv_fallback"
+    ],
+    "requirements_file": "requirements-worker.txt",
+    "auto_install_missing_libraries_on_first_launch": true,
+    "system_tools": {
+      "ffmpeg_resolution": [
+        "MICROVID_FFMPEG",
+        "PATH",
+        "imageio_ffmpeg"
+      ],
+      "pdflatex_policy": "check_and_report_with_optional_winget_flag"
+    }
+  },
+  "multi_pc_coordination": {
+    "max_concurrent_pcs": "unbounded_n_gt_2",
+    "modes_supported": [
+      "explicit_chapter_assignment_with_overlap_guard",
+      "dynamic_shared_subchapter_claim_queue"
+    ],
+    "claim_protocol": {
+      "settle_tie_break": [
+        "created_utc",
+        "host",
+        "pid",
+        "token"
+      ],
+      "default_lease_ttl_s": 1800,
+      "default_settle_s": 10.0,
+      "stale_claim_auto_recovery": true
+    }
+  },
+  "antigravity_quota_stretching": {
+    "consolidated_runner_module": "selenium_pipeline.hybrid_runner",
+    "runner_stages": [
+      "bootstrap",
+      "prepare",
+      "plan",
+      "preflight",
+      "finish"
+    ],
+    "default_tts_qa_mode": "two_tier",
+    "default_spot_check_rate": 0.075,
+    "default_tier2_thinking_level": "low",
+    "max_spoken_words_per_part": 1280,
+    "auto_pause_after_ms_selection": true,
+    "recommended_max_concurrent_subagents_per_account": 3,
+    "compiled_pdf_visual_check_resolution": "low"
+  }
+}
