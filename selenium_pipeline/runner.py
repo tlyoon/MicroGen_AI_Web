@@ -1102,16 +1102,19 @@ def _execute_unlocked(s: Settings) -> Path:
     return folder
 
 
-def doctor() -> bool:
+def doctor(*, hybrid_only: bool = False) -> bool:
     """Validate runtime imports and stage interpreters, not just module names.
 
     A successful importlib.find_spec() CALL can return None; earlier doctor
     incorrectly reported Selenium available on HP while webdriver was missing.
+    Reports Hybrid Default Mode readiness (no docling required) separately from
+    legacy Selenium/Docling full-pipeline readiness.
     """
     import importlib
     import importlib.util
 
     ready = True
+    pypdf_ok = True
     required = ("selenium.webdriver", "pypdf")
     optional = ("google.cloud.texttospeech",)
     for name in (*required, *optional):
@@ -1125,8 +1128,26 @@ def doctor() -> bool:
             outcome = "missing"
             if name in required:
                 ready = False
+            if name == "pypdf":
+                pypdf_ok = False
         print(f"[doctor] {name}: {outcome}")
 
+    hybrid_modules = ("fitz", "PIL", "faster_whisper", "numpy", "jsonschema")
+    missing_hybrid: list[str] = []
+    for mod in hybrid_modules:
+        try:
+            if importlib.util.find_spec(mod) is None:
+                missing_hybrid.append(mod)
+        except (ImportError, ModuleNotFoundError, ValueError, AttributeError):
+            missing_hybrid.append(mod)
+    hybrid_libs_ok = not missing_hybrid
+    print(
+        "[doctor] hybrid libraries (fitz, PIL, faster_whisper, numpy, jsonschema): "
+        + ("available" if hybrid_libs_ok else f"missing ({', '.join(missing_hybrid)})")
+    )
+
+    legacy_docling_ok = True
+    tts_ok = True
     for key, resolver in (
         ("pipeline Python (docling + selenium + pypdf)", pipeline_python_executable),
         ("Gemini TTS Python (google.genai)", tts_python_executable),
@@ -1136,20 +1157,60 @@ def doctor() -> bool:
             print(f"[doctor] {key}: {interpreter}")
         except (RuntimeError, OSError) as exc:
             ready = False
+            if resolver is pipeline_python_executable:
+                legacy_docling_ok = False
+            else:
+                tts_ok = False
             print(f"[doctor] {key}: missing ({exc})")
 
-    for command in ("pdflatex", "ffmpeg"):
-        executable = shutil.which(command)
-        print(f"[doctor] {command}: {executable or 'missing'}")
-        if not executable:
-            ready = False
+    pdflatex_exe = shutil.which("pdflatex")
+    print(f"[doctor] pdflatex: {pdflatex_exe or 'missing'}")
+    if not pdflatex_exe:
+        ready = False
+
+    ffmpeg_exe = shutil.which("ffmpeg")
+    hybrid_ffmpeg_exe = ffmpeg_exe
+    if not ffmpeg_exe:
+        ready = False
+        try:
+            if importlib.util.find_spec("imageio_ffmpeg") is not None:
+                imageio_ffmpeg = importlib.import_module("imageio_ffmpeg")
+                cand = getattr(imageio_ffmpeg, "get_ffmpeg_exe", lambda: None)()
+                if cand:
+                    hybrid_ffmpeg_exe = str(cand)
+        except (ImportError, ModuleNotFoundError, ValueError, AttributeError, RuntimeError, OSError):
+            pass
+    if ffmpeg_exe:
+        print(f"[doctor] ffmpeg: {ffmpeg_exe}")
+    elif hybrid_ffmpeg_exe:
+        print(f"[doctor] ffmpeg: missing on PATH (imageio-ffmpeg fallback: {hybrid_ffmpeg_exe})")
+    else:
+        print("[doctor] ffmpeg: missing")
+
     has_vendor = VENDOR.exists()
     print(f"[doctor] vendored template: {'available' if has_vendor else 'missing'}")
     ready &= has_vendor
+
+    hybrid_ready = bool(
+        pypdf_ok
+        and hybrid_libs_ok
+        and tts_ok
+        and bool(pdflatex_exe)
+        and bool(hybrid_ffmpeg_exe)
+        and has_vendor
+    )
     print(f"[doctor] model phase: {MODEL_PHASE}")
     print(f"[doctor] required Gemini browser mode: {DEFAULT_BROWSER_UI_MODE}")
+    print(
+        f"[doctor] hybrid default mode readiness (no docling required): "
+        f"{'PASS' if hybrid_ready else 'FAIL'}"
+    )
+    print(
+        f"[doctor] legacy selenium/docling readiness (optional): "
+        f"{'PASS' if (ready and legacy_docling_ok) else 'FAIL'}"
+    )
     print(f"[doctor] full-pipeline readiness: {'PASS' if ready else 'FAIL'}")
-    return bool(ready)
+    return bool(hybrid_ready if hybrid_only else ready)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1179,6 +1240,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--confirm-pro", action="store_true", help="Deprecated compatibility flag; browser model selection is now automatic")
     p.add_argument("--dry-run", action="store_true", help="Print plan; do not write files or call Gemini")
     p.add_argument("--doctor", action="store_true", help="Inspect local dependencies")
+    p.add_argument(
+        "--hybrid",
+        action="store_true",
+        help="With --doctor, exit 0 when Hybrid Default Mode is ready (no docling required)",
+    )
     args = p.parse_args(argv)
     from .paid_api_policy import set_tts_qa_approval_for_run
     set_tts_qa_approval_for_run(args.confirm_paid_tts_qa)
@@ -1188,7 +1254,7 @@ def main(argv: list[str] | None = None) -> int:
     from .communication_policy import resolve_mode
     os.environ["MICROGEN_COMMUNICATION_MODE"] = resolve_mode(args.communication_mode).value
     if args.doctor:
-        return 0 if doctor() else 2
+        return 0 if doctor(hybrid_only=args.hybrid) else 2
     if not args.subchapter and not args.chapter:
         p.error("--subchapter or --chapter is required unless --doctor")
     try:

@@ -12,10 +12,14 @@ requested MAW module inside `microgen_ai`.
 .\scripts\Launch-MicroGen.ps1 -EnsureOnly
 
 .EXAMPLE
+.\scripts\Launch-MicroGen.ps1 -Doctor
+
+.EXAMPLE
 .\scripts\Launch-MicroGen.ps1 -Module selenium_pipeline.hybrid_runner -Arguments @("fleet-status", "--source-root", "G:\My Drive\Serway\Serway_22_27", "--chapters", "22-27")
 #>
 param(
     [switch]$EnsureOnly,
+    [switch]$Doctor,
     [switch]$InstallSystemTools,
     [string]$Module = "selenium_pipeline.hybrid_runner",
     [string[]]$Arguments = @()
@@ -55,6 +59,8 @@ try {
     if ($InstallSystemTools) { $bootArgs += "--install-system-tools" }
     if ($EnsureOnly) {
         $bootArgs += "--ensure"
+    } elseif ($Doctor) {
+        $bootArgs += @("--run", "selenium_pipeline.runtime_doctor", "--", "--hybrid")
     } else {
         $bootArgs += @("--run", $Module, "--") + $Arguments
     }

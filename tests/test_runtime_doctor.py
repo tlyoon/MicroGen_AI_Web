@@ -76,6 +76,16 @@ class RuntimeDoctorTests(unittest.TestCase):
             self.assertEqual(args,["chosen.exe","-m",
                                   "selenium_pipeline.runner","--doctor"])
 
+    def test_doctor_hybrid_flag_forwards_read_only_hybrid_check(self):
+        with patch.object(runtime_doctor, "select_runner_python",
+                          return_value="chosen.exe"), patch.object(
+                            runtime_doctor.subprocess, "run",
+                            return_value=SimpleNamespace(returncode=0)) as run:
+            self.assertEqual(runtime_doctor.main(["--hybrid"]),0)
+            args=run.call_args.args[0]
+            self.assertEqual(args,["chosen.exe","-m",
+                                  "selenium_pipeline.runner","--doctor","--hybrid"])
+
     def test_refuses_generation_arguments(self):
         with self.assertRaisesRegex(runtime_doctor.RuntimeDoctorError,
                                     "no generation"):
