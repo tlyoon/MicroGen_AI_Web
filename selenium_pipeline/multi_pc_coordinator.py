@@ -476,6 +476,127 @@ class SubchapterClaimCoordinator:
                 released += 1
         return released
 
+    def get_host_claim_lease(
+        self,
+        source_root: Path,
+        subchapter: str,
+        *,
+        heartbeat_s: float = 60.0,
+    ) -> ClaimLease | None:
+        """Find this host's active claim, refresh it immediately, and return a ClaimLease."""
+        self._ensure_dirs()
+        key = self.claim_key(source_root, subchapter)
+        for path, payload in self.list_active_claims().get(key, []):
+            if payload.get("host") == self.host:
+                self.refresh_claim(path)
+                refreshed = self._read_claim(path) or payload
+                return ClaimLease(self, path, refreshed, heartbeat_s=heartbeat_s)
+        return None
+
+    def update_claim_metadata(
+        self,
+        source_root: Path,
+        subchapter: str,
+        *,
+        stage: str | None = None,
+        state: str | None = None,
+        lease_ttl_s: float | None = None,
+        extra: dict[str, Any] | None = None,
+    ) -> bool:
+        """Atomically update metadata and heartbeat on this host's active claim."""
+        self._ensure_dirs()
+        key = self.claim_key(source_root, subchapter)
+        for path, payload in self.list_active_claims().get(key, []):
+            if payload.get("host") != self.host:
+                continue
+            updated = dict(payload)
+            updated["heartbeat_epoch"] = time.time()
+            updated["heartbeat_utc"] = _utc_now()
+            if stage is not None:
+                updated["stage"] = stage
+            if state is not None:
+                updated["state"] = state
+            if lease_ttl_s is not None:
+                updated["lease_ttl_s"] = max(5.0, float(lease_ttl_s))
+            if extra:
+                updated.update(extra)
+            try:
+                tmp = path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(updated, indent=2), encoding="utf-8")
+                os.replace(tmp, path)
+                return True
+            except OSError:
+                return False
+        return False
+
+    def pause_claim_for_quota(
+        self,
+        source_root: Path,
+        subchapter: str,
+        *,
+        quota_scope: str,
+        resume_after_utc: str | None = None,
+        last_completed_stage: str | None = None,
+        workspace: Path | None = None,
+        release_for_other_pcs: bool = False,
+        now_epoch: float | None = None,
+    ) -> dict[str, Any]:
+        """Transition this host's active claim on an Antigravity quota halt.
+
+        When ``release_for_other_pcs=True``, releases the claim immediately so
+        another PC with available quota can claim it. Otherwise extends the
+        lease TTL (capped at 8 days) and marks ``state='paused_quota'`` so local
+        workspace progress is preserved until quota resets.
+        """
+        if release_for_other_pcs:
+            count = self.release_claim(
+                source_root,
+                subchapter,
+                reason=f"paused_quota:{quota_scope}",
+            )
+            return {
+                "action": "released_for_fleet",
+                "subchapter": subchapter,
+                "quota_scope": quota_scope,
+                "released_count": count,
+            }
+
+        now_ts = time.time() if now_epoch is None else float(now_epoch)
+        target_ttl = self.lease_ttl_s
+        if resume_after_utc:
+            try:
+                parsed = datetime.fromisoformat(str(resume_after_utc).replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=timezone.utc)
+                delta = parsed.timestamp() - now_ts
+                if delta > 0:
+                    target_ttl = min(max(self.lease_ttl_s, delta + 1800.0), 691200.0)
+            except ValueError:
+                pass
+
+        extra: dict[str, Any] = {
+            "quota_scope": quota_scope,
+            "resume_after_utc": resume_after_utc,
+            "workspace": str(workspace) if workspace else None,
+            "paused_utc": _utc_now(),
+        }
+        updated = self.update_claim_metadata(
+            source_root,
+            subchapter,
+            stage=last_completed_stage,
+            state="paused_quota",
+            lease_ttl_s=target_ttl,
+            extra=extra,
+        )
+        return {
+            "action": "held_paused_quota",
+            "subchapter": subchapter,
+            "quota_scope": quota_scope,
+            "resume_after_utc": resume_after_utc,
+            "lease_ttl_s": target_ttl,
+            "updated": updated,
+        }
+
     def fleet_status(
         self,
         source_root: Path,
@@ -506,6 +627,9 @@ class SubchapterClaimCoordinator:
                     "worker_id": payload.get("worker_id"),
                     "created_utc": payload.get("created_utc"),
                     "heartbeat_utc": payload.get("heartbeat_utc"),
+                    "state": payload.get("state", "active"),
+                    "stage": payload.get("stage"),
+                    "resume_after_utc": payload.get("resume_after_utc"),
                 })
             else:
                 unclaimed_list.append(sub)

@@ -49,7 +49,25 @@ This finds or creates `microgen_ai`, auto-installs missing packages from `requir
    ```
    - Visually inspect EVERY page of each part's `slides.pdf` with `read_file` (`MediaResolution: "low"`). Fix any clipping/overlap and re-run `preflight` until `PREFLIGHT_OK`.
 4. **Finish (Two-Tier TTS QA + Compose + Seek Audit + Release + Publish + Complete Claim)**:
-   ```powershell
-   python -m selenium_pipeline.hybrid_runner finish --source-root "<BOOK_ROOT>" --subchapter "<SUB>"
-   # Add --archive-dir storage_2 if existing outputs should be archived (never touches storage/ or source.pdf)
-   ```
+   - **Recommended for long-horizon / quota-safe runs** (hands off immediately to the detached native Python finish worker so authoring continues and deterministic Python finishes even during Antigravity quota halts):
+     ```powershell
+     python -m selenium_pipeline.hybrid_runner enqueue-finish --source-root "<BOOK_ROOT>" --subchapter "<SUB>"
+     # Inspect queue status:
+     python -m selenium_pipeline.hybrid_runner finish-status
+     ```
+   - Or run synchronously in a single turn:
+     ```powershell
+     python -m selenium_pipeline.hybrid_runner finish --source-root "<BOOK_ROOT>" --subchapter "<SUB>"
+     # Add --archive-dir storage_2 if existing outputs should be archived (never touches storage/ or source.pdf)
+     ```
+
+## 4. Unattended Quota Auto-Resume Watchdog (Windows Task Scheduler)
+
+```powershell
+# Install periodic finish-worker (5m) and provider-free campaign supervisor (10m) tasks (no Admin required):
+.\scripts\Watch-MicroGenCampaign.ps1 -Action InstallTask -CampaignId "serway22" -SourceRoot "<BOOK_ROOT>" -Chapters "22-27"
+# Check live campaign & finish queue status:
+.\scripts\Watch-MicroGenCampaign.ps1 -Action Status -CampaignId "serway22"
+# Remove scheduled tasks when done:
+.\scripts\Watch-MicroGenCampaign.ps1 -Action UninstallTask -CampaignId "serway22"
+```
