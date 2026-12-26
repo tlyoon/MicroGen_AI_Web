@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "kind": "new_capability",
+  "summary": "Launch Watch-MicroGenCampaign.ps1 periodic Windows Scheduled Tasks silently via windowless wscript.exe //B //NoLogo VBScript shims (SW_HIDE=0) wrapping fw_<slug>.ps1 and sup_<slug>.ps1 to eliminate periodic desktop console flashes while keeping schtasks /TR well below 261 characters.",
+  "independent_test": "tests/test_quota_resilient_finish_and_auto_resume_v1.py",
+  "why_not_blocker_repair": "Owner-requested silent desktop UX enhancement for Windows Task Scheduler launcher rather than a runtime blocker repair."
+}
