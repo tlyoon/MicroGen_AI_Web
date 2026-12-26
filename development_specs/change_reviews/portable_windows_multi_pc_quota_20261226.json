@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "kind": "new_capability",
+  "summary": "Add Windows-only PC-independent bootstrap (microgen_ai auto-discovery/creation, first-launch requirements-worker.txt completeness install, %LOCALAPPDATA%\\Microvid unified auth and default working directory), arbitrary N-PC (>2) subchapter claim/lease coordinator supporting both explicit chapter ranges and dynamic fleet queues, consolidated quota-stretching Hybrid Default Mode + Two-Tier TTS QA runner (selenium_pipeline.hybrid_runner), and repo-level Antigravity quota/bootstrap rule and skill.",
+  "independent_test": "tests/test_windows_portable_multi_pc_v1.py",
+  "why_not_blocker_repair": "Owner-authorized Windows portability, arbitrary N-PC fleet coordination, and Antigravity quota-stretching capability rather than a runtime blocker repair."
+}
