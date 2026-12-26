@@ -75,7 +75,10 @@ def select_runner_python(environ: dict[str, str] | None = None,
 def main(argv: list[str] | None = None) -> int:
     """Run dependency diagnosis only; never accept generation-stage arguments."""
     args = [] if argv is None else list(argv)
-    if args:
+    hybrid_only = False
+    if args == ["--hybrid"]:
+        hybrid_only = True
+    elif args:
         raise RuntimeDoctorError("Runtime doctor accepts no generation commands")
     try:
         python = select_runner_python()
@@ -83,9 +86,12 @@ def main(argv: list[str] | None = None) -> int:
         print("[runtime-doctor] configuration error:", exc, file=sys.stderr)
         return 2
     print("[runtime-doctor] selected pipeline interpreter:", python, flush=True)
+    cmd = [python, "-m", "selenium_pipeline.runner", "--doctor"]
+    if hybrid_only:
+        cmd.append("--hybrid")
     try:
         result = subprocess.run(
-            [python, "-m", "selenium_pipeline.runner", "--doctor"],
+            cmd,
             cwd=Path(__file__).resolve().parent.parent,
             timeout=180,
             check=False,

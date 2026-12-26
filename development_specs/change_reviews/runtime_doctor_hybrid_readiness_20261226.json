@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "kind": "new_capability",
+  "summary": "Report Hybrid Default Mode readiness (no docling required) separately from legacy Selenium/Docling readiness in runner --doctor and runtime_doctor, add read-only --hybrid flag to exit 0 when Hybrid Default Mode is ready without docling, and add -Doctor switch to scripts/Launch-MicroGen.ps1.",
+  "independent_test": "tests/test_runner_doctor_gates.py",
+  "why_not_blocker_repair": "Owner-requested enhancement separating Hybrid Default Mode readiness from optional legacy Docling readiness while preserving existing full-pipeline doctor gates."
+}
