@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "kind": "blocker_repair",
+  "summary": "Fix windows_bootstrap.check_missing_libraries failing with ModuleNotFoundError on fresh Windows PCs when a dotted required module's parent package (such as google for google.genai or google.cloud.texttospeech) is not yet installed, emit a stderr progress message before auto-installing requirements-worker.txt, and add a real-subprocess regression test.",
+  "independent_test": "tests/test_windows_portable_multi_pc_v1.py"
+}

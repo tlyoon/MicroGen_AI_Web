@@ -507,10 +507,15 @@ def check_missing_libraries(
 ) -> list[str]:
     """Return pip package names whose import modules are missing in ``python_exe``."""
     probe_code = (
-        "import importlib.util, json, sys; "
-        "mods = json.loads(sys.argv[1]); "
-        "missing = [pkg for mod, pkg in mods if importlib.util.find_spec(mod) is None]; "
-        "print(json.dumps(missing))"
+        "import importlib.util, json, sys\n"
+        "def _present(mod):\n"
+        "    try:\n"
+        "        return importlib.util.find_spec(mod) is not None\n"
+        "    except (ModuleNotFoundError, ValueError):\n"
+        "        return False\n"
+        "mods = json.loads(sys.argv[1])\n"
+        "missing = [pkg for mod, pkg in mods if not _present(mod)]\n"
+        "print(json.dumps(missing))\n"
     )
     proc = run_fn(
         [str(python_exe), "-c", probe_code, json.dumps(list(required_modules))],
@@ -558,6 +563,12 @@ def ensure_required_libraries(
                 f"Missing required libraries in {python_exe}: {', '.join(missing_before)}. "
                 f"Install with: \"{python_exe}\" -m pip install -r \"{req_path}\""
             )
+        print(
+            f"[windows-bootstrap] Installing missing libraries into {python_exe}: "
+            f"{', '.join(missing_before)} (via {req_path.name})...",
+            file=sys.stderr,
+            flush=True,
+        )
         proc = run_fn(
             [str(python_exe), "-m", "pip", "install", "--no-input", "-r", str(req_path)],
             cwd=str(repo),
