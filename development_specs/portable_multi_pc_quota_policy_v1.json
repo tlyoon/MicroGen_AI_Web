@@ -73,5 +73,19 @@
     "auto_pause_after_ms_selection": true,
     "recommended_max_concurrent_subagents_per_account": 3,
     "compiled_pdf_visual_check_resolution": "low"
+  },
+  "quota_resilience_and_auto_resume": {
+    "detached_finish_worker_module": "selenium_pipeline.hybrid_finish_worker",
+    "campaign_supervisor_module": "selenium_pipeline.antigravity_campaign_supervisor",
+    "task_scheduler_script": "scripts/Watch-MicroGenCampaign.ps1",
+    "default_finish_queue_dir": "%LOCALAPPDATA%\\Microvid\\work\\finish_queue",
+    "default_campaigns_dir": "%LOCALAPPDATA%\\Microvid\\work\\campaigns",
+    "claim_heartbeat_during_finish": true,
+    "paused_quota_max_lease_ttl_s": 691200,
+    "quota_wait_llm_calls": 0,
+    "read_only_quota_probe": "agy usage",
+    "default_supervisor_interval_minutes": 10,
+    "default_finish_worker_interval_minutes": 5,
+    "max_consecutive_non_quota_failures": 3
   }
 }

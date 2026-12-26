@@ -136,6 +136,20 @@ def microvid_ledgers_dir(environ: dict[str, str] | None = None, *, create: bool 
     return path
 
 
+def microvid_finish_queue_dir(environ: dict[str, str] | None = None, *, create: bool = True) -> Path:
+    path = microvid_work_dir(environ, create=create) / "finish_queue"
+    if create:
+        path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def microvid_campaigns_dir(environ: dict[str, str] | None = None, *, create: bool = True) -> Path:
+    path = microvid_work_dir(environ, create=create) / "campaigns"
+    if create:
+        path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def microvid_venv_dir(
     environ: dict[str, str] | None = None,
     *,
@@ -719,6 +733,8 @@ def ensure_ready(
     microvid_work_dir(env, create=True)
     microvid_workspaces_dir(env, create=True)
     microvid_ledgers_dir(env, create=True)
+    microvid_finish_queue_dir(env, create=True)
+    microvid_campaigns_dir(env, create=True)
 
     env_info = ensure_microgen_ai_env(
         environ=env,

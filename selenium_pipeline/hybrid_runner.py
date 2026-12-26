@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import contextlib
 import hashlib
 import json
 import os
@@ -41,11 +42,13 @@ import wave
 
 from .multi_pc_coordinator import (
     SubchapterClaimCoordinator,
+    is_subchapter_published,
     parse_chapter_spec,
 )
 from .windows_bootstrap import (
     POLICY_ID,
     ensure_ready,
+    microvid_finish_queue_dir,
     microvid_ledgers_dir,
     safe_slug,
     subchapter_workspace_dir,
@@ -858,6 +861,75 @@ def _archive_and_publish(
     return {"archived_items": moved_items, "published_count": len(published), "published_files": published}
 
 
+def inspect_subchapter_stage(
+    source_root: Path,
+    subchapter: str,
+    *,
+    workspace: Path | None = None,
+    queue_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Inspect real disk artifacts to determine the exact stage of a subchapter."""
+    root = Path(source_root).expanduser().resolve()
+    _, _, source_dir, source_pdf, ws = resolve_subchapter_paths(root, subchapter, workspace=workspace)
+    published, receipt_status = is_subchapter_published(source_dir)
+    qdir = Path(queue_dir).expanduser().resolve() if queue_dir is not None else microvid_finish_queue_dir(create=False)
+    job_id = f"{safe_slug(root.name)}__{safe_slug(subchapter)}"
+
+    running_job = qdir / "running" / f"{job_id}.job.json"
+    pending_job = qdir / "pending" / f"{job_id}.job.json"
+
+    plan_path = ws / "lesson_plan.json"
+    outline_path = ws / "outline_reviewed.json"
+    source_text_path = ws / "source_text.txt"
+    part_ids: list[str] = []
+    missing_parts: list[str] = []
+    all_pdfs_ready = False
+
+    if plan_path.is_file():
+        try:
+            plan = json.loads(plan_path.read_text(encoding="utf-8"))
+            parts = plan.get("parts") or []
+            part_ids = [str(p["part_id"]) for p in parts if "part_id" in p]
+            for pid in part_ids:
+                pdir = ws / "parts" / pid
+                if not ((pdir / "storyboard_authored.json").is_file() and (pdir / "slides.tex").is_file()):
+                    missing_parts.append(pid)
+            all_pdfs_ready = bool(part_ids) and all((ws / "parts" / pid / "slides.pdf").is_file() for pid in part_ids)
+        except (OSError, ValueError):
+            missing_parts = []
+
+    if published:
+        stage = "published"
+    elif running_job.is_file():
+        stage = "finish_running"
+    elif pending_job.is_file():
+        stage = "finish_queued"
+    elif part_ids and not missing_parts and all_pdfs_ready:
+        stage = "preflight_ready"
+    elif part_ids:
+        stage = "planned_needs_authoring"
+    elif outline_path.is_file():
+        stage = "outlined_needs_plan"
+    elif source_text_path.is_file():
+        stage = "prepared_needs_outline"
+    else:
+        stage = "unstarted"
+
+    return {
+        "policy_id": POLICY_ID,
+        "subchapter": subchapter,
+        "stage": stage,
+        "published": published,
+        "receipt_status": receipt_status,
+        "source_dir": str(source_dir),
+        "source_pdf": str(source_pdf),
+        "workspace": str(ws),
+        "job_id": job_id,
+        "part_ids": part_ids,
+        "missing_parts": missing_parts,
+    }
+
+
 def cmd_finish(
     *,
     source_root: Path,
@@ -880,140 +952,156 @@ def cmd_finish(
     plan = json.loads((ws / "lesson_plan.json").read_text(encoding="utf-8"))
     parts = plan["parts"]
 
-    cmd_preflight(source_root=root, subchapter=subchapter, domain=domain, workspace=ws)
+    coord = SubchapterClaimCoordinator(coord_dir=coord_dir) if complete_claim else None
+    with contextlib.ExitStack() as stack:
+        if coord is not None:
+            lease = coord.get_host_claim_lease(root, subchapter)
+            if lease is not None:
+                stack.enter_context(lease)
+                coord.update_claim_metadata(root, subchapter, stage="finishing:preflight", state="finishing")
 
-    tts_results: dict[str, Any] = {}
-    with ThreadPoolExecutor(max_workers=min(len(parts), 3)) as ex:
-        futs = {
-            ex.submit(
-                _run_tts_and_two_tier_qa,
-                source_root=root,
-                source_pdf=source_pdf,
-                ws=ws,
-                outline_path=outline_path,
-                part=p,
-                domain=domain,
-                qa_mode=qa_mode,
-                spot_check_rate=spot_check_rate,
-                thinking_level=thinking_level,
-                local_asr_model=local_asr_model,
-            ): p["part_id"]
-            for p in parts
-        }
-        for fut in as_completed(futs):
-            pid = futs[fut]
-            tts_results[pid] = fut.result()
+        cmd_preflight(source_root=root, subchapter=subchapter, domain=domain, workspace=ws)
 
-    part_metrics: list[dict[str, Any]] = []
-    for part in parts:
-        pid = part["part_id"]
-        pdir = ws / "parts" / pid
-        sb_path = pdir / "storyboard_authored.json"
-        pdf_path = pdir / "slides.pdf"
-        sb = json.loads(sb_path.read_text(encoding="utf-8"))
+        if coord is not None:
+            coord.update_claim_metadata(root, subchapter, stage="finishing:tts_qa", state="finishing")
 
-        for rel in (
-            "wav_manifest.json", "element_geometry.json", "clean_slides.pdf",
-            "clean_pdf_receipt.json", "narration_timeline.json", "narration_timeline_receipt.json",
-            "narration.wav", f"{pid}_preview.mp4", "highlight_video_receipt.json",
-            "encoded_audio_qa.json", "encoded_pixel_qa.json",
-        ):
-            p = pdir / rel
-            if p.exists():
-                p.unlink()
-        pw = pdir / "preview_work"
-        if pw.is_dir():
-            shutil.rmtree(pw)
+        tts_results: dict[str, Any] = {}
+        with ThreadPoolExecutor(max_workers=min(len(parts), 3)) as ex:
+            futs = {
+                ex.submit(
+                    _run_tts_and_two_tier_qa,
+                    source_root=root,
+                    source_pdf=source_pdf,
+                    ws=ws,
+                    outline_path=outline_path,
+                    part=p,
+                    domain=domain,
+                    qa_mode=qa_mode,
+                    spot_check_rate=spot_check_rate,
+                    thinking_level=thinking_level,
+                    local_asr_model=local_asr_model,
+                ): p["part_id"]
+                for p in parts
+            }
+            for fut in as_completed(futs):
+                pid = futs[fut]
+                tts_results[pid] = fut.result()
 
-        if str(pause_after_ms).strip().lower() == "auto":
-            selected_pause, window_rmss = _select_clean_pause_after_ms(pdir, sb)
-        else:
-            selected_pause, window_rmss = int(pause_after_ms), []
+        if coord is not None:
+            coord.update_claim_metadata(root, subchapter, stage="finishing:compose", state="finishing")
 
+        part_metrics: list[dict[str, Any]] = []
+        for part in parts:
+            pid = part["part_id"]
+            pdir = ws / "parts" / pid
+            sb_path = pdir / "storyboard_authored.json"
+            pdf_path = pdir / "slides.pdf"
+            sb = json.loads(sb_path.read_text(encoding="utf-8"))
+
+            for rel in (
+                "wav_manifest.json", "element_geometry.json", "clean_slides.pdf",
+                "clean_pdf_receipt.json", "narration_timeline.json", "narration_timeline_receipt.json",
+                "narration.wav", f"{pid}_preview.mp4", "highlight_video_receipt.json",
+                "encoded_audio_qa.json", "encoded_pixel_qa.json",
+            ):
+                p = pdir / rel
+                if p.exists():
+                    p.unlink()
+            pw = pdir / "preview_work"
+            if pw.is_dir():
+                shutil.rmtree(pw)
+
+            if str(pause_after_ms).strip().lower() == "auto":
+                selected_pause, window_rmss = _select_clean_pause_after_ms(pdir, sb)
+            else:
+                selected_pause, window_rmss = int(pause_after_ms), []
+
+            _run_cmd([
+                sys.executable, "-m", "selenium_pipeline", "series", "accept-wavs",
+                "--workspace", str(ws), "--part", pid,
+                "--pause-after-ms", str(selected_pause), "--same-slide-pause-ms", "0",
+            ])
+            comp_proc = _run_cmd([
+                sys.executable, "-m", "selenium_pipeline", "series", "compose-part",
+                "--workspace", str(ws), "--part", pid,
+                "--storyboard", str(sb_path), "--pdf", str(pdf_path), "--scale", "2.0",
+            ])
+            comp_out = json.loads(comp_proc.stdout)
+            dur_s = float(comp_out["duration_s"])
+            if dur_s >= 600.0:
+                raise RuntimeError(f"Composed MP4 duration {dur_s:.1f}s for {subchapter} {pid} >= 600s cap")
+
+            vc_res = _run_voice_consistency(pdir, len(sb["narration_segments"]))
+            seek_res = _audit_midpoint_seeks(pdir, pdir / f"{pid}_preview.mp4")
+
+            part_metrics.append({
+                "part_id": pid,
+                "slide_count": len(sb["slides"]),
+                "segment_count": len(sb["narration_segments"]),
+                "duration_s": round(dur_s, 2),
+                "pause_after_ms": selected_pause,
+                "window_rmss": window_rmss,
+                "tts_fidelity": tts_results[pid]["tts_fidelity"],
+                "repair_rounds": tts_results[pid]["repair_rounds"],
+                "voice_consistency_clips": len(vc_res),
+                "seek_audit": seek_res,
+            })
+
+        if coord is not None:
+            coord.update_claim_metadata(root, subchapter, stage="finishing:release_publish", state="finishing")
+
+        series_pkg = ws / "series_package"
+        if series_pkg.exists():
+            shutil.rmtree(series_pkg)
         _run_cmd([
-            sys.executable, "-m", "selenium_pipeline", "series", "accept-wavs",
-            "--workspace", str(ws), "--part", pid,
-            "--pause-after-ms", str(selected_pause), "--same-slide-pause-ms", "0",
+            sys.executable, "-m", "selenium_pipeline", "series", "package-series",
+            "--source-root", str(root), "--source-pdf", str(source_pdf),
+            "--workspace", str(ws), "--domain", domain,
+            "--outline", str(outline_path), "--series-folder", str(series_pkg),
         ])
-        comp_proc = _run_cmd([
-            sys.executable, "-m", "selenium_pipeline", "series", "compose-part",
-            "--workspace", str(ws), "--part", pid,
-            "--storyboard", str(sb_path), "--pdf", str(pdf_path), "--scale", "2.0",
+        _run_cmd([sys.executable, "-m", "selenium_pipeline", "series", "verify-series", "--series-folder", str(series_pkg)])
+        _run_cmd([
+            sys.executable, "-m", "selenium_pipeline", "series", "release-series",
+            "--source-root", str(root), "--source-pdf", str(source_pdf),
+            "--workspace", str(ws), "--domain", domain,
+            "--outline", str(outline_path), "--series-folder", str(series_pkg), "--scale", "2.0",
         ])
-        comp_out = json.loads(comp_proc.stdout)
-        dur_s = float(comp_out["duration_s"])
-        if dur_s >= 600.0:
-            raise RuntimeError(f"Composed MP4 duration {dur_s:.1f}s for {subchapter} {pid} >= 600s cap")
+        ver_proc = _run_cmd([
+            sys.executable, "-m", "selenium_pipeline", "series", "verify-release", "--series-folder", str(series_pkg)
+        ])
+        ver_out = json.loads(ver_proc.stdout)
+        if ver_out.get("status") != "STUDENT_PUBLICATION_RELEASE_VERIFIED":
+            raise RuntimeError(f"Release verification failed for {subchapter}: {ver_out}")
 
-        vc_res = _run_voice_consistency(pdir, len(sb["narration_segments"]))
-        seek_res = _audit_midpoint_seeks(pdir, pdir / f"{pid}_preview.mp4")
+        pub = _archive_and_publish(source_dir=source_dir, ws=ws, plan=plan, archive_dir_name=archive_dir_name)
+        receipt_sha = sha256_file(series_pkg / "student_release_receipt.json")
 
-        part_metrics.append({
-            "part_id": pid,
-            "slide_count": len(sb["slides"]),
-            "segment_count": len(sb["narration_segments"]),
-            "duration_s": round(dur_s, 2),
-            "pause_after_ms": selected_pause,
-            "window_rmss": window_rmss,
-            "tts_fidelity": tts_results[pid]["tts_fidelity"],
-            "repair_rounds": tts_results[pid]["repair_rounds"],
-            "voice_consistency_clips": len(vc_res),
-            "seek_audit": seek_res,
-        })
+        summary = {
+            "status": "STUDENT_PUBLICATION_RELEASE_VERIFIED",
+            "policy_id": POLICY_ID,
+            "host": socket.gethostname(),
+            "subchapter": subchapter,
+            "workspace": str(ws),
+            "published_dir": str(source_dir),
+            "part_count": len(parts),
+            "parts": part_metrics,
+            "release_receipt_sha256": receipt_sha,
+            "archived_items_count": len(pub["archived_items"]),
+            "published_count": pub["published_count"],
+            "finish_elapsed_s": round(time.time() - t0, 1),
+        }
+        ledger_path = _update_local_ledger(root, subchapter, summary)
+        summary["local_ledger"] = str(ledger_path)
 
-    series_pkg = ws / "series_package"
-    if series_pkg.exists():
-        shutil.rmtree(series_pkg)
-    _run_cmd([
-        sys.executable, "-m", "selenium_pipeline", "series", "package-series",
-        "--source-root", str(root), "--source-pdf", str(source_pdf),
-        "--workspace", str(ws), "--domain", domain,
-        "--outline", str(outline_path), "--series-folder", str(series_pkg),
-    ])
-    _run_cmd([sys.executable, "-m", "selenium_pipeline", "series", "verify-series", "--series-folder", str(series_pkg)])
-    _run_cmd([
-        sys.executable, "-m", "selenium_pipeline", "series", "release-series",
-        "--source-root", str(root), "--source-pdf", str(source_pdf),
-        "--workspace", str(ws), "--domain", domain,
-        "--outline", str(outline_path), "--series-folder", str(series_pkg), "--scale", "2.0",
-    ])
-    ver_proc = _run_cmd([
-        sys.executable, "-m", "selenium_pipeline", "series", "verify-release", "--series-folder", str(series_pkg)
-    ])
-    ver_out = json.loads(ver_proc.stdout)
-    if ver_out.get("status") != "STUDENT_PUBLICATION_RELEASE_VERIFIED":
-        raise RuntimeError(f"Release verification failed for {subchapter}: {ver_out}")
-
-    pub = _archive_and_publish(source_dir=source_dir, ws=ws, plan=plan, archive_dir_name=archive_dir_name)
-    receipt_sha = sha256_file(series_pkg / "student_release_receipt.json")
-
-    summary = {
-        "status": "STUDENT_PUBLICATION_RELEASE_VERIFIED",
-        "policy_id": POLICY_ID,
-        "host": socket.gethostname(),
-        "subchapter": subchapter,
-        "workspace": str(ws),
-        "published_dir": str(source_dir),
-        "part_count": len(parts),
-        "parts": part_metrics,
-        "release_receipt_sha256": receipt_sha,
-        "archived_items_count": len(pub["archived_items"]),
-        "published_count": pub["published_count"],
-        "finish_elapsed_s": round(time.time() - t0, 1),
-    }
-    ledger_path = _update_local_ledger(root, subchapter, summary)
-    summary["local_ledger"] = str(ledger_path)
-
-    if complete_claim:
-        coord = SubchapterClaimCoordinator(coord_dir=coord_dir)
-        done_path = coord.complete_claim(
-            root,
-            subchapter,
-            release_receipt_sha256=receipt_sha,
-            metrics={"part_count": len(parts), "finish_elapsed_s": summary["finish_elapsed_s"]},
-        )
-        summary["claim_completed_file"] = str(done_path)
-    return summary
+        if coord is not None:
+            done_path = coord.complete_claim(
+                root,
+                subchapter,
+                release_receipt_sha256=receipt_sha,
+                metrics={"part_count": len(parts), "finish_elapsed_s": summary["finish_elapsed_s"]},
+            )
+            summary["claim_completed_file"] = str(done_path)
+        return summary
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1022,7 +1110,20 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument(
         "action",
-        choices=("bootstrap", "fleet-status", "claim-next", "release-claim", "prepare", "plan", "preflight", "finish"),
+        choices=(
+            "bootstrap",
+            "fleet-status",
+            "claim-next",
+            "release-claim",
+            "prepare",
+            "plan",
+            "preflight",
+            "finish",
+            "enqueue-finish",
+            "finish-status",
+            "drain-finish",
+            "inspect-stage",
+        ),
     )
     ap.add_argument("--source-root", type=Path, help="Book root directory containing <ch>/<ch>.<sec>/source.pdf")
     ap.add_argument("--subchapter", help="Subchapter ID, e.g. 22.1")
@@ -1031,6 +1132,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--domain", default="physics")
     ap.add_argument("--workspace", type=Path, default=None, help="Optional workspace override (defaults to %LOCALAPPDATA%\\Microvid\\work\\workspaces\\...)")
     ap.add_argument("--coord-dir", type=Path, default=None, help="Optional shared N-PC claim directory")
+    ap.add_argument("--queue-dir", type=Path, default=None, help="Optional detached finish queue directory")
+    ap.add_argument("--no-spawn-worker", action="store_true", help="For enqueue-finish: do not auto-spawn detached worker")
+    ap.add_argument("--skip-preflight", action="store_true", help="For enqueue-finish: skip re-running preflight")
     ap.add_argument("--settle-seconds", type=float, default=10.0, help="Multi-PC claim settle window in seconds")
     ap.add_argument("--no-claim", action="store_true", help="Skip N-PC claim acquisition/completion")
     ap.add_argument("--reset-parts", action="store_true", help="For plan: clear prior lesson_plan/parts")
@@ -1091,6 +1195,38 @@ def main(argv: list[str] | None = None) -> int:
         res = cmd_preflight(
             source_root=args.source_root, subchapter=args.subchapter, domain=args.domain,
             workspace=args.workspace, max_spoken_words=args.max_spoken_words,
+        )
+    elif args.action == "enqueue-finish":
+        if not args.source_root or not args.subchapter:
+            ap.error("enqueue-finish requires --source-root and --subchapter")
+        from .hybrid_finish_worker import enqueue_finish_job, spawn_detached_finish_worker
+
+        qdir = args.queue_dir if args.queue_dir is not None else microvid_finish_queue_dir()
+        res = enqueue_finish_job(
+            source_root=args.source_root, subchapter=args.subchapter, domain=args.domain,
+            workspace=args.workspace, coord_dir=args.coord_dir, queue_dir=qdir,
+            qa_mode=args.qa_mode, spot_check_rate=args.spot_check_rate,
+            thinking_level=args.thinking_level, local_asr_model=args.local_asr_model,
+            pause_after_ms=args.pause_after_ms, archive_dir_name=args.archive_dir,
+            complete_claim=not args.no_claim, run_preflight=not args.skip_preflight,
+        )
+        if res.get("status") == "ENQUEUED" and not args.no_spawn_worker:
+            res["worker"] = spawn_detached_finish_worker(qdir)
+    elif args.action == "finish-status":
+        from .hybrid_finish_worker import finish_queue_status
+
+        qdir = args.queue_dir if args.queue_dir is not None else microvid_finish_queue_dir()
+        res = finish_queue_status(qdir)
+    elif args.action == "drain-finish":
+        from .hybrid_finish_worker import drain_finish_queue
+
+        qdir = args.queue_dir if args.queue_dir is not None else microvid_finish_queue_dir()
+        res = drain_finish_queue(qdir)
+    elif args.action == "inspect-stage":
+        if not args.source_root or not args.subchapter:
+            ap.error("inspect-stage requires --source-root and --subchapter")
+        res = inspect_subchapter_stage(
+            args.source_root, args.subchapter, workspace=args.workspace, queue_dir=args.queue_dir
         )
     else:
         if not args.source_root or not args.subchapter:

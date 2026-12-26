@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "kind": "new_capability",
+  "summary": "Add decoupled detached Python finish queue and worker (selenium_pipeline.hybrid_finish_worker) so deterministic TTS/Two-Tier QA/FFmpeg/release/Drive publishing runs uninterrupted during Antigravity 5-hour/daily/weekly quota halts, add live ClaimLease heartbeats and quota-aware claim pause/release transitions in multi_pc_coordinator and hybrid_runner, add stage inspection and enqueue-finish CLI actions, and add provider-free native Windows Task Scheduler campaign auto-resume supervisor (selenium_pipeline.antigravity_campaign_supervisor + scripts/Watch-MicroGenCampaign.ps1).",
+  "independent_test": "tests/test_quota_resilient_finish_and_auto_resume_v1.py",
+  "why_not_blocker_repair": "Owner-authorized new quota-resilience and unattended campaign auto-resume capability built on top of PR #791 rather than a runtime blocker repair."
+}

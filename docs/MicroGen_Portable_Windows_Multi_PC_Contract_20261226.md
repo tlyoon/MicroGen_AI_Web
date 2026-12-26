@@ -49,3 +49,23 @@ Every future Antigravity session working in MAW follows `.agents/rules/maw-porta
 - Uses the 4-command consolidated `python -m selenium_pipeline.hybrid_runner` (`prepare` -> `plan` -> `preflight` -> `finish`) instead of 15–25 individual CLI turns per subchapter.
 - Enforces the `1280`-word Kore pacing guard in `preflight`, uses **Two-Tier TTS QA** (`faster-whisper` + `7.5%` `gemini-3.8-flash` `low` thinking) and automatic speech-window `pause_after_ms` selection in `finish`.
 - Uses `MediaResolution: "low"` for compiled slide PDF inspection and caps parallel subagents at `2–3` per Antigravity account.
+
+## 5. Decoupled Finish Worker & Automatic Antigravity Quota Resume
+
+To keep fixed Python automation running during 5-hour, daily, or weekly Antigravity quota pauses and automatically resume long-horizon campaigns once quota resets:
+
+- **Detached Python Finish Queue (`selenium_pipeline.hybrid_finish_worker`):**
+  - After authoring and low-res PDF inspection, invoke `hybrid_runner enqueue-finish` instead of running `finish` synchronously inside Antigravity.
+  - Jobs are written atomically to `%LOCALAPPDATA%\Microvid\work\finish_queue\pending\` with a SHA-256 content fingerprint (idempotent deduplication) and drained by a detached native Windows worker running completely outside Antigravity's process tree.
+  - Deterministic TTS, Two-Tier QA, FFmpeg composition, midpoint seek audits, release verification, Drive publishing, and claim completion continue running with **zero Antigravity quota consumption**.
+  - Dead-PID / stale-heartbeat crash recovery requeues interrupted jobs up to `max_attempts`, and a single-instance `worker.lock.json` prevents duplicate workers.
+- **Quota-Aware Claim Leases (`selenium_pipeline.multi_pc_coordinator`):**
+  - `cmd_finish` holds a live `ClaimLease` background heartbeat and records stage milestones (`finishing:preflight`, `finishing:tts_qa`, `finishing:compose`, `finishing:release_publish`).
+  - `pause_claim_for_quota` either extends the lease TTL (capped at 8 days) with `state="paused_quota"` to preserve local workspace progress, or releases unauthored claims immediately (`release_for_other_pcs=True`) for other PCs in an N-PC fleet.
+- **Provider-Free Native Auto-Resume Supervisor (`selenium_pipeline.antigravity_campaign_supervisor` + `scripts/Watch-MicroGenCampaign.ps1`):**
+  - Runs via Windows Task Scheduler every 10 minutes (plus a 5-minute finish-worker check) with **0 LLM calls while waiting**.
+  - Always drains/spawns the detached finish worker first, reconciles any exited `agy` session (quota-halt parsing for 5h/daily/weekly resets, auth holds, progress tracking, failure circuit breaker), respects persisted `resume_after_utc`, probes read-only `agy usage`, and resumes unfinished subchapters from their exact on-disk stage with a durable launch intent.
+  - Install on any Windows PC (no Administrator required):
+    ```powershell
+    .\scripts\Watch-MicroGenCampaign.ps1 -Action InstallTask -CampaignId "serway22" -SourceRoot "<BOOK_ROOT>" -Chapters "22-27"
+    ```
