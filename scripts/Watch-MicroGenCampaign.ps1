@@ -71,7 +71,8 @@ switch ($Action) {
         $CampaignDir = Split-Path -Parent $CampaignFile
         if (-not (Test-Path $CampaignDir)) { New-Item -ItemType Directory -Path $CampaignDir -Force | Out-Null }
 
-        # Keep schtasks /TR well below Windows' 261-character limit via tiny wrapper scripts
+        # Keep schtasks /TR well below Windows' 261-character limit via tiny wrapper scripts,
+        # and launch through windowless wscript.exe VBScript shims (SW_HIDE = 0) so no console flashes.
         $FinishWrapper = Join-Path $CampaignDir "fw_$Slug.ps1"
         $SupervisorWrapper = Join-Path $CampaignDir "sup_$Slug.ps1"
         $EscWatch = $PSCommandPath.Replace("'", "''")
@@ -80,9 +81,14 @@ switch ($Action) {
         Set-Content -Path $FinishWrapper -Encoding UTF8 -Value "& '$EscWatch' -Action StartFinishWorker -CampaignId '$EscCampaignId'"
         Set-Content -Path $SupervisorWrapper -Encoding UTF8 -Value "& '$EscWatch' -Action Tick -CampaignId '$EscCampaignId' -CampaignFile '$EscCampaignFile'"
 
-        $PsExe = "powershell.exe"
-        $FinishCmd = "`"$PsExe`" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$FinishWrapper`""
-        $SupervisorCmd = "`"$PsExe`" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$SupervisorWrapper`""
+        $FinishVbs = Join-Path $CampaignDir "fw_$Slug.vbs"
+        $SupervisorVbs = Join-Path $CampaignDir "sup_$Slug.vbs"
+        $VbsTemplate = 'CreateObject("WScript.Shell").Run "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{0}""", 0, True'
+        Set-Content -Path $FinishVbs -Encoding Unicode -Value ($VbsTemplate -f $FinishWrapper.Replace('"', '""'))
+        Set-Content -Path $SupervisorVbs -Encoding Unicode -Value ($VbsTemplate -f $SupervisorWrapper.Replace('"', '""'))
+
+        $FinishCmd = "wscript.exe //B //NoLogo `"$FinishVbs`""
+        $SupervisorCmd = "wscript.exe //B //NoLogo `"$SupervisorVbs`""
 
         & schtasks.exe /Create /F /SC MINUTE /MO $FinishWorkerIntervalMinutes /TN $FinishTaskName /TR $FinishCmd
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -97,7 +103,7 @@ switch ($Action) {
         & schtasks.exe /Delete /F /TN $FinishTaskName | Out-Null
         & schtasks.exe /Delete /F /TN $SupervisorTaskName | Out-Null
         $CampaignDir = Split-Path -Parent $CampaignFile
-        foreach ($w in @("fw_$Slug.ps1", "sup_$Slug.ps1")) {
+        foreach ($w in @("fw_$Slug.ps1", "sup_$Slug.ps1", "fw_$Slug.vbs", "sup_$Slug.vbs")) {
             $wp = Join-Path $CampaignDir $w
             if (Test-Path $wp) { Remove-Item -Path $wp -Force -ErrorAction SilentlyContinue }
         }

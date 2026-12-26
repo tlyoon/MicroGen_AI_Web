@@ -466,6 +466,22 @@ class TestAntigravityCampaignSupervisor(unittest.TestCase):
         self.assertIn("fw_$Slug.ps1", ps_text)
         self.assertNotIn('-CampaignFile `"$CampaignFile`""', ps_text)
 
+    def test_watch_script_uses_windowless_wscript_vbs_shims_and_cleans_up(self):
+        ps_text = (REPO_ROOT / "scripts" / "Watch-MicroGenCampaign.ps1").read_text(encoding="utf-8")
+        self.assertIn("sup_$Slug.ps1", ps_text)
+        self.assertIn("fw_$Slug.ps1", ps_text)
+        self.assertIn("fw_$Slug.vbs", ps_text)
+        self.assertIn("sup_$Slug.vbs", ps_text)
+        self.assertIn("WScript.Shell", ps_text)
+        self.assertIn(", 0, True", ps_text)
+        self.assertIn("-Encoding Unicode", ps_text)
+        self.assertIn("-NonInteractive", ps_text)
+        self.assertIn("wscript.exe //B //NoLogo", ps_text)
+        self.assertNotIn('-CampaignFile `"$CampaignFile`""', ps_text)
+        uninstall_block = ps_text.split('"UninstallTask"', 1)[1]
+        for fname in ("fw_$Slug.ps1", "sup_$Slug.ps1", "fw_$Slug.vbs", "sup_$Slug.vbs"):
+            self.assertIn(fname, uninstall_block)
+
     def test_supervisor_drains_finish_queue_during_quota_wait_and_auto_resumes_after_reset(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
