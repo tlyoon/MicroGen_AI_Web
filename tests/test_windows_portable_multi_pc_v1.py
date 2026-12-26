@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -183,6 +184,17 @@ class WindowsBootstrapAndMicrovidTests(unittest.TestCase):
             self.assertEqual(res_b["status"], "CREATED_MICROVID_VENV")
             self.assertTrue(res_b["created"])
             self.assertEqual(Path(res_b["python_exe"]), venv_py.resolve())
+
+    def test_check_missing_libraries_real_subprocess_handles_missing_dotted_parent(self):
+        missing = windows_bootstrap.check_missing_libraries(
+            Path(sys.executable),
+            required_modules=(
+                ("nonexistent_parent_xyz_123.genai", "fake-google-genai"),
+                ("nonexistent_parent_xyz_123.cloud.texttospeech", "fake-google-tts"),
+                ("json", "stdlib-json"),
+            ),
+        )
+        self.assertEqual(missing, ["fake-google-genai", "fake-google-tts"])
 
     def test_first_launch_auto_installs_missing_libraries_and_writes_state(self):
         with tempfile.TemporaryDirectory() as td:
